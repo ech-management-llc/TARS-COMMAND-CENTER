@@ -447,14 +447,16 @@ function clear(ids){ids.forEach(function(id){const e=$(id);if(!e)return;if(e.tag
 
 // Numbers people type: "$1,250", "3.5 %" and "1250" all mean a number; anything else BLOCKS the save with a sentence
 // instead of being dropped while the page says "Saved" (the old +v parse lost "1,250" silently). Blank = unknown (omitted);
-// a typed 0 is a real zero and is kept.
+// a typed 0 is a real zero and is kept. A comma counts only as a thousands separator ("1,250,000"): "6,5" or "12,50" is
+// not read as 65 or 1250, it blocks the save.
+const NUM_RE=/^-?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?$/;
 function numField(id,label,opts){
   opts=opts||{};
   const raw=(val(id)||'').trim();
   if(raw==='')return {v:undefined};
-  const c=raw.replace(/[$,\s%]/g,'');
-  if(!/^-?\d*\.?\d+$/.test(c))return {bad:'Enter a plain number for '+label+' — like 1250 or 3.75.'};
-  const n=parseFloat(c);
+  const c=raw.replace(/[$\s%]/g,'');
+  if(!/\d/.test(c)||!NUM_RE.test(c))return {bad:'Enter a plain number for '+label+' — like 1250 or 3.75.'};
+  const n=parseFloat(c.replace(/,/g,''));
   if(opts.int&&!Number.isInteger(n))return {bad:label+' must be a whole number.'};
   if(opts.min!=null&&n<opts.min)return {bad:label+' can’t be below '+opts.min+'.'};
   return {v:n};
@@ -726,7 +728,7 @@ function saveFact(){
   if(!isAuthed()){setMsg('pf_msg','err','Please sign in first.');return;}
   const ec=val('pf_entity');
   if(!ec){setMsg('pf_msg','err','Choose an entity.');return;}
-  const n=collectNums([['door_count','pf_doors','Doors / units',{int:true,min:0}],['loan_balance','pf_loan','Loan balance'],['asset_value','pf_value','Asset value']]);
+  const n=collectNums([['door_count','pf_doors','Doors / units',{int:true,min:0}],['loan_balance','pf_loan','Loan balance',{min:0}],['asset_value','pf_value','Asset value',{min:0}]]);
   if(n.bad.length){setMsg('pf_msg','err',badCopy(n.bad));return;}
   // omitted = NULL (UNKNOWN); a typed 0 survives as a real zero
   const payload=Object.assign({entity_code:ec,source:'manual'},n.out);
@@ -825,8 +827,8 @@ function saveLoan(){
   if(!isAuthed()){setMsg('ln_msg','err','Please sign in first.');return;}
   const label=txt('ln_label');
   if(!label){setMsg('ln_msg','err','Lender name is required.');return;}
-  const n=collectNums([['original_amount','ln_orig','Original amount'],['current_balance','ln_balance','Current balance'],
-    ['rate','ln_rate','Rate'],['monthly_payment','ln_pmt','Monthly payment']]);
+  const n=collectNums([['original_amount','ln_orig','Original amount',{min:0}],['current_balance','ln_balance','Current balance',{min:0}],
+    ['rate','ln_rate','Rate'],['monthly_payment','ln_pmt','Monthly payment',{min:0}]]);
   if(n.bad.length){setMsg('ln_msg','err',badCopy(n.bad));return;}
   const payload={kind:'loan',label:label,
     details:details(Object.assign({loan_type:txt('ln_type'),maturity_date:txt('ln_maturity'),secured_by:txt('ln_secured')},n.out))};
@@ -900,7 +902,7 @@ function saveProperty(){
   const address=txt('pr_address');
   if(!address){setMsg('pr_msg','err','The street address is required.');return;}
   const n=collectNums([['units','pr_units','Doors / units',{int:true,min:0}],['sqft','pr_sqft','Square feet',{int:true,min:0}],
-    ['beds','pr_beds','Beds',{min:0}],['baths','pr_baths','Baths',{min:0}],['purchase_price','pr_price','Purchase price'],['market_value','pr_value','Current value']]);
+    ['beds','pr_beds','Beds',{min:0}],['baths','pr_baths','Baths',{min:0}],['purchase_price','pr_price','Purchase price',{min:0}],['market_value','pr_value','Current value',{min:0}]]);
   if(n.bad.length){setMsg('pr_msg','err',badCopy(n.bad));return;}
   const payload=Object.assign({address:address},n.out);
   const ec=val('pr_entity');if(ec)payload.entity_code=ec;
@@ -1019,6 +1021,7 @@ let GROUPS=null;          // [{id,label,titles:[...],lead:{key,name}|null}] once
 let REG_ERR=false;
 let PICKS={};             // group id -> bool
 let PICKS_READY=false;    // the picks were drawn on step 10 (only then does launch write them)
+let PICKS_AS=null;        // the signed-in account the picks were drawn for (launch writes them for that account only)
 let ROSTER=null;          // server key -> row (GET /api/ai/employees), null = not read
 let HIRE_SET={};          // server key -> bool: a hire change the server accepted on this page
 let HIRE_SAY={};          // server key -> the last sentence for that row
@@ -1062,13 +1065,49 @@ function loadRegistry(){
     return r.json();
   }).then(function(reg){GROUPS=groupsFromRegistry(reg);REG_ERR=!GROUPS.length;return GROUPS;},function(){REG_ERR=true;return null;});
 }
-// The account's copy as it stands: {ok:true, value} (value = the normalized row, or the empty shape when the account has
-// none — the server's 404) or {ok:false, status} when it could not be read.
+// The pre-TD-262 browser keys as one board_setup object, or null when this browser holds none of them. The same reading
+// as app.js legacyBoardSetup(): when the account has no row, the board adopts these keys, so this page starts from them and
+// writes them on (an owner the old keys had unlocked stays unlocked; app.js clears the keys once the account holds them).
+const LEGACY_BOARD={explored:'fl_explored',complete:'fl_setup_complete',active:'fl_area_active_',hire:'fl_area_hire_'};
+function legacyBoardSetup(){
+  let found=false;
+  const raw=emptyBoard();
+  try{
+    if(localStorage.getItem(LEGACY_BOARD.explored)==='true'){raw.explored=true;found=true;}
+    if(localStorage.getItem(LEGACY_BOARD.complete)==='true'){raw.setup_complete=true;found=true;}
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);if(!k)continue;
+      if(k.indexOf(LEGACY_BOARD.active)===0&&localStorage.getItem(k)==='true'){
+        const g=k.slice(LEGACY_BOARD.active.length);
+        if(AREA_ID_RE.test(g)){(raw.areas[g]=raw.areas[g]||{}).active=true;found=true;}
+      }else if(k.indexOf(LEGACY_BOARD.hire)===0){
+        const g=k.slice(LEGACY_BOARD.hire.length),h=localStorage.getItem(k);
+        if(AREA_ID_RE.test(g)&&(h==='hire'||h==='skip')){(raw.areas[g]=raw.areas[g]||{}).hire=h;found=true;}
+      }
+    }
+  }catch(e){return null;}
+  return found?normalizeBoard(raw):null;
+}
+// Who is signed in right now (the token's account, as FLState keys everything), so picks drawn for one person are never
+// written as another when the sign-in changes in another tab (TD-264).
+function whoNow(){
+  try{
+    if(window.FLState&&FLState.account)return FLState.account()||null;
+    const e=window.flAuth&&flAuth.email&&flAuth.email();
+    return (typeof e==='string'&&e.trim())?e.trim().toLowerCase():null;
+  }catch(e){return null;}
+}
+const MOVED_MSG='You’re signed in as someone else now; reload this page. Nothing was saved.';
+// The account's copy as it stands: {ok:true, value, found, as} (a 404 reads as this browser's old pre-TD-262 keys when it
+// holds any, found:true, as the board would adopt them; else the empty shape, found:false), {ok:false, status} when it
+// could not be read, or {ok:false, moved:true} when the answer came back after the sign-in changed.
 function readBoard(){
   if(!(window.flTileState&&flTileState.get))return Promise.resolve({ok:false,status:0});
+  const as=whoNow();
   return Promise.resolve().then(function(){return flTileState.get(BOARD_KEY);}).then(function(r){
-    if(r&&r.ok)return {ok:true,value:normalizeBoard(r.data&&r.data.state),found:true};
-    if(r&&r.status===404)return {ok:true,value:emptyBoard(),found:false};
+    if(whoNow()!==as)return {ok:false,status:0,moved:true};
+    if(r&&r.ok)return {ok:true,value:normalizeBoard(r.data&&r.data.state),found:true,as:as};
+    if(r&&r.status===404){const leg=legacyBoardSetup();return {ok:true,value:leg||emptyBoard(),found:!!leg,as:as};}
     return {ok:false,status:(r&&r.status)||0};
   },function(){return {ok:false,status:0};});
 }
@@ -1089,11 +1128,28 @@ function enterAreas(){
       host.innerHTML='<div class="empty">'+esc('We couldn’t load the list of areas. Reload this page to try again — your board keeps the areas it has.')+'</div>';
       PICKS_READY=false;renderEmployees();return;
     }
+    if(board.moved||(PICKS_READY&&PICKS_AS!==whoNow())){
+      // the sign-in changed: whatever was drawn belongs to someone else, and nothing is written from it
+      PICKS_READY=false;PICKS={};PICKS_AS=null;
+      host.innerHTML='<div class="empty">'+esc(MOVED_MSG)+'</div>';renderEmployees();return;
+    }
     if(!PICKS_READY){
-      const held=board.ok?Object.keys(board.value.areas).filter(function(g){return board.value.areas[g].active;}):[];
+      if(!board.ok){
+        // never the defaults shown as the account's own: with the copy unread there is nothing to start from, and
+        // launch() writes nothing (the board keeps what it has)
+        PICKS={};
+        host.innerHTML='<div class="empty">'+esc('We couldn’t read the areas your account has switched on'+
+          (board.status?' (the server answered '+board.status+')':' (the server couldn’t be reached)')+
+          '. Nothing here will change them — your board keeps the areas it has.')+
+          ' <button type="button" class="hirebtn" data-retry-areas="1">Try again</button></div>';
+        renderEmployees();return;
+      }
+      // the account's own picks when it has a setup (even one with every area off); the deal-flow defaults only when it
+      // has none at all (the server's 404 and no old browser keys)
+      const held=Object.keys(board.value.areas).filter(function(g){return board.value.areas[g].active;});
       PICKS={};
-      groups.forEach(function(g){PICKS[g.id]=held.length?held.indexOf(g.id)>=0:g.starts;});
-      PICKS_READY=true;
+      groups.forEach(function(g){PICKS[g.id]=board.found?held.indexOf(g.id)>=0:g.starts;});
+      PICKS_READY=true;PICKS_AS=board.as;
     }
     renderLayers();renderEmployees();
   });
@@ -1116,7 +1172,7 @@ function renderEmployees(){
   const host=$('empList');if(!host)return;
   const leads=[];
   pickedGroups().forEach(function(g){if(g.lead&&!leads.some(function(x){return x.lead.key===g.lead.key;}))leads.push(g);});
-  if(!leads.length){host.innerHTML='<div class="empty">'+esc(GROUPS?'Pick an area above to see its AI employee.':'—')+'</div>';return;}
+  if(!leads.length){host.innerHTML='<div class="empty">'+esc(GROUPS&&!PICKS_READY?'Hiring opens here once your areas load.':(GROUPS?'Pick an area above to see its AI employee.':'—'))+'</div>';return;}
   host.innerHTML=leads.map(function(g){
     const k=g.lead.key, listed=!ROSTER||!!ROSTER[k], hired=isHired(k);
     const say=HIRE_SAY[k]||(ROSTER&&!listed?'Not available on your account yet.':'');
@@ -1138,6 +1194,8 @@ function toggleHire(key){
   const name=g?g.lead.name:key, want=!isHired(key);
   if(!isAuthed()){HIRE_SAY[key]='Sign in to hire '+name+'.';renderEmployees();return Promise.resolve();}
   if(!(window.flQuinn&&flQuinn.hire)){HIRE_SAY[key]=name+' wasn’t changed — hiring isn’t available on this page.';renderEmployees();return Promise.resolve();}
+  // un-hiring cancels that employee's open drafts for good on the server: ask first, in the words shared/quinn.js uses
+  if(!want&&!window.confirm('Pause '+name+'? Open drafts are cancelled (nothing was ever saved without approval).'))return Promise.resolve();
   HIRE_BUSY[key]=true;renderEmployees();
   return Promise.resolve().then(function(){return flQuinn.hire(key,want);}).then(null,function(){return null;}).then(function(r){
     HIRE_BUSY[key]=false;
@@ -1162,10 +1220,15 @@ function applyPicks(base){
 function saveBoardPicks(){
   if(!PICKS_READY||!GROUPS)return Promise.resolve({ok:true,skipped:true});
   if(!(window.FLState&&FLState.saveNow))return Promise.resolve({ok:false,msg:'Your area picks weren’t saved to your account — this page couldn’t load the part that saves them. Reload and try again.'});
+  // the picks were drawn for one person: they are written for that person or not at all (checked before the read, after
+  // it, and again by saveNow before its write)
+  if(whoNow()!==PICKS_AS)return Promise.resolve({ok:false,msg:MOVED_MSG});
   return readBoard().then(function(cur){
+    if(cur.moved||whoNow()!==PICKS_AS)return {ok:false,msg:MOVED_MSG};
     if(!cur.ok)return {ok:false,msg:'Your area picks weren’t saved to your account — we couldn’t read your current setup'+(cur.status?' (the server answered '+cur.status+')':' (the server couldn’t be reached)')+'. Nothing was changed. Try again in a moment.'};
     return FLState.saveNow(BOARD_KEY,BOARD_LS,applyPicks(cur.value)).then(function(w){
       if(w&&w.ok)return {ok:true};
+      if(whoNow()!==PICKS_AS)return {ok:false,msg:MOVED_MSG};
       const st=w&&w.status;
       return {ok:false,msg:'Your area picks weren’t saved to your account'+(st?' (the server answered '+st+')':' (the server couldn’t be reached)')+'. Try again in a moment.'};
     },function(){return {ok:false,msg:'Your area picks weren’t saved to your account (the server couldn’t be reached). Try again in a moment.'};});
@@ -1264,7 +1327,8 @@ document.addEventListener('click',function(ev){
   const a=t.closest('[data-area]');
   if(a){ev.preventDefault();const g=a.getAttribute('data-area');PICKS[g]=!PICKS[g];renderLayers();renderEmployees();return;}
   const h=t.closest('[data-hire]');
-  if(h){ev.preventDefault();toggleHire(h.getAttribute('data-hire'));}
+  if(h){ev.preventDefault();toggleHire(h.getAttribute('data-hire'));return;}
+  if(t.closest('[data-retry-areas]')){ev.preventDefault();enterAreas();}
 });
 // wire small conveniences
 document.addEventListener('DOMContentLoaded',function(){

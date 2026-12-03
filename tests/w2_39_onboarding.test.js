@@ -295,8 +295,10 @@ function makeWizard(opts) {
       'a refused hire is not recorded; explored, the other areas\' hire flags and an area this page does not offer are kept; a malformed id is dropped');
   }
   {
-    // the account copy cannot be read: nothing is written over it, the person is told, and stays
-    const w = makeWizard({ tileGet: () => ({ ok: false, status: 503 }) });
+    // the account copy cannot be read at launch (step 10's read worked): nothing is written over it, the person is told,
+    // and stays. (A copy that cannot be read on step 10 itself draws no picks at all: section 10.)
+    let reads = 0;
+    const w = makeWizard({ tileGet: () => (++reads === 1 ? { ok: false, status: 404 } : { ok: false, status: 503 }) });
     w.run('go(10)'); await settle();
     await w.run('launch()'); await settle();
     eq(w.server.puts.length, 0, 'an unreadable account copy is never overwritten');
@@ -427,6 +429,152 @@ function makeWizard(opts) {
     ok(/Owner/.test(t) && /pat@rivergate.example/.test(t), 'the profile reads back');
     ok(t.indexOf('6789') < 0, 'the stored SSN last-4 is not shown');
     eq(w.run('esc')('& < > " \''), '&amp; &lt; &gt; &quot; &#39;', 'esc() escapes & < > " \'');
+  }
+
+  /* ── 10. review round 1: the account's copy, the signed-in person, un-hiring, numbers ── */
+  section('10. Step 10 never writes defaults over an unread copy, nor one person\'s picks into another\'s account');
+  const pressed = (w) => Array.from(w.$('layerCards').querySelectorAll('[aria-pressed="true"]')).map((c) => c.getAttribute('data-area')).sort();
+  {
+    // C-1: the step-10 read fails, the launch read works: nothing may be seeded from defaults and written
+    let n = 0;
+    const held = { v: 1, areas: { legal: { active: true, hire: null }, admin: { active: true, hire: null } }, explored: true, setup_complete: true };
+    const w = makeWizard({ tileGet: () => (++n === 1 ? { ok: false, status: 503 } : { ok: true, status: 200, data: { state: JSON.parse(JSON.stringify(held)) } }) });
+    w.run('go(10)'); await settle();
+    eq(pressed(w), [], 'an unreadable copy draws no picks (never the defaults shown as the account\'s own)');
+    ok(/couldn’t read the areas your account has switched on/.test(w.$('layerCards').textContent) && /503/.test(w.$('layerCards').textContent), 'step 10 says the account\'s copy could not be read');
+    await w.run('launch()'); await settle();
+    eq(w.server.puts.length, 0, 'and launch() writes nothing over the account\'s real areas');
+    eq(w.win.location.href, '../', 'the person still reaches the board, which keeps what it has');
+  }
+  {
+    // C-1: the retry button reads again and draws the account's real picks
+    let n = 0;
+    const held = { v: 1, areas: { legal: { active: true, hire: null }, admin: { active: true, hire: null } }, explored: true, setup_complete: true };
+    const w = makeWizard({ tileGet: () => (++n === 1 ? { ok: false, status: 0 } : { ok: true, status: 200, data: { state: JSON.parse(JSON.stringify(held)) } }) });
+    w.run('go(10)'); await settle();
+    const retry = w.$('layerCards').querySelector('[data-retry-areas]');
+    ok(retry !== null, 'a "Try again" button is offered');
+    retry && retry.click(); await settle();
+    eq(pressed(w), ['admin', 'legal'], 'after a good read the picks are the account\'s own');
+    await w.run('launch()'); await settle();
+    const put = w.server.puts.find((p) => p.key === 'board_setup');
+    eq(put && put.state, held, 'and launch() writes them back unchanged');
+  }
+  {
+    // C-2: a row with no active area is the account's choice, not a new account
+    const rows = { 'user-a': { board_setup: { areas: { legal: { active: false, hire: 'skip' } }, explored: true, setup_complete: true } } };
+    const w = makeWizard({ rows });
+    w.run('go(10)'); await settle();
+    eq(pressed(w), [], 'an account whose areas are all off is not re-offered the deal-flow defaults');
+    await w.run('launch()'); await settle();
+    const put = w.server.puts.find((p) => p.key === 'board_setup');
+    eq(put && put.state, { v: 1, areas: { legal: { active: false, hire: 'skip' } }, explored: true, setup_complete: true }, 'and nothing is switched on behind its back');
+  }
+  {
+    // C-3: no server row, but this browser holds the pre-TD-262 keys: they are the base, as the board would adopt them
+    const w = makeWizard({ storage: { fl_explored: 'true', fl_setup_complete: 'true', fl_area_active_legal: 'true', fl_area_hire_legal: 'skip' } });
+    w.run('go(10)'); await settle();
+    eq(pressed(w), ['legal'], 'the picks start from the old browser keys when the account has no row');
+    await w.run('launch()'); await settle();
+    const put = w.server.puts.find((p) => p.key === 'board_setup');
+    eq(put && put.state, { v: 1, areas: { legal: { active: true, hire: 'skip' } }, explored: true, setup_complete: true },
+      'the write keeps explored, setup_complete and the legacy picks (the board stays unlocked)');
+  }
+  {
+    // S-1: the sign-in changes while launch()'s read is on its way: nothing is written to either account
+    const rows = { 'user-a': { board_setup: { v: 1, areas: { legal: { active: true, hire: null }, secret_area: { active: true, hire: 'hire' } }, explored: true, setup_complete: true } },
+      'user-b': { board_setup: { v: 1, areas: { market: { active: true, hire: null } }, explored: false, setup_complete: false } } };
+    let n = 0, w = null;
+    w = makeWizard({ rows, tileGet: (key) => {
+      n++;
+      const a = rows['user-a'][key];
+      if (n === 2) w.localStorage.setItem('fl_auth_token', jwt('user-b', 'other@rivergate.example'));
+      return { ok: true, status: 200, data: { state: JSON.parse(JSON.stringify(a)) } };
+    } });
+    w.run('go(10)'); await settle();
+    await w.run('launch()'); await settle();
+    eq(w.server.puts.length, 0, 'a sign-in change during the read writes nothing');
+    ok(/signed in as someone else now/.test(w.$('launch_msg').textContent), 'and the person is told to reload');
+    eq(w.win.location.href, 'https://board.example.test/onboarding/', 'and is not sent on');
+    eq(rows['user-b'].board_setup.areas, { market: { active: true, hire: null } }, 'the other account\'s row is untouched');
+  }
+  {
+    // S-1: the sign-in changed between step 10 and the Enter click (no race at all)
+    const rows = { 'user-a': { board_setup: { v: 1, areas: { legal: { active: true, hire: null } }, explored: true, setup_complete: true } },
+      'user-b': { board_setup: { v: 1, areas: { market: { active: true, hire: null } }, explored: false, setup_complete: false } } };
+    const w = makeWizard({ rows });
+    w.run('go(10)'); await settle();
+    w.localStorage.setItem('fl_auth_token', jwt('user-b', 'other@rivergate.example'));
+    await w.run('launch()'); await settle();
+    eq(w.server.puts.length, 0, 'picks drawn for one person are never written as another');
+    ok(/signed in as someone else now/.test(w.$('launch_msg').textContent), 'and says so');
+  }
+  {
+    // S-1: the sign-in changes while step 10's own read is on its way: no picks are drawn from the wrong account
+    let n = 0, w = null;
+    w = makeWizard({ tileGet: () => {
+      n++;
+      if (n === 1) w.localStorage.setItem('fl_auth_token', jwt('user-b', 'other@rivergate.example'));
+      return { ok: true, status: 200, data: { state: { v: 1, areas: { legal: { active: true, hire: null } } } } };
+    } });
+    w.run('go(10)'); await settle();
+    eq(pressed(w), [], 'an answer that arrives for someone else draws nothing');
+    ok(/signed in as someone else now/.test(w.$('layerCards').textContent), 'and step 10 says so');
+  }
+
+  section('11. Un-hiring asks first; numbers take commas only as thousands and refuse negative amounts');
+  {
+    // C-4
+    const w = makeWizard({ employees: { ok: true, status: 200, data: [{ key: 'margo', hired: true }, { key: 'scout', hired: false }] } });
+    const asked = [];
+    w.win.confirm = (m) => { asked.push(m); return false; };
+    w.run('go(10)'); await settle();
+    w.doc.querySelector('[data-hire="margo"]').click(); await settle();
+    eq(w.server.hires, [], 'a declined confirmation un-hires nothing');
+    ok(asked.length === 1 && /Margo/.test(asked[0]) && /Open drafts are cancelled/.test(asked[0]), 'the question names the employee and the cancelled drafts');
+    ok(/Hired/.test(w.$('empList').textContent), 'and she still shows hired');
+    w.win.confirm = (m) => { asked.push(m); return true; };
+    w.doc.querySelector('[data-hire="margo"]').click(); await settle();
+    eq(w.server.hires, [{ key: 'margo', hired: false }], 'a confirmed un-hire asks the server');
+    w.doc.querySelector('[data-hire="scout"]').click(); await settle();
+    eq(asked.length, 2, 'hiring asks no question');
+  }
+  {
+    // C-5
+    const w = makeWizard();
+    w.type('ln_label', 'X'); w.type('ln_rate', '6,5');
+    w.run('saveLoan()'); await settle();
+    eq(w.posts.length, 0, '"6,5" is not read as 65');
+    ok(/plain number for Rate/.test(w.$('ln_msg').textContent), 'and the box is named');
+    w.type('ln_rate', ''); w.type('ln_balance', '-5000');
+    w.run('saveLoan()'); await settle();
+    eq(w.posts.length, 0, 'a negative loan balance is refused before it is sent');
+    ok(/Current balance can’t be below 0/.test(w.$('ln_msg').textContent), 'with a sentence that says why');
+    ['ln_orig', 'ln_pmt'].forEach((id) => {
+      w.type('ln_balance', ''); w.type('ln_orig', ''); w.type('ln_pmt', ''); w.type(id, '-1');
+      w.run('saveLoan()');
+    });
+    await settle();
+    eq(w.posts.length, 0, 'original amount and monthly payment refuse negatives too');
+    w.type('ln_pmt', ''); w.type('ln_balance', '$1,250,000.50'); w.type('ln_rate', '6.5');
+    w.run('saveLoan()'); await settle();
+    eq(w.posts[0] && w.posts[0].body && w.posts[0].body.details, { current_balance: 1250000.5, rate: 6.5 }, 'thousands separators are still read');
+    w.type('ln_label', 'Y'); w.type('ln_balance', '12,50');
+    w.run('saveLoan()'); await settle();
+    eq(w.posts.length, 1, 'a comma that is not a thousands separator blocks the save');
+
+    w.run('go(4)'); await settle();
+    w.type('pf_entity', 'RIVERGATE_HOLDINGS');
+    ['pf_loan', 'pf_value'].forEach((id) => { w.type('pf_loan', ''); w.type('pf_value', ''); w.type(id, '-1'); w.run('saveFact()'); });
+    await settle();
+    eq(w.posts.filter((x) => x.what === 'portfolio-facts').length, 0, 'a negative loan balance or asset value is refused on step 4');
+    ok(/can’t be below 0/.test(w.$('pf_msg').textContent) && !/access scope/.test(w.$('pf_msg').textContent), 'with the real reason, not "confirm your access scope"');
+
+    w.run('go(8)'); await settle();
+    w.type('pr_address', '1 Test Way');
+    ['pr_price', 'pr_value'].forEach((id) => { w.type('pr_price', ''); w.type('pr_value', ''); w.type(id, '-1'); w.run('saveProperty()'); });
+    await settle();
+    eq(w.posts.filter((x) => x.what === 'properties').length, 0, 'a negative purchase price or market value is refused');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
