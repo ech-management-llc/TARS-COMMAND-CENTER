@@ -21,6 +21,27 @@
     }
   } catch (e) {}
 </script>
+<script>
+  /* W1-13 board boot guard. Runs while the page is parsed, before any board script loads.
+     1. No free browser-side grants: older builds (and anyone with devtools) could unlock a locked
+        layer by writing localStorage 'tcc_entitlements'. Remove it on every board load, so the
+        board decides only from the registry. Data stays enforced on the server either way.
+     2. Board messages from other sites are dropped: a window on another origin that frames or opens
+        the board could post {type:'tcc:ask-tars'} (and the other tcc:* types) and drive the board.
+        Tiles are this site's own pages, so a real tcc:* message always comes from this origin.
+        Registered first and in the capture phase, so it runs before the board's own listeners.
+        Only tcc:* messages are touched; anything else (third-party widgets) passes through. */
+  try { localStorage.removeItem('tcc_entitlements'); } catch (e) {}
+  try {
+    window.addEventListener('message', function (e) {
+      var d = e && e.data;
+      if (e.origin !== location.origin && d && typeof d === 'object' &&
+          typeof d.type === 'string' && d.type.indexOf('tcc:') === 0) {
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  } catch (e) {}
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0a0b">
 <meta name="description" content="Foundation Layer — Command Center (FL CC). A tile-based real-estate operations command center.">

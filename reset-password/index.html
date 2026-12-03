@@ -67,8 +67,8 @@
   var token = p.access_token || '';
   function showState(html){ $('form-wrap').classList.add('hide');
     var s = $('state'); s.classList.remove('hide'); s.innerHTML = html; }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
   // Self-service "request a fresh link" — shown for every dead end (expired / used / invalid link,
   // or a direct visit). Emails a new recovery link that lands right back on this handler. It is
@@ -154,8 +154,9 @@
         showRequestForm('<span class="err">This reset link has expired or was already used.</span> ' +
           'Request a fresh one:');
       } else {
-        setMsg('err', 'Could not set the password' + (res.status ? ' (HTTP ' + res.status + ')' : '') +
-          (m ? ': ' + m : '.') + ' Try again.');
+        // m is the auth server's own error text: escape it before it reaches innerHTML (W1-13)
+        setMsg('err', 'Could not set the password' + (res.status ? ' (HTTP ' + esc(res.status) + ')' : '') +
+          (m ? ': ' + esc(m) : '.') + ' Try again.');
       }
     }).catch(function(){
       go.disabled = false;
