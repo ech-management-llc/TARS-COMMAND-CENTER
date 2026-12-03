@@ -14,6 +14,9 @@
      });
      FLState.save('buybox', 'fl_buybox_v1', value);   // LS immediately + debounced server PUT
      FLState.flush();                                  // force all pending PUTs (e.g. pagehide)
+     FLState.loadOrAdopt('board_setup', 'fl_board_setup_v1', fn) // load(), and on the server's 404 adopt fn()'s
+                                                       //   legacy value once ('migrated'); see loadOrAdopt below
+     FLState.saveNow('board_setup', 'fl_board_setup_v1', value) // LS + an immediate PUT whose answer comes back
      FLState.local('fl_buybox_v1');                    // sync read of THIS person's browser copy
      FLState.setLocal('fl_buybox_v1', value);          // sync browser-only write (no server PUT)
      FLState.removeLocal('fl_buybox_v1');              // sync browser-only remove
@@ -167,6 +170,36 @@
     return { value: local, source: local != null ? 'local' : 'none' };
   }
 
+  // load() plus ONE named exception to the no-resurrection rule above, for a caller that owns legacy browser keys
+  // which predate this file and never went through it (the board's first-run setup flags: TD-262). adopt() is asked
+  // ONLY when the server answered 404 for the person the request was sent for; whatever it returns (null = nothing to
+  // adopt) is that person's first server row — saved through save() as if they had just made the change — and the
+  // answer is labelled 'migrated'. The caller clears its legacy keys once it has the 'migrated' answer, so this happens
+  // once. The legacy keys are ASSUMED to belong to the first person who signs in on this browser after the change
+  // ships (the owner's ruling for TD-262, assumption recorded in the program); every later account gets the honest
+  // empty answer. Signed out, API down, or another account signed in meanwhile: exactly what load() answers.
+  async function loadOrAdopt(key, lsKey, adopt) {
+    var local = lsKey ? lsGet(lsKey) : null;
+    if (!authed() || !api()) {
+      return { value: local, source: local != null ? 'local' : 'none' };
+    }
+    var as = account();
+    var r = await flTileState.get(key);
+    if (account() !== as) return { value: null, source: 'none' };
+    if (r && r.ok) {
+      if (lsKey) lsSet(lsKey, r.data.state);
+      return { value: r.data.state, source: 'server' };
+    }
+    if (r && r.status === 404) {
+      var legacy = null;
+      try { legacy = adopt ? adopt() : null; } catch (e) { legacy = null; }
+      if (legacy == null) return { value: null, source: 'none' };
+      save(key, lsKey, legacy);
+      return { value: legacy, source: 'migrated' };
+    }
+    return { value: local, source: local != null ? 'local' : 'none' };
+  }
+
   function save(key, lsKey, value) {
     reconcile();
     if (lsKey) lsSet(lsKey, value);                     // cache immediately, never lose input
@@ -181,6 +214,24 @@
       if (who !== account()) return;                    // typed as one person, never sent as another
       flTileState.put(key, v);                          // fire-and-forget; LS still has it
     }, PUT_DEBOUNCE_MS);
+  }
+
+  // save() without the debounce, for a change the screen must report honestly (a setup switch): the browser copy is
+  // written at once, any queued PUT for the key is dropped (this value supersedes it), and the PUT's answer comes back:
+  //   { ok:true, status }            the account has it
+  //   { ok:false, status, local:true } signed out (status 0, no request) or refused / unreachable — browser copy only
+  async function saveNow(key, lsKey, value) {
+    reconcile();
+    if (lsKey) lsSet(lsKey, value);
+    if (timers[key]) { clearTimeout(timers[key]); delete timers[key]; }
+    delete queued[key]; delete queuedAs[key];
+    if (!authed() || !api()) return { ok: false, status: 0, local: true };
+    var as = account();
+    var r = null;
+    try { r = await flTileState.put(key, value); } catch (e) { r = null; }
+    if (account() !== as) return { ok: false, status: 0, local: true };
+    if (r && r.ok) return { ok: true, status: r.status || 200 };
+    return { ok: false, status: (r && r.status) || 0, local: true };
   }
 
   function flush() {
@@ -209,7 +260,7 @@
   reconcile();
 
   window.FLState = {
-    load: load, save: save, flush: flush,
+    load: load, loadOrAdopt: loadOrAdopt, save: save, saveNow: saveNow, flush: flush,
     local: lsGet, setLocal: lsSet, removeLocal: lsRemove,
     storageKey: storageKey, suffix: suffix, account: account,
   };
