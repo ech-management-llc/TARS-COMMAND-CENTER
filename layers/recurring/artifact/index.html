@@ -10,14 +10,19 @@
   .rc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
   .rc-field{display:flex;flex-direction:column}.rc-field.full{grid-column:1/-1}
   .rc-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .rc-hint{font-size:11px;color:var(--dim,#8a8a93);margin-top:4px}
   .rc-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}
   .rc-in:focus{outline:none;border-color:#6366f1}
+  .rc-in:disabled{background:#f1f5f9;color:#94a3b8}
   .rc-chk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);margin-top:6px}
   .rc-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .rc-save:hover{filter:brightness(1.06)}.rc-save:disabled{opacity:.6;cursor:default}
+  .rc-cancel{margin-top:12px;margin-left:8px;background:#fff;color:#334155;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
   .rc-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .rc-act{background:#eef2ff;border:1.5px solid #c7d2fe;color:#4338ca;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-right:4px}
   .rc-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .rc-del:hover{background:#fee2e2;border-color:#f87171}
+  .rc-editing{outline:2px solid #6366f1;outline-offset:-2px}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
@@ -26,8 +31,10 @@
   <div class="art-head">⏰ Recurring</div>
 
   <div class="preview-banner">
-    <b>What repeats, and how often.</b> Every row is a <b>live read</b> from your account
-    (<code>/api/recurring</code>, RLS-scoped). Each item also surfaces on the <button class="xref" type="button" onclick="flOpen('calendar')">Calendar</button>'s unified view. Autopay/account linking wires at the connector phase — no passwords stored here.
+    <b>What repeats, and how often.</b> Every row is read live from your account. Each item's next date
+    also shows on the <button class="xref" type="button" id="rc-open-cal">Calendar</button>, and moves
+    forward on its own once the date has passed. Autopay is a label only: nothing here moves money,
+    and no passwords are stored.
   </div>
 
   <div class="card" id="rc-auth" style="display:none"></div>
@@ -36,43 +43,45 @@
     <div class="card flush">
       <div class="section-label">RECURRING SCHEDULE</div>
       <div id="rc-loading" class="small muted" style="padding:6px 2px">Loading…</div>
-      <table><thead><tr><th>EVERY</th><th>ITEM</th><th>ENTITY</th><th>FLAGS</th><th></th></tr></thead>
+      <div id="rc-next-note" class="small muted" style="display:none;padding:2px 2px 6px"></div>
+      <table><thead><tr><th>HOW OFTEN</th><th>ITEM</th><th>COMPANY</th><th>NEXT</th><th>FLAGS</th><th></th></tr></thead>
         <tbody id="rc-rows"></tbody>
       </table>
     </div>
 
-    <div class="card rc-form">
-      <div class="section-label">ADD A RECURRING ITEM</div>
+    <div class="card rc-form" id="rc-form">
+      <div class="section-label" id="rc-form-title">ADD A RECURRING ITEM</div>
       <div class="rc-grid">
-        <div class="rc-field full"><span class="rc-lab">Item *</span><input class="rc-in" id="rc_item" placeholder="e.g. Rent · 415 Skiles / Quarterly gutter clean"></div>
-        <div class="rc-field"><span class="rc-lab">Cadence</span><select class="rc-in" id="rc_cadence"><option value="">—</option><option value="weekly">weekly</option><option value="monthly">monthly</option><option value="quarterly">quarterly</option><option value="annual">annual</option></select></div>
-        <div class="rc-field"><span class="rc-lab">Day (of month/week)</span><input class="rc-in" id="rc_day" inputmode="numeric" placeholder="e.g. 1"></div>
-        <div class="rc-field"><span class="rc-lab">Type</span><input class="rc-in" id="rc_type" placeholder="payment / task / filing"></div>
-        <div class="rc-field"><span class="rc-lab">Owning entity</span><select class="rc-in" id="rc_entity"><option value="">— not entity-specific —</option></select></div>
-        <div class="rc-field full"><span class="rc-lab">Linked account (optional)</span><input class="rc-in" id="rc_acct" placeholder="account label — no passwords"></div>
+        <div class="rc-field full"><label class="rc-lab" for="rc_item">Item *</label><input class="rc-in" id="rc_item" placeholder="e.g. Rent · 12 Rivergate Ln / Quarterly gutter clean"></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_cadence">How often</label><select class="rc-in" id="rc_cadence"></select></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_day" id="rc_day_lab">Day</label><select class="rc-in" id="rc_day"></select><span class="rc-hint" id="rc_day_hint"></span></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_anchor">Starts / next due (optional)</label><input class="rc-in" id="rc_anchor" type="date"><span class="rc-hint">The first date it happens. Nothing is scheduled before it.</span></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_type">Type</label><select class="rc-in" id="rc_type"></select></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_entity">Company</label><select class="rc-in" id="rc_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_acct">Linked account (optional)</label><input class="rc-in" id="rc_acct" placeholder="account label — no passwords"></div>
       </div>
-      <label class="rc-chk"><input type="checkbox" id="rc_autopay"> Autopay</label>
+      <label class="rc-chk"><input type="checkbox" id="rc_autopay"> Autopay (a label only)</label>
       <label class="rc-chk"><input type="checkbox" id="rc_hard"> Hard (must-not-miss)</label>
-      <button type="button" class="rc-save" id="rc-savebtn">Save recurring item</button>
+      <button type="button" class="rc-save" id="rc-savebtn">Save recurring item</button><button type="button" class="rc-cancel" id="rc-cancelbtn" style="display:none">Cancel</button>
       <div class="rc-msg" id="rc-msg"></div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>/api/recurring</code> (live, RLS-scoped). Autopay drafting + task→work-order creation wire at the connector phase.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's recurring items and their calendar dates, read live. Autopay is a label; nothing on this screen pays a bill.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="recurring-logic.js"></script>
 <script>
-  var RECS=[], ENTITIES=[];
+  var L=window.FLRecurringLogic, esc=L.esc;
+  var RECS=[], ENTITIES=[], NEXT=null, EDITING=null;
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function dash(v){ return (v==null||v==='')?'—':esc(v); }
-  function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
-  function num(id){ var v=(($(id)&&$(id).value)||'').trim(); if(v==='') return undefined; var n=+v; return isFinite(n)?n:undefined; }
+  function val(id){ var el=$(id); return el ? String(el.value||'') : ''; }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function opts(list, selected){ return list.map(function(o){ return '<option value="'+esc(o.value)+'"'+(String(o.value)===String(selected)?' selected':'')+'>'+esc(o.label)+'</option>'; }).join(''); }
 
   function showAuth(){
     var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
@@ -82,11 +91,6 @@
       '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to view your recurring schedule.':'<b>Sign in to the Command Center</b> to view and manage your recurring items.')+'</div>';
   }
 
-  function cadLabel(r){
-    if(!r.cadence) return '—';
-    if(r.day!=null && r.day!=='') return esc(r.cadence)+' · '+esc(r.day);
-    return esc(r.cadence);
-  }
   function flags(r){
     var out=[];
     if(r.autopay) out.push('<span class="pill rg">AUTOPAY</span>');
@@ -97,49 +101,102 @@
 
   function renderRows(){
     $('rc-loading').style.display='none';
-    if(!RECS.length){ $('rc-rows').innerHTML='<tr><td colspan="5" class="small muted" style="padding:8px 2px">No recurring items yet. Add one below.</td></tr>'; return; }
+    var note=$('rc-next-note');
+    if(NEXT==null && RECS.length){ note.style.display=''; note.textContent='The next dates could not be loaded right now. The schedule itself is up to date; reload to try again.'; }
+    else note.style.display='none';
+    if(!RECS.length){ $('rc-rows').innerHTML='<tr><td colspan="6" class="small muted" style="padding:8px 2px">No recurring items yet. Add one below.</td></tr>'; return; }
     $('rc-rows').innerHTML=RECS.map(function(r){
-      return '<tr><td>'+cadLabel(r)+'</td><td style="font-weight:700">'+esc(r.item)+'</td>'+
-        '<td class="small muted">'+dash(r.entity_code)+'</td>'+
+      var anchor=L.anchorOf(r);
+      return '<tr'+(EDITING&&EDITING.id===r.id?' class="rc-editing"':'')+'><td>'+esc(L.cadenceLabel(r))+(anchor?'<div class="small muted">from '+esc(L.fmtDate(anchor))+'</div>':'')+'</td>'+
+        '<td style="font-weight:700">'+esc(r.item)+'</td>'+
+        '<td class="small muted">'+esc(L.entityName(r.entity_code, ENTITIES))+'</td>'+
+        '<td class="small">'+esc(L.nextLabel(r, NEXT))+'</td>'+
         '<td>'+flags(r)+'</td>'+
-        '<td><button type="button" class="rc-del" data-del="'+esc(r.id)+'" title="Delete">🗑</button></td></tr>';
+        '<td style="white-space:nowrap"><button type="button" class="rc-act" data-edit="'+esc(r.id)+'" title="Edit">Edit</button>'+
+        '<button type="button" class="rc-del" data-del="'+esc(r.id)+'" title="Delete">🗑</button></td></tr>';
     }).join('');
   }
 
-  function fillEntities(){
-    if($('rc_entity')) $('rc_entity').innerHTML='<option value="">— not entity-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
+  function fillEntities(selected){
+    $('rc_entity').innerHTML='<option value="">— not company-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'"'+(e.code===selected?' selected':'')+'>'+esc(e.name||e.code)+'</option>'; }).join('');
+  }
+  function fillCadence(selected){
+    $('rc_cadence').innerHTML='<option value="">— does not repeat yet —</option>'+opts(L.CADENCES.map(function(c){ return {value:c, label:{weekly:'Weekly',monthly:'Monthly',quarterly:'Every 3 months',annual:'Yearly'}[c]}; }), selected||'');
+  }
+  function fillDay(cadence, selected){
+    var sel=$('rc_day');
+    if(!cadence){ sel.innerHTML='<option value="">—</option>'; sel.disabled=true; }
+    else { sel.disabled=false; sel.innerHTML='<option value="">— choose —</option>'+opts(L.dayOptions(cadence), selected==null?'':selected); }
+    $('rc_day_lab').textContent = cadence==='weekly' ? 'Weekday' : 'Day of the month';
+    $('rc_day_hint').textContent = L.dayHint(cadence);
+  }
+  function fillType(selected){
+    $('rc_type').innerHTML='<option value="">— choose —</option>'+opts(L.typeOptions(selected), selected||'');
+  }
+
+  function readForm(){
+    return { item:val('rc_item'), cadence:val('rc_cadence'), day:val('rc_day'), type:val('rc_type'),
+             entity_code:val('rc_entity'), acct:val('rc_acct'), anchor_date:val('rc_anchor'),
+             autopay:$('rc_autopay').checked, hard:$('rc_hard').checked };
+  }
+
+  function resetForm(){
+    EDITING=null;
+    $('rc-form-title').textContent='ADD A RECURRING ITEM';
+    $('rc-savebtn').textContent='Save recurring item';
+    $('rc-cancelbtn').style.display='none';
+    ['rc_item','rc_acct','rc_anchor'].forEach(function(id){ $(id).value=''; });
+    fillCadence(''); fillDay('', ''); fillType(''); fillEntities('');
+    $('rc_autopay').checked=false; $('rc_hard').checked=false;
+  }
+
+  function startEdit(id){
+    var r=null; for(var i=0;i<RECS.length;i++){ if(RECS[i].id===id){ r=RECS[i]; break; } }
+    if(!r) return;
+    EDITING=r;
+    $('rc-form-title').textContent='EDIT A RECURRING ITEM';
+    $('rc-savebtn').textContent='Save changes';
+    $('rc-cancelbtn').style.display='';
+    $('rc_item').value=r.item||'';
+    fillCadence(r.cadence||''); fillDay(r.cadence||'', L.daySelectValue(r.cadence, r.day));
+    fillType(r.type||''); fillEntities(r.entity_code||'');
+    var d=(r.details&&typeof r.details==='object')?r.details:{};
+    $('rc_acct').value=d.acct||'';
+    $('rc_anchor').value=L.anchorOf(r);
+    $('rc_autopay').checked=!!r.autopay; $('rc_hard').checked=!!r.hard;
+    $('rc-msg').textContent='';
+    renderRows();
+    try{ $('rc-form').scrollIntoView({behavior:'smooth', block:'start'}); }catch(e){}
   }
 
   function save(){
     if(!isAuthed()){ $('rc-msg').innerHTML='<span class="err">Please sign in first.</span>'; return; }
-    var item=txt('rc_item');
-    if(!item){ $('rc-msg').innerHTML='<span class="err">An item name is required.</span>'; return; }
-    var payload={ item:item };
-    var cad=$('rc_cadence').value; if(cad) payload.cadence=cad;
-    var day=num('rc_day'); if(day!==undefined) payload.day=day;   // keeps a typed 0
-    var ty=txt('rc_type'); if(ty) payload.type=ty;
-    var ec=$('rc_entity').value; if(ec) payload.entity_code=ec;
-    if($('rc_autopay').checked) payload.autopay=true;
-    if($('rc_hard').checked) payload.hard=true;
-    var acct=txt('rc_acct'); if(acct) payload.details={acct:acct};
-    var btn=$('rc-savebtn'); btn.disabled=true; $('rc-msg').innerHTML='Saving…';
-    window.flRecurring.create(payload).then(function(res){
+    var form=readForm(), problem=L.formProblem(form);
+    if(problem){ $('rc-msg').innerHTML='<span class="err">'+esc(problem)+'</span>'; return; }
+    var editing=EDITING, payload=L.buildPayload(form, editing);
+    var btn=$('rc-savebtn'); btn.disabled=true; $('rc-msg').textContent='Saving…';
+    var req = editing ? window.flRecurring.update(editing.id, payload) : window.flRecurring.create(payload);
+    req.then(function(res){
       btn.disabled=false;
-      if(!res){ $('rc-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — sign in again, then retry.':'Save failed — confirm your access scope, then retry.')+'</span>'; return; }
-      $('rc-msg').innerHTML='<span class="ok">✓ Saved.</span> Recurring item added.';
-      RECS.unshift(res);
-      ['rc_item','rc_day','rc_type','rc_acct'].forEach(function(id){ if($(id)) $(id).value=''; });
-      $('rc_cadence').selectedIndex=0; $('rc_entity').selectedIndex=0; $('rc_autopay').checked=false; $('rc_hard').checked=false;
-      renderRows();
+      if(!res){
+        var expired=window.flApi&&!flApi.authed();
+        $('rc-msg').innerHTML='<span class="err">'+(expired?'Your session expired. Sign in again, then retry.':
+          (editing?'Could not save the changes. Only the person who added this item or an account admin can edit it.':'Could not save. Check that you have edit access to that company, then retry.'))+'</span>';
+        return;
+      }
+      $('rc-msg').innerHTML='<span class="ok">✓ Saved.</span> '+(editing?'Changes saved.':'Recurring item added.');
+      resetForm();
+      load();
     });
   }
 
   function del(id){
     if(!id) return;
     var r=null; for(var i=0;i<RECS.length;i++){ if(RECS[i].id===id){ r=RECS[i]; break; } }
-    if(!window.confirm('Delete "'+((r&&r.item)||'this item')+'"? This removes it from your account.')) return;
+    if(!window.confirm('Delete "'+((r&&r.item)||'this item')+'"? This removes it and its calendar date from your account.')) return;
     window.flRecurring.del(id).then(function(res){
-      if(!res){ $('rc-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — nothing was deleted.':'Delete failed — only the creator or an admin can delete it.')+'</span>'; return; }
+      if(!res){ $('rc-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Your session expired. Nothing was deleted.':'Could not delete. Only the person who added this item or an account admin can delete it.')+'</span>'; return; }
+      if(EDITING&&EDITING.id===id) resetForm();
       RECS=RECS.filter(function(x){ return x.id!==id; });
       renderRows();
       $('rc-msg').innerHTML='<span class="ok">✓ Deleted.</span>';
@@ -147,25 +204,38 @@
   }
 
   document.addEventListener('click', function(ev){
-    var b=ev.target&&ev.target.closest?ev.target.closest('[data-del]'):null;
-    if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); }
+    var t=ev.target&&ev.target.closest?ev.target:null; if(!t) return;
+    var d=t.closest('[data-del]'); if(d){ ev.preventDefault(); del(d.getAttribute('data-del')); return; }
+    var e=t.closest('[data-edit]'); if(e){ ev.preventDefault(); startEdit(e.getAttribute('data-edit')); }
   });
 
-  function start(){
-    var sb=$('rc-savebtn'); if(sb) sb.addEventListener('click', save);
-    if(!isAuthed()){ showAuth(); return; }
-    $('rc-auth').style.display='none'; $('rc-live').style.display='';
-    Promise.all([
+  function load(){
+    return Promise.all([
       window.flRecurring.list(),
-      window.flEntities ? window.flEntities.list() : Promise.resolve([])
+      window.flEntities ? window.flEntities.list() : Promise.resolve([]),
+      window.flDeadlines ? window.flDeadlines.list().catch(function(){ return null; }) : Promise.resolve(null)
     ]).then(function(out){
       if(out[0]==null && window.flApi && !flApi.authed()){ showAuth(); return; }
+      if(out[0]==null){ $('rc-loading').style.display='none'; $('rc-rows').innerHTML='<tr><td colspan="6" class="small err">Could not load recurring items. Reload to retry.</td></tr>'; return; }
       RECS=out[0]||[]; ENTITIES=out[1]||[];
-      fillEntities(); renderRows();
+      NEXT=Array.isArray(out[2]) ? L.nextDates(out[2]) : null;
+      if(!EDITING) fillEntities($('rc_entity').value);
+      renderRows();
     }).catch(function(){
       if(window.flApi && !flApi.authed()) showAuth();
-      else { $('rc-loading').style.display='none'; $('rc-rows').innerHTML='<tr><td colspan="5" class="small err">Could not load recurring items — reload to retry.</td></tr>'; }
+      else { $('rc-loading').style.display='none'; $('rc-rows').innerHTML='<tr><td colspan="6" class="small err">Could not load recurring items. Reload to retry.</td></tr>'; }
     });
+  }
+
+  function start(){
+    $('rc-savebtn').addEventListener('click', save);
+    $('rc-cancelbtn').addEventListener('click', function(){ resetForm(); $('rc-msg').textContent=''; renderRows(); });
+    $('rc-open-cal').addEventListener('click', function(){ flOpen('calendar'); });
+    $('rc_cadence').addEventListener('change', function(){ fillDay(val('rc_cadence'), ''); });
+    resetForm();
+    if(!isAuthed()){ showAuth(); return; }
+    $('rc-auth').style.display='none'; $('rc-live').style.display='';
+    load();
   }
   start();
 </script>
