@@ -8,7 +8,19 @@
 <style>
   .rec-del-nav{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .rec-del-nav:hover{background:#fee2e2;border-color:#f87171}
+  .nav-btn{background:var(--surf2);border:1.5px solid var(--line);color:var(--txt);border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit}
+  .nav-btn:hover{border-color:var(--blue)}
+  .nav-btn.dl{background:#f0fdf4;border-color:#86efac;color:#16a34a}
   .rec-badge{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.3px;color:#34d399;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);border-radius:9px;padding:0 6px;margin-left:6px;vertical-align:middle}
+  .rec-badge.lock{color:#fbbf24;background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.35)}
+  .rec-badge.ref{color:var(--mut);background:transparent;border-color:var(--line)}
+  .rec-badge.mine{color:#93c5fd;background:rgba(59,130,246,.12);border-color:rgba(59,130,246,.35)}
+  .nav-sec{font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--mut);margin:12px 0 6px}
+  .nav-edit{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surf2);display:grid;gap:7px}
+  .nav-edit label{font-size:11px;font-weight:700;color:var(--mut);display:grid;gap:3px}
+  .nav-edit input,.nav-edit select,.nav-edit textarea,#cf-name{background:var(--surf);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 8px;font:inherit;font-size:12.5px}
+  .nav-edit textarea{min-height:52px;resize:vertical}
+  .folder{font:inherit;color:inherit}
   #nav-msg{min-height:15px;margin-bottom:6px}
   .err{color:#f87171;font-weight:700} .ok{color:#34d399;font-weight:700}
 </style>
@@ -18,8 +30,8 @@
   <div class="art-head">📁 Document Navigator</div>
 
   <div class="preview-banner">
-    <b>The indexed VIEW of your vault — not a separate copy.</b> Folders, not a list (pass #6). Every folder knows its source tile; every tile's file-drop lands here automatically. <b>Primary</b> = your storage folder · <b>this Navigator</b> = the human-browsable index · <b>Backup</b> = a scheduled mirror. A UI/index never owns the data.
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dana</b> and say "make a folder for warranties" — the employee reshapes the view and it sticks.</div>
+    <b>Every file and record your account holds, sorted into folders.</b> Files are stored privately. Protected documents (tax forms, ID pages) show a 🔒 and open from Sensitive Documents.
+    <div class="wire-note" style="margin-top:8px">Make your own folders below to group files your way. That changes only how you see them; the files stay where they are.</div>
   </div>
 
   <div class="card" data-view-section="quinn" id="quinn-card" style="display:none">
@@ -28,321 +40,467 @@
 
   <div class="card" data-view-section="browse">
     <div style="display:flex;gap:8px;margin-bottom:10px">
-      <input type="text" id="docsearch" placeholder="🔎 Search every document… (e.g. 415 Skiles lease)" style="flex:1;background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 11px;font:inherit;font-size:12.5px">
+      <input type="text" id="docsearch" placeholder="🔎 Search file names and notes…" aria-label="Search file names and notes" style="flex:1;background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 11px;font:inherit;font-size:12.5px">
+    </div>
+    <div id="custom-bar" style="display:none;margin-bottom:10px;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="cf-name" maxlength="40" placeholder="New folder name (for example: Warranties)" aria-label="New folder name" style="flex:1;min-width:180px">
+      <button type="button" class="nav-btn" id="cf-add">+ Make folder</button>
     </div>
     <div id="nav-msg" class="small"></div>
     <div id="navdrop" style="margin-bottom:10px"></div>
     <div id="fview"></div>
-    <div class="small dim" style="margin-top:8px" id="nav-foot">Signed in: counts and rows are exactly what your account holds (files store to private server storage). Signed out: labeled sample structure only. Source chips open the tile each document came from.</div>
+    <div class="small dim" style="margin-top:8px" id="nav-foot"></div>
   </div>
 
   <div class="card" data-view-section="one-truth">
-    <div class="section-label">HOW IT STAYS ONE TRUTH</div>
-    <div class="small muted">The agents' memory store and this Navigator point at the <b>same folder</b>. Humans browse and search it here; agents query it as context each session. Edits land in one place; the backup mirror keeps a redundant copy. No separate "navigator copy" to drift.</div>
+    <div class="section-label">ONE COPY OF EACH FILE</div>
+    <div class="small muted">Each file is stored once. Other tiles show the same file when it is linked to a property, a deal or a record, so a correction made here shows everywhere.</div>
   </div>
-
-  <div class="wire-note" style="text-align:center;margin-top:14px">Standalone public view — sample structure only, no credentials or personal data. Live vault indexing wires to your chosen store.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script src="../../../shared/docdrop.js?v=20261128a"></script>
+<script src="navigator.js"></script>
 <script>
-  // The indexed VIEW (Real-Data Foundation Part C). SIGNED IN = REAL ONLY: files from
-  // GET /api/documents (private bucket; download = short-lived signed URL, delete = same API),
-  // name-only REFERENCE notes from the server 'docnav_notes' ledger, and the source-of-truth
-  // records/entities from /api/admin-records + /api/entities. A brand-new tenant honestly shows
-  // 0 files — no sample rows, no count_hint fiction. SIGNED OUT keeps the labeled sample
-  // structure (STUB_DOCUMENTS.json + the local overlay breadcrumbs) as the public demo view.
+  // Document Navigator (W2-33). SIGNED IN = REAL ONLY: files from GET /api/documents, records from
+  // /api/admin-records (types from /api/admin-records/kinds), companies from /api/entities, typed
+  // references from the 'docnav_notes' tile-state ledger, your own folders from 'docnav_folders'.
+  // Folders and which type files where come from GET /api/documents/vocabulary (built-in copy when
+  // it does not answer). Nothing here is sample data. Every value reaching the page goes through
+  // N.esc (all five characters); no data is ever put in an inline handler.
+  var N = window.FLDocNav;
+  var esc = N.esc;
   var DOCKEY = 'fl_documents_overlay_v1';
-  var FOLDERS = [], DOCS = [], REAL = [], NOTES = null, openF = null;
-  var AUTHED = false;
+  var FOLDERS_KEY = 'docnav_folders', FOLDERS_LS = 'fl_docnav_folders_v1';
+  var VOC = N.normalizeVocab(null);
+  var CUSTOM = N.normalizeCustom(null);
+  var FILES = [], RECORDS = [], COMPANIES = [], NOTES = null;
+  var AUTHED = false, openF = null, EDITING = null;
+  var RECORD_NOTE = '', FILES_NOTE = '', SEARCH_SEQ = 0, SEARCH_T = null;
 
-  function kindOf(name){
-    return String(name||'general').toLowerCase().replace(/[^a-z0-9]+/g,'_')
-      .replace(/^_+|_+$/g,'').slice(0,40) || 'general';
-  }
-  // kind slug -> folder id (built from the folder structure; unknown kinds land in 'uploads')
-  var KIND2FOLDER = {};
-  function buildKindMap(){
-    KIND2FOLDER = {};
-    FOLDERS.forEach(function(f){ KIND2FOLDER[kindOf(f.name)] = f.id; });
-  }
-  function folderForKind(kind){
-    if(KIND2FOLDER[kind]) return KIND2FOLDER[kind];
-    if(!FOLDERS.some(function(f){ return f.id==='uploads'; })){
-      FOLDERS.push({ id:'uploads', name:'Uploads', icon:'📤', source_label:'file drops' });
-    }
-    return 'uploads';
-  }
-
-  // kind -> [folder id, source tile] for the four source-of-truth record types (spine §2b).
-  var KIND_FOLDER = [
-    ['personal_info', 'personal-info',         'personal-information'],
-    ['bank_account',  'accounts',              'accounts-banking'],
-    ['loan',          'loans-lenders',         'loans-lenders'],
-    ['vendor',        'vendors-professionals', 'vendors-professionals']
-  ];
-
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function authed(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
+  // TD-264: the browser copy is this person's — FLState keys it by account
   function overlayDocs(){ try{ var ov=(window.FLState&&FLState.local) ? FLState.local(DOCKEY) : JSON.parse(localStorage.getItem(DOCKEY)); return (ov||{added:[]}).added||[]; }catch(e){ return []; } }
   function navMsg(html){ var el=document.getElementById('nav-msg'); if(el) el.innerHTML=html||''; }
+  function say(cls, text){ navMsg('<span class="'+cls+'">'+esc(text)+'</span>'); }
+  function folderById(id){ return VOC.byId[id] || CUSTOM.folders.filter(function(f){ return f.id===id; }).map(function(f){ return {id:f.id,label:f.label,icon:'🗂️',custom:true,kinds:[],upload_kind:null}; })[0] || null; }
 
-  // Turn one admin_records row into a doc-list entry (carrying recordId+real so it gets a Delete).
-  function recordToDoc(r, folderId, sourceTile){
-    var det = r.details||{}, bits = [];
-    for(var k in det){ if(det[k]!=null && det[k]!=='') bits.push(det[k]); if(bits.length>=3) break; }
-    return { name:(r.label||'(untitled record)'), folder:folderId, source_tile:sourceTile, recordId:r.id, real:true,
-      meta:'record'+(r.retention?(' · retain '+r.retention):'')+(bits.length?(' · '+bits.join(' · ')):'') };
-  }
-  // Load real records per kind (signed in only). Each list() failure degrades to [] — never throws.
-  function loadRealRecords(){
-    if(!(window.flApi && flApi.authed && flApi.authed()) || !(window.flRecords && flRecords.list)) return Promise.resolve([]);
-    return Promise.all(KIND_FOLDER.map(function(kf){
-      return flRecords.list(kf[0]).then(function(rows){ return (rows||[]).map(function(r){ return recordToDoc(r, kf[1], kf[2]); }); }).catch(function(){ return []; });
-    })).then(function(arrs){ return arrs.reduce(function(a,b){ return a.concat(b); }, []); });
-  }
-
-  // Turn one /api/entities row into an Entity Formation doc entry (carrying entityId+real -> Delete).
-  function entityToDoc(e){
-    return { name:(e.name||'(unnamed entity)'), folder:'entity', source_tile:'entities', entityId:e.id, real:true,
-      meta:'entity'+(e.legal_form?(' · '+e.legal_form):'')+(e.primary_bank?(' · '+e.primary_bank):'') };
-  }
-  // Load real entities into the Entity Formation folder (signed in only). Degrades to [] — never throws.
-  function loadRealEntities(){
-    if(!(window.flApi && flApi.authed && flApi.authed()) || !(window.flEntities && flEntities.list)) return Promise.resolve([]);
-    return flEntities.list().then(function(rows){ return (rows||[]).map(entityToDoc); }).catch(function(){ return []; });
-  }
-
-  // Turn one /api/documents row into a doc entry (real FILE: gets Download + Delete).
-  function fileToDoc(d){
+  // ── entries: one shape for files, records, companies and references ─────────────────────────
+  function fileEntry(d){
     var kb = d.size_bytes ? Math.max(1, Math.round(d.size_bytes/1024)) : null;
-    return { name:d.name, folder:folderForKind(d.kind), source_tile:null, docId:d.id, real:true,
-      meta:'file'+(kb?(' · '+kb+' KB'):'')+' · '+String(d.uploaded_at||'').slice(0,10) };
+    var meta = [N.typeLabel(d.kind)];
+    if (kb) meta.push(kb+' KB');
+    if (d.uploaded_at) meta.push(String(d.uploaded_at).slice(0,10));
+    if (d.entity_code) meta.push(d.entity_code);
+    return { type:'file', id:String(d.id), name:d.name, notes:d.notes||'', folder:N.folderForKind(VOC, d.kind),
+             meta:meta.join(' · '), doc:d, sensitive:N.isSensitive(VOC, d.kind), cost:N.isCost(VOC, d.kind) };
   }
-  function loadRealDocuments(){
-    if(!AUTHED || !window.flDocuments) return Promise.resolve([]);
-    // Return RAW rows here — fileToDoc()/folderForKind() must run AFTER FOLDERS + buildKindMap() are
-    // populated (in the boot aggregate .then), else every file mis-buckets to a non-existent
-    // 'uploads' folder and folders falsely read 0. Array-guard also survives an envelope response.
-    return flDocuments.list().then(function(r){
-      return (r && r.ok && Array.isArray(r.data)) ? r.data : [];
-    }).catch(function(){ return []; });
+  function recordEntry(r, kindInfo){
+    return { type:'record', id:String(r.id), name:(r.label||'(untitled record)'), folder:N.recordFolder(VOC, kindInfo.kind),
+             meta:'record · '+kindInfo.label+(r.retention?(' · keep '+r.retention):''), source_tile:null };
   }
-
-  function allDocs(){
-    // overlay/reference docs name their folder by id OR display name — resolve both
-    var byName = {}; FOLDERS.forEach(function(f){ byName[f.name]=f.id; });
-    // TD-107 dedupe: a real record/entity suppresses its breadcrumb so folders don't
-    // show phantom duplicates. Match on folder + name (case-insensitive). Real always wins.
-    var realKeys = {};
-    REAL.forEach(function(d){ realKeys[(d.folder||'')+'|'+String(d.name||'').trim().toLowerCase()] = true; });
-    // Signed in: references come from the SERVER docnav_notes ledger; signed out: local overlay.
+  function companyEntry(e){
+    return { type:'company', id:String(e.id), code:e.code||'', name:(e.name||e.code||'(unnamed company)'), folder:'entity',
+             meta:'company'+(e.code?(' · '+e.code):'')+(e.legal_form?(' · '+e.legal_form):''), source_tile:'entities' };
+  }
+  function referenceEntries(){
     var refs = AUTHED ? ((NOTES && NOTES.added) || []) : overlayDocs();
-    var overlay = refs.map(function(d){
-      return { name:d.name, folder: byName[d.folder]||d.folder, ref:true,
-        meta:'reference · '+(d.added||'')+' · via '+(d.source_tile||'drop'), source_tile:d.source_tile };
-    }).filter(function(d){
-      return !realKeys[(d.folder||'')+'|'+String(d.name||'').trim().toLowerCase()];
-    });
-    return DOCS.concat(overlay).concat(REAL);
+    var real = {};
+    allReal().forEach(function(e){ real[e.folder+'|'+String(e.name||'').trim().toLowerCase()] = true; });
+    return refs.map(function(d){
+      var fid = N.resolveNoteFolder(VOC, d.folder);
+      return { type:'reference', name:d.name, folder:fid, source_tile:d.source_tile||null,
+               meta:'a name only, no file attached'+(d.added?(' · added '+d.added):'')+(AUTHED?'':' · saved in this browser only') };
+    }).filter(function(e){ return !real[e.folder+'|'+String(e.name||'').trim().toLowerCase()]; });
   }
-  function docsIn(fid){ return allDocs().filter(function(d){ return d.folder===fid; }); }
+  function allReal(){ return FILES.map(fileEntry).concat(RECORDS).concat(COMPANIES); }
+  function allEntries(){ return allReal().concat(referenceEntries()); }
+  function entriesIn(fid){
+    var custom = CUSTOM.folders.some(function(f){ return f.id===fid; });
+    if (custom) return FILES.filter(function(d){ return CUSTOM.assign[String(d.id)]===fid; }).map(fileEntry);
+    return allEntries().filter(function(e){ return e.folder===fid; });
+  }
 
+  // ── rendering ────────────────────────────────────────────────────────────────────────────────
   function srcChip(tile, label){
     if(!tile) return '';
-    return '<button class="xref" type="button" onclick="flOpen(\''+esc(tile)+'\')" title="Open the source tile">'+esc(label||tile)+'</button>';
+    return '<button class="xref" type="button" data-open-layer="'+esc(tile)+'" title="Open the tile this comes from">'+esc(label||tile)+'</button>';
   }
-
+  function visibleFolders(){
+    var out = VOC.folders.filter(function(f){
+      return !((f.id==='records' || f.id==='inbox') && !entriesIn(f.id).length);
+    });
+    return out.concat(CUSTOM.folders.map(function(f){ return {id:f.id,label:f.label,icon:'🗂️',custom:true}; }));
+  }
   function renderFolders(){
-    openF = null; navMsg('');
-    var q = document.getElementById('docsearch').value.trim().toLowerCase();
-    if(q){ renderSearch(q); return; }
-    document.getElementById('fview').innerHTML = '<div class="folderg">'+FOLDERS.map(function(f,i){
-      // Signed in: the count is EXACTLY what's on file (0 = an honest zero). Signed out (public
-      // demo view): the sample count_hint survives, clearly framed by the standalone banner.
-      var n = AUTHED ? docsIn(f.id).length : Math.max(f.count_hint||0, docsIn(f.id).length);
-      // "items" not "files": a folder's entries can be real files, records, entities, or reference
-      // notes — the per-entry badge shows the true type. Calling them all "files" over-counts files.
-      return '<div class="folder" onclick="openFolder('+i+')"><div class="fi">'+f.icon+'</div><div class="fn">'+esc(f.name)+'</div>'+
-        '<div class="fc">'+n+' item'+(n===1?'':'s')+'</div><div style="margin-top:5px">'+srcChip(f.source_tile, f.source_label)+'</div></div>';
+    openF = null; EDITING = null;
+    var q = document.getElementById('docsearch').value.trim();
+    if(q){ runSearch(q); return; }
+    document.getElementById('fview').innerHTML = '<div class="folderg">'+visibleFolders().map(function(f){
+      var c = N.countEntries(entriesIn(f.id));
+      return '<button type="button" class="folder" data-open-folder="'+esc(f.id)+'"><div class="fi">'+esc(f.icon)+'</div><div class="fn">'+esc(f.label)+
+        (f.custom?' <span class="rec-badge mine">YOURS</span>':'')+'</div><div class="fc">'+esc(N.countLabel(c))+'</div></button>';
     }).join('')+'</div>';
     mountDrop(null);
   }
 
-  function docTile(d){
-    var del = '', dl = '';
-    if(d.real && d.recordId) del = '<button class="rec-del-nav" type="button" data-del="'+esc(d.recordId)+'" title="Delete this record from your account">🗑 Delete</button>';
-    else if(d.real && d.entityId) del = '<button class="rec-del-nav" type="button" data-del-entity="'+esc(d.entityId)+'" title="Soft-delete this entity">🗑 Delete</button>';
-    else if(d.real && d.docId){
-      dl = '<button class="rec-del-nav" style="background:#f0fdf4;border-color:#86efac;color:#16a34a" type="button" data-dl-doc="'+esc(d.docId)+'" title="Download (short-lived signed link)">⬇ Download</button>';
-      del = '<button class="rec-del-nav" type="button" data-del-doc="'+esc(d.docId)+'" title="Delete this file from storage">🗑 Delete</button>';
-    }
-    var badge = d.real ? '<span class="rec-badge">'+(d.entityId?'ENTITY':(d.docId?'FILE':'RECORD'))+'</span>' : '';
-    var foot = (d.source_tile||del||dl) ? '<div style="margin-top:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+srcChip(d.source_tile)+dl+del+'</div>' : '';
-    return '<div class="docit">'+(d.ref?'📝':'📄')+' <b>'+esc(d.name)+'</b>'+badge+'<span class="dim">'+esc(d.meta||'')+'</span>'+foot+'</div>';
+  function companyOptions(current){
+    var codes = COMPANIES.map(function(c){ return c.code; }).filter(Boolean);
+    if (current && codes.indexOf(current) < 0) codes.unshift(current);
+    return '<option value="">No company</option>'+codes.map(function(c){
+      return '<option value="'+esc(c)+'"'+(c===current?' selected':'')+'>'+esc(c)+'</option>';
+    }).join('');
   }
-
-  function openFolder(i){
-    openF = i; navMsg('');
-    var f = FOLDERS[i], docs = docsIn(f.id);
-    var more = AUTHED ? 0 : (f.count_hint||0) - docs.filter(function(d){ return DOCS.indexOf(d)>=0; }).length;
-    var empty = AUTHED ? 'No files here yet — drop one below and it stores to your account.'
-                       : 'No itemized files yet — drops from '+esc(f.source_label||'tiles')+' land here.';
-    document.getElementById('fview').innerHTML =
-      '<button class="fbtn" onclick="renderFolders()" style="margin-bottom:9px">← All folders</button> '+
-      '<span class="small muted">'+f.icon+' <b>'+esc(f.name)+'</b> · from '+srcChip(f.source_tile, f.source_label)+'</span>'+
-      '<div class="docgrid" style="margin-top:9px">'+(docs.length?docs.map(docTile).join(''):'<div class="small dim">'+empty+'</div>')+'</div>'+
-      (more>0?'<div class="small dim" style="margin-top:8px">+ '+more+' more in the vault — itemized rows land at vault wiring (honest sample).</div>':'');
+  function kindOptions(current){
+    return N.kindChoices(VOC, current).map(function(g){
+      return '<optgroup label="'+esc(g.label)+'">'+g.options.map(function(o){
+        return '<option value="'+esc(o.kind)+'"'+(o.kind===current?' selected':'')+'>'+esc(o.label)+(o.tier==='sensitive'?' (protected)':(o.tier==='cost'?' (cost, owner only)':''))+'</option>';
+      }).join('')+'</optgroup>';
+    }).join('');
+  }
+  function editForm(d){
+    return '<div class="nav-edit" data-edit-form="'+esc(d.id)+'">'+
+      '<label>Name<input type="text" id="ed-name" maxlength="255" value="'+esc(d.name)+'"></label>'+
+      '<label>Type<select id="ed-kind">'+kindOptions(d.kind||'general')+'</select></label>'+
+      '<label>Company<select id="ed-entity">'+companyOptions(d.entity_code||'')+'</select></label>'+
+      '<label>Notes<textarea id="ed-notes" maxlength="2000">'+esc(d.notes||'')+'</textarea></label>'+
+      '<div style="display:flex;gap:8px"><button type="button" class="nav-btn" data-edit-save="'+esc(d.id)+'">Save</button>'+
+      '<button type="button" class="nav-btn" data-edit-cancel="1">Cancel</button></div>'+
+      '<div class="small dim">Taking a document out of a protected type is for the account owner only.</div></div>';
+  }
+  function assignSelect(e){
+    if (!CUSTOM.folders.length) return '';
+    var cur = CUSTOM.assign[e.id] || '';
+    return '<select class="nav-btn" data-assign-doc="'+esc(e.id)+'" aria-label="Put in one of your folders"><option value="">Not in my folders</option>'+
+      CUSTOM.folders.map(function(f){ return '<option value="'+esc(f.id)+'"'+(f.id===cur?' selected':'')+'>'+esc(f.label)+'</option>'; }).join('')+'</select>';
+  }
+  function entryRow(e){
+    var btns = [], badge = '';
+    if (e.type==='file'){
+      badge = '<span class="rec-badge">FILE</span>'+(e.sensitive?'<span class="rec-badge lock">🔒 PROTECTED</span>':'')+(e.cost?'<span class="rec-badge lock">COST</span>':'');
+      if (e.sensitive) btns.push('<button class="nav-btn" type="button" data-open-layer="'+esc(VOC.sensitiveOpensFrom)+'" title="Protected documents open from Sensitive Documents after you confirm your password">🔒 Open in Sensitive Documents</button>');
+      else btns.push('<button class="nav-btn dl" type="button" data-dl-doc="'+esc(e.id)+'" title="Download (the link lasts 5 minutes)">⬇ Download</button>');
+      btns.push('<button class="nav-btn" type="button" data-edit-doc="'+esc(e.id)+'">✎ Edit</button>');
+      btns.push('<button class="rec-del-nav" type="button" data-del-doc="'+esc(e.id)+'" title="Delete this file from storage">🗑 Delete</button>');
+      btns.push(assignSelect(e));
+    } else if (e.type==='record'){
+      badge = '<span class="rec-badge">RECORD</span>';
+      btns.push('<button class="rec-del-nav" type="button" data-del="'+esc(e.id)+'" title="Delete this record from your account">🗑 Delete</button>');
+    } else if (e.type==='company'){
+      badge = '<span class="rec-badge">COMPANY</span>';
+      btns.push(srcChip(e.source_tile, 'Entities'));
+      btns.push('<button class="rec-del-nav" type="button" data-del-entity="'+esc(e.id)+'" title="Remove this company from the active list">🗑 Delete</button>');
+    } else {
+      badge = '<span class="rec-badge ref">REFERENCE</span>';
+      if (e.source_tile) btns.push(srcChip(e.source_tile));
+    }
+    var notes = (e.type==='file' && e.notes) ? '<div class="small dim" style="margin-top:3px">'+esc(e.notes)+'</div>' : '';
+    var foot = btns.filter(Boolean).length ? '<div style="margin-top:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+btns.join('')+'</div>' : '';
+    var form = (e.type==='file' && EDITING===e.id) ? editForm(e.doc) : '';
+    return '<div class="docit">'+(e.type==='reference'?'📝':(e.sensitive?'🔒':'📄'))+' <b>'+esc(e.name)+'</b>'+badge+' <span class="dim">'+esc(e.meta||'')+'</span>'+notes+foot+form+'</div>';
+  }
+  function section(title, list){
+    if (!list.length) return '';
+    return '<div class="nav-sec">'+esc(title)+' ('+list.length+')</div><div class="docgrid">'+list.map(entryRow).join('')+'</div>';
+  }
+  function openFolder(fid){
+    var f = folderById(fid);
+    if(!f){ renderFolders(); return; }
+    openF = fid;
+    var es = entriesIn(fid);
+    var by = function(t){ return es.filter(function(e){ return e.type===t; }); };
+    var empty = !AUTHED ? 'Sign in to see what is in this folder.'
+      : f.custom ? 'Nothing in this folder yet. Open any file and choose this folder from its list.'
+      : f.upload_kind ? 'Nothing here yet. Drop a file below and it is stored to your account.'
+      : 'Nothing here yet.';
+    var head = '<button class="fbtn" type="button" data-back="1" style="margin-bottom:9px">← All folders</button> '+
+      '<span class="small muted">'+esc(f.icon||'📁')+' <b>'+esc(f.label)+'</b>'+(f.source_tile?(' · from '+srcChip(f.source_tile)):'')+
+      ' · '+esc(N.countLabel(N.countEntries(es)))+'</span>'+
+      (f.custom?' <button class="rec-del-nav" type="button" data-del-custom="'+esc(f.id)+'">Remove this folder</button>':'');
+    var body = es.length ? section('Files', by('file'))+section('Records', by('record'))+section('Companies', by('company'))+
+      section('References (names typed in, no file attached)', by('reference')) : '<div class="small dim" style="margin-top:9px">'+esc(empty)+'</div>';
+    var holdsRecords = fid===VOC.recordFallback || Object.keys(VOC.recordFolders).some(function(k){ return VOC.recordFolders[k]===fid; });
+    if (holdsRecords && RECORD_NOTE) body += '<div class="small dim" style="margin-top:8px">'+esc(RECORD_NOTE)+'</div>';
+    document.getElementById('fview').innerHTML = head + body;
     mountDrop(f);
   }
+  function rerender(){ if (openF!=null) openFolder(openF); else renderFolders(); }
 
-  // In-place upload zone (signed in): files store under the open folder's kind, or 'general'
-  // from the all-folders view. Re-syncs the real list after every upload.
+  // In-place upload (signed in). The drop stores under the folder's own type (its upload_kind),
+  // so a file dropped in Tax returns is stored as a protected tax return, not a loose slug.
   function mountDrop(folder){
     var host = document.getElementById('navdrop');
     if(!host) return;
-    if(!AUTHED || !window.FLDocDrop){ host.innerHTML=''; return; }
     host.innerHTML = '';
+    if(!AUTHED || !window.FLDocDrop) return;
+    var f = folder || VOC.byId[VOC.fallback];
+    if (!f || f.custom || !f.upload_kind) return;
+    var protectedDrop = N.isSensitive(VOC, f.upload_kind);
     FLDocDrop.mount(host, {
-      folder: folder ? folder.name : 'General',
+      folder: f.upload_kind,
       source_tile: 'document-navigator',
-      label: folder ? ('Add to '+folder.name) : 'Drop files to store them',
-      sub: 'stored to your account (private, admin-visible)',
+      label: folder ? ('Add to '+f.label) : 'Drop files to store them',
+      sub: protectedDrop ? 'stored privately as a protected document (only people cleared for protected documents can open it)'
+                         : 'stored privately to your account',
       onAdd: function(){ reloadReal(); }
     });
   }
-  function reloadReal(){
-    Promise.all([loadRealRecords(), loadRealEntities(), loadRealDocuments(),
-                 (window.FLState ? FLState.load('docnav_notes', DOCKEY) : Promise.resolve({value:null}))])
-      .then(function(out){
-        // out[2] = RAW /api/documents rows; map here (FOLDERS + KIND2FOLDER already built at boot).
-        REAL = (out[0]||[]).concat(out[1]||[]).concat((out[2]||[]).map(fileToDoc));
-        NOTES = out[3] ? out[3].value : null;
-        if(openF!=null) openFolder(openF); else renderFolders();
-      });
-  }
 
-  function renderSearch(q){
-    var hits = allDocs().filter(function(d){ return (d.name+' '+(d.meta||'')).toLowerCase().indexOf(q)>=0; });
+  // ── search ──────────────────────────────────────────────────────────────────────────────────
+  var LAST = null;   // the last search answer on screen: {q, files, local, note}
+  function paintSearch(){
+    if (!LAST) return;
+    var hits = LAST.files.concat(LAST.local);
     document.getElementById('fview').innerHTML =
-      '<div class="small muted" style="margin-bottom:8px">'+hits.length+' match'+(hits.length===1?'':'es')+' for "'+esc(q)+'"</div>'+
-      '<div class="docgrid">'+(hits.length?hits.map(docTile).join(''):'<div class="small dim">No matches in the index. The live vault search covers full text at vault wiring.</div>')+'</div>';
+      '<div class="small muted" style="margin-bottom:4px">'+hits.length+' match'+(hits.length===1?'':'es')+' for “'+esc(LAST.q)+'”</div>'+
+      '<div class="small dim" style="margin-bottom:8px">'+esc(LAST.note)+'</div>'+
+      '<div class="docgrid">'+(hits.length?hits.map(entryRow).join(''):'<div class="small dim">No matches.</div>')+'</div>';
+  }
+  function runSearch(q){
+    openF = null; EDITING = null;
+    var seq = ++SEARCH_SEQ;
+    mountDrop(null);
+    var local = N.matchLocal(RECORDS.concat(COMPANIES).concat(referenceEntries()), q);
+    function paint(fileHits, note){
+      if (seq !== SEARCH_SEQ) return;
+      LAST = { q:q, files:fileHits, local:local, note:note };
+      paintSearch();
+    }
+    var NOTE = 'Searches file names and notes. It does not read inside files yet.';
+    if (!AUTHED || q.length < 2 || !window.flApi) { paint(N.matchLocal(FILES.map(fileEntry), q), NOTE); return; }
+    flApi.callX('GET', '/api/documents/search?q='+encodeURIComponent(q)+'&limit=200').then(function(r){
+      if (r && r.ok && r.data && Array.isArray(r.data.results)) {
+        paint(r.data.results.map(fileEntry), (r.data.truncated ? 'Showing the newest 200. ' : '')+NOTE);
+      } else if (r && (r.status===404 || r.status===405)) {
+        paint(N.matchLocal(FILES.map(fileEntry), q), 'Searching the names on this screen only (server search is not switched on in this version yet).');
+      } else {
+        paint(N.matchLocal(FILES.map(fileEntry), q), 'The server search did not answer'+(r&&r.status?(' ('+r.status+')'):'')+', so this searched only the names on this screen.');
+      }
+    });
   }
 
-  // Delete a real record via the SAME endpoint the tiles use (DELETE /api/admin-records/{id}).
+  // ── loading ─────────────────────────────────────────────────────────────────────────────────
+  function loadVocabulary(){
+    if (!AUTHED || !window.flApi) return Promise.resolve();
+    return flApi.callX('GET', '/api/documents/vocabulary').then(function(r){
+      if (r && r.ok) VOC = N.normalizeVocab(r.data);
+    }).catch(function(){});
+  }
+  function loadRecords(){
+    RECORD_NOTE = '';
+    if (!AUTHED || !window.flRecords || !flRecords.listX) return Promise.resolve([]);
+    return flApi.callX('GET', '/api/admin-records/kinds').then(function(r){
+      var kinds = (r && r.ok) ? N.parseRecordKinds(r.data) : [];
+      if (!kinds.length) {
+        kinds = N.FALLBACK_RECORD_KINDS.map(function(k){ return {kind:k, label:k.replace(/_/g,' '), gate:null}; });
+        RECORD_NOTE = 'Showing the four main record types. Other record types appear here once the server update that lists them is live.';
+      }
+      return Promise.all(kinds.map(function(ki){
+        return flRecords.listX(ki.kind).then(function(x){
+          if (x && x.ok && Array.isArray(x.data)) return { rows:x.data.map(function(row){ return recordEntry(row, ki); }) };
+          return { rows:[], status:(x?x.status:0) };
+        });
+      }));
+    }).then(function(parts){
+      if (!Array.isArray(parts)) return [];
+      var hidden = parts.some(function(p){ return p.status===403; });
+      var broken = parts.some(function(p){ return p.status!=null && p.status!==403; });
+      if (hidden) RECORD_NOTE = (RECORD_NOTE?RECORD_NOTE+' ':'')+'Some record types are hidden for your role.';
+      if (broken) RECORD_NOTE = (RECORD_NOTE?RECORD_NOTE+' ':'')+'Some records could not be loaded just now, so a count may be low.';
+      return parts.reduce(function(a,p){ return a.concat(p.rows); }, []);
+    }).catch(function(){ return []; });
+  }
+  function loadCompanies(){
+    if (!AUTHED || !window.flEntities) return Promise.resolve([]);
+    return flEntities.list().then(function(rows){ return (Array.isArray(rows)?rows:[]).map(companyEntry); }).catch(function(){ return []; });
+  }
+  function loadFiles(){
+    FILES_NOTE = '';
+    if (!AUTHED || !window.flDocuments) return Promise.resolve([]);
+    return flDocuments.list().then(function(r){
+      if (r && r.ok && Array.isArray(r.data)) return r.data;
+      FILES_NOTE = 'Your files could not be loaded just now'+(r&&r.status?(' ('+r.status+')'):'')+'. Nothing was lost; try again shortly.';
+      return [];
+    }).catch(function(){ return []; });
+  }
+  function loadNotes(){
+    return (AUTHED && window.FLState) ? FLState.load('docnav_notes', DOCKEY).then(function(r){ return r ? r.value : null; }) : Promise.resolve(null);
+  }
+  function loadCustom(){
+    return (AUTHED && window.FLState) ? FLState.load(FOLDERS_KEY, FOLDERS_LS).then(function(r){ return N.normalizeCustom(r ? r.value : null); })
+      : Promise.resolve(N.normalizeCustom(null));
+  }
+  function saveCustom(next, okText){
+    CUSTOM = N.normalizeCustom(next);
+    rerender();
+    if (!window.FLState) { say('err', 'Your folders could not be saved here.'); return; }
+    FLState.saveNow(FOLDERS_KEY, FOLDERS_LS, CUSTOM).then(function(w){
+      if (w && w.ok) say('ok', okText);
+      else say('err', 'Saved in this browser only: the server did not take the change'+(w&&w.status?(' ('+w.status+')'):'')+'. It will not follow you to another device yet.');
+    });
+  }
+  function reloadReal(){
+    return Promise.all([loadRecords(), loadCompanies(), loadFiles(), loadNotes()]).then(function(out){
+      RECORDS = out[0]||[]; COMPANIES = out[1]||[]; FILES = out[2]||[]; NOTES = out[3];
+      footer(); rerender();
+      if (FILES_NOTE) say('err', FILES_NOTE);
+    });
+  }
+  function footer(){
+    var el = document.getElementById('nav-foot');
+    if (!el) return;
+    el.textContent = AUTHED
+      ? 'Counts show files, records, companies and references separately. A reference is a name someone typed in; it has no file attached and is not a record.'
+      : 'Sign in to the Command Center to see your documents. Nothing on this page is sample data.';
+  }
+
+  // ── actions ─────────────────────────────────────────────────────────────────────────────────
   function delRecord(id){
-    if(!id) return;
-    if(!window.confirm('Delete this record permanently? This removes it from your account — not just this view.')) return;
-    navMsg('<span class="dim">Deleting…</span>');
+    if(!id || !window.confirm('Delete this record permanently? This removes it from your account, not just this view.')) return;
+    say('dim', 'Deleting…');
     flRecords.del(id).then(function(res){
-      if(!res){
-        var authed = window.flApi && flApi.authed && flApi.authed();
-        navMsg('<span class="err">'+(authed ? 'Delete failed — only the record’s creator or an admin can delete it.' : 'Session expired — sign in again, then retry. Nothing was deleted.')+'</span>');
-        return;
-      }
-      REAL = REAL.filter(function(d){ return String(d.recordId)!==String(id); });
-      if(openF!=null) openFolder(openF); else renderFolders();
-      navMsg('<span class="ok">✓ Deleted.</span> Removed from your account.');
+      if(!res){ say('err', authed() ? 'Not deleted: only the record’s creator or the owner can delete it.' : 'Your session expired. Sign in again, then retry. Nothing was deleted.'); return; }
+      RECORDS = RECORDS.filter(function(e){ return e.id!==String(id); });
+      rerender(); say('ok', '✓ Deleted. Removed from your account.');
     });
   }
-
-  // Soft-delete a real entity via the SAME endpoint the Entities tile uses (DELETE /api/entities/{id}).
   function delEntity(id){
-    if(!id) return;
-    if(!window.confirm('Soft-delete this entity? It is removed from the active list (recoverable by an admin) — not just this view.')) return;
-    navMsg('<span class="dim">Deleting…</span>');
+    if(!id || !window.confirm('Remove this company from the active list? An admin can bring it back.')) return;
+    say('dim', 'Removing…');
     flEntities.del(id).then(function(res){
-      if(!res){
-        var authed = window.flApi && flApi.authed && flApi.authed();
-        navMsg('<span class="err">'+(authed ? 'Delete failed — only an admin can delete an entity, and one with active children needs a cascade.' : 'Session expired — sign in again, then retry. Nothing was deleted.')+'</span>');
-        return;
-      }
-      REAL = REAL.filter(function(d){ return String(d.entityId)!==String(id); });
-      if(openF!=null) openFolder(openF); else renderFolders();
-      navMsg('<span class="ok">✓ Deleted.</span> Removed from the active list.');
+      if(!res){ say('err', authed() ? 'Not removed: only an admin can remove a company, and one with companies under it needs those removed first.' : 'Your session expired. Sign in again, then retry. Nothing was removed.'); return; }
+      COMPANIES = COMPANIES.filter(function(e){ return e.id!==String(id); });
+      rerender(); say('ok', '✓ Removed from the active list.');
     });
   }
-
-  // Download a real file: mint the short-lived signed URL, then open it (never a public link).
   function dlDoc(id){
     if(!id) return;
-    navMsg('<span class="dim">Preparing download…</span>');
+    say('dim', 'Preparing download…');
     flDocuments.downloadUrl(id).then(function(r){
-      if(!r || !r.ok){ navMsg('<span class="err">Download failed'+(r&&r.status?' (HTTP '+r.status+')':'')+' — try again shortly.</span>'); return; }
+      if(!r || !r.ok){ say('err', 'Download failed'+(r&&r.status?(' ('+r.status+')'):'')+'. Try again shortly.'); return; }
       navMsg('');
-      window.open(r.data.url, '_blank', 'noopener');
+      try{ var u = new URL(r.data.url); if(u.protocol!=='https:') throw 0; window.open(u.href, '_blank', 'noopener'); }
+      catch(e){ say('err', 'The download link the server sent was not a secure link, so it was not opened.'); }
     });
   }
-  // Delete a real file: removes the stored object + its row via DELETE /api/documents/{id}.
   function delDoc(id){
-    if(!id) return;
-    if(!window.confirm('Delete this file from storage? This removes the stored file from your account — not just this view.')) return;
-    navMsg('<span class="dim">Deleting…</span>');
+    if(!id || !window.confirm('Delete this file from storage? This removes the stored file from your account, not just this view.')) return;
+    say('dim', 'Deleting…');
     flDocuments.del(id).then(function(r){
-      if(!r || !r.ok){
-        navMsg('<span class="err">'+(r&&r.status===403?'Only the uploader or an admin can delete this file.':'Delete failed — nothing was removed; try again shortly.')+'</span>');
+      if(!r || !r.ok){ say('err', r&&r.status===403 ? 'Only the uploader or an admin can delete this file.' : 'Not deleted: nothing was removed. Try again shortly.'); return; }
+      FILES = FILES.filter(function(d){ return String(d.id)!==String(id); });
+      if (CUSTOM.assign[String(id)]) saveCustom(N.assignDoc(CUSTOM, id, null), '✓ Deleted. File removed from storage.');
+      else { rerender(); say('ok', '✓ Deleted. File removed from storage.'); }
+    });
+  }
+  function saveEdit(id){
+    var d = FILES.filter(function(x){ return String(x.id)===String(id); })[0];
+    if (!d) return;
+    var form = { name:document.getElementById('ed-name').value, kind:document.getElementById('ed-kind').value,
+                 entity_code:document.getElementById('ed-entity').value, notes:document.getElementById('ed-notes').value };
+    var bad = N.validateForm(form);
+    if (bad) { say('err', bad); return; }
+    var patch = N.buildPatch(d, form);
+    if (!patch) { EDITING = null; rerender(); say('ok', 'Nothing changed.'); return; }
+    say('dim', 'Saving…');
+    flApi.callX('PATCH', '/api/documents/'+encodeURIComponent(id), patch).then(function(r){
+      if (r && r.ok && r.data && r.data.id) {
+        FILES = FILES.map(function(x){ return String(x.id)===String(id) ? r.data : x; });
+        if (LAST) LAST.files = LAST.files.map(function(x){ return x.id===String(id) ? fileEntry(r.data) : x; });
+        EDITING = null; rerenderKeepSearch();
+        say('ok', '✓ Saved.'+(r.data.notice?(' '+r.data.notice):''));
         return;
       }
-      REAL = REAL.filter(function(d){ return String(d.docId)!==String(id); });
-      if(openF!=null) openFolder(openF); else renderFolders();
-      navMsg('<span class="ok">✓ Deleted.</span> File removed from storage.');
+      if (r && (r.status===409 || r.status===404)) { EDITING = null; reloadReal().then(function(){ say('err', N.editAnswerText(r)); }); return; }
+      say('err', N.editAnswerText(r));
     });
   }
+  function addCustom(){
+    var input = document.getElementById('cf-name');
+    var res = N.addCustomFolder(CUSTOM, input.value);
+    if (res.error) { say('err', res.error); return; }
+    input.value = '';
+    saveCustom(res.state, '✓ Folder made. Open a file and pick this folder from its list.');
+  }
 
-  document.addEventListener('input', function(e){ if(e.target&&e.target.id==='docsearch') renderFolders(); });
+  document.addEventListener('input', function(e){
+    if(!e.target || e.target.id!=='docsearch') return;
+    if (SEARCH_T) clearTimeout(SEARCH_T);
+    SEARCH_T = setTimeout(function(){ SEARCH_T = null; navMsg(''); renderFolders(); }, 300);
+  });
+  document.addEventListener('keydown', function(e){ if(e.target && e.target.id==='cf-name' && e.key==='Enter'){ e.preventDefault(); addCustom(); } });
+  document.addEventListener('change', function(e){
+    var s = e.target && e.target.closest && e.target.closest('[data-assign-doc]');
+    if (!s) return;
+    var label = s.value ? (folderById(s.value)||{}).label : '';
+    saveCustom(N.assignDoc(CUSTOM, s.getAttribute('data-assign-doc'), s.value||null), s.value ? ('✓ Put in '+label+'.') : '✓ Taken out of your folders.');
+  });
   document.addEventListener('click', function(e){
     if(!e.target||!e.target.closest) return;
-    var b=e.target.closest('[data-del]'); if(b){ e.preventDefault(); delRecord(b.getAttribute('data-del')); return; }
-    var be=e.target.closest('[data-del-entity]'); if(be){ e.preventDefault(); delEntity(be.getAttribute('data-del-entity')); return; }
-    var bd=e.target.closest('[data-dl-doc]'); if(bd){ e.preventDefault(); dlDoc(bd.getAttribute('data-dl-doc')); return; }
-    var bx=e.target.closest('[data-del-doc]'); if(bx){ e.preventDefault(); delDoc(bx.getAttribute('data-del-doc')); }
+    var t;
+    if ((t=e.target.closest('[data-open-folder]'))) { navMsg(''); openFolder(t.getAttribute('data-open-folder')); return; }
+    if ((t=e.target.closest('[data-back]'))) { navMsg(''); renderFolders(); return; }
+    if ((t=e.target.closest('[data-open-layer]'))) { e.preventDefault(); flOpen(t.getAttribute('data-open-layer')); return; }
+    if ((t=e.target.closest('[data-del]'))) { e.preventDefault(); delRecord(t.getAttribute('data-del')); return; }
+    if ((t=e.target.closest('[data-del-entity]'))) { e.preventDefault(); delEntity(t.getAttribute('data-del-entity')); return; }
+    if ((t=e.target.closest('[data-dl-doc]'))) { e.preventDefault(); dlDoc(t.getAttribute('data-dl-doc')); return; }
+    if ((t=e.target.closest('[data-del-doc]'))) { e.preventDefault(); delDoc(t.getAttribute('data-del-doc')); return; }
+    if ((t=e.target.closest('[data-edit-doc]'))) { e.preventDefault(); EDITING = t.getAttribute('data-edit-doc'); navMsg(''); rerenderKeepSearch(); return; }
+    if ((t=e.target.closest('[data-edit-cancel]'))) { e.preventDefault(); EDITING = null; navMsg(''); rerenderKeepSearch(); return; }
+    if ((t=e.target.closest('[data-edit-save]'))) { e.preventDefault(); saveEdit(t.getAttribute('data-edit-save')); return; }
+    if ((t=e.target.closest('[data-del-custom]'))) {
+      e.preventDefault();
+      if (!window.confirm('Remove this folder? Your files stay where they are; only your folder goes.')) return;
+      var id = t.getAttribute('data-del-custom'); openF = null;
+      saveCustom(N.removeCustomFolder(CUSTOM, id), '✓ Folder removed. No file was changed.');
+      return;
+    }
+    if ((t=e.target.closest('#cf-add'))) { e.preventDefault(); addCustom(); }
   });
+  // Opening or closing the edit form keeps whatever is on screen: a search result list is
+  // repainted from the last answer (no new request), a folder is re-opened.
+  function rerenderKeepSearch(){
+    var q = document.getElementById('docsearch').value.trim();
+    if (q && openF==null && LAST && LAST.q===q) { paintSearch(); return; }
+    rerender();
+  }
 
   // In-tile view config from the core: show/hide sections. Never touches data.
-  var viewOps=[];
   function applyViewCfg(ops){
-    viewOps=ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
-    viewOps.forEach(function(op){
+    (ops||[]).forEach(function(op){
       if(op.target_type==='section'){
-        document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){ el.style.display=(op.type==='remove')?'none':''; });
+        document.querySelectorAll('[data-view-section]').forEach(function(el){
+          if (el.getAttribute('data-view-section')===String(op.target)) el.style.display=(op.type==='remove')?'none':'';
+        });
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  window.addEventListener('message', function(e){
+    if (e.source !== window.parent) return;
+    var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops);
+  });
 
-  // Boot (Part C): the folder STRUCTURE comes from the stub file, but a SIGNED-IN account shows
-  // ONLY what's really on file — real documents + reference notes + records + entities; the
-  // sample rows and count_hint fiction are suppressed so a fresh tenant reads an honest 0.
-  AUTHED = !!(window.flApi && flApi.authed && flApi.authed());
-  Promise.all([
-    fetch('../../../data/STUB_DOCUMENTS.json',{cache:'no-store'}).then(function(r){ if(!r.ok) throw 0; return r.json(); }),
-    loadRealRecords(),
-    loadRealEntities(),
-    loadRealDocuments(),
-    (AUTHED && window.FLState ? FLState.load('docnav_notes', DOCKEY) : Promise.resolve({value:null}))
-  ]).then(function(out){
-    var d = out[0]; FOLDERS=d.folders||[];
-    DOCS = AUTHED ? [] : (d.docs||[]);            // signed in -> samples suppressed, real only
-    buildKindMap();
-    // Now that FOLDERS + KIND2FOLDER exist, resolve each real document's folder (known kind -> its
-    // folder; unknown -> an 'Uploads' folder that now persists because FOLDERS is already assigned).
-    var realDocs = (out[3]||[]).map(fileToDoc);
-    REAL=(out[1]||[]).concat(out[2]||[]).concat(realDocs);
-    NOTES = out[4] ? out[4].value : null;
-    if(!FOLDERS.length) throw 0;
+  // Boot.
+  AUTHED = authed();
+  footer();
+  if (AUTHED) document.getElementById('custom-bar').style.display = 'flex';
+  loadVocabulary().then(function(){
+    return Promise.all([loadRecords(), loadCompanies(), loadFiles(), loadNotes(), loadCustom()]);
+  }).then(function(out){
+    RECORDS = out[0]||[]; COMPANIES = out[1]||[]; FILES = out[2]||[]; NOTES = out[3]; CUSTOM = out[4];
     renderFolders();
-    // Honest expired-session state: an expired-but-not-yet-cleared session makes every real loader
-    // 401 -> empty, which would read as a false "0 documents". Say so instead (their files are safe).
+    if (FILES_NOTE) say('err', FILES_NOTE);
+    // An expired-but-not-yet-cleared session makes every loader come back empty, which would read
+    // as a false "Empty". Say so instead (their files are safe).
     if(window.flApi && flApi.authExpired && flApi.authExpired()){
-      navMsg('Your session expired (sign-ins last about an hour). Sign in to the Command Center again to see your documents — nothing was lost.');
+      say('err', 'Your session expired (sign-ins last about an hour). Sign in to the Command Center again to see your documents. Nothing was lost.');
     }
     try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
-  }).catch(function(){ document.getElementById('fview').innerHTML='<div class="muted small">Awaiting document index — shared source not reachable.</div>'; });
+  }).catch(function(){ document.getElementById('fview').innerHTML='<div class="muted small">The document list could not be shown. Reload the page to try again.</div>'; });
 </script>
 <script src="../../../shared/quinn.js?v=20261128a"></script>
 <script>
