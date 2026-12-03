@@ -113,14 +113,38 @@
     memo = a.callX('GET', '/api/entities').then(classify0, function () { return lost('error'); });   // the real answer is what is kept for the token
     return bounded(memo);   // what a caller gets ends within the limit; a stall is never cached as the answer
   }
-  function forget() { memo = null; memoTok = null; }
+  function forget() { memo = null; memoTok = null; if (window.flMe && window.flMe.forget) window.flMe.forget(); }
 
   // A person who holds companies ('has'): is she the account's OWNER? FL takes a company from an owner (or the platform
   // account) only — a member given companies is refused at the create (routes/entities.py: "only a tenant-owner or
-  // genesis can create a company") — and the fact alone cannot tell the two apart. The roster says which: an owner may
-  // read it, the platform account gets 400, a member is refused (403). Adds role: 'owner' | 'member' to the fact.
-  // (The exact FL signal, a read-only access route, is described in the report and not commissioned.) TD-266 R1A1-3.
+  // genesis can create a company") — and the fact alone cannot tell the two apart. /api/me's role says which when it is
+  // deployed (roleFromMe, above); otherwise the roster does: an owner may read it, the platform account gets 400, a member
+  // is refused (403). Adds role: 'owner' | 'member' to the fact. TD-266 R1A1-3.
+  // /api/me (W1-11) says WHO the caller is — the server's role — and is used here for that alone: an owner (or the
+  // platform account) is 'owner', an invited member is 'member'. It says nothing about who may create a company (that
+  // route is not commissioned), so the roster estimate above stays the rule for 'empty'. When /api/me is not deployed
+  // (404), cannot be read, or names a role this file does not know, the roster probe below answers as before.
+  // An owner with NO tenant (tenant_id null or empty: set up by hand) is not taken as an owner here: a company she
+  // created would belong to no account, so the roster probe answers instead (its 409 gives 'unknown', nothing offered).
+  // The platform account (role 'genesis', or is_genesis) has no tenant by design and stays an owner (S-1).
+  function roleFromMe() {
+    if (!(window.flMe && window.flMe.read)) return Promise.resolve(null);
+    return window.flMe.read().then(function (r) {
+      if (!r || !r.ok || !r.data || typeof r.data.role !== 'string') return null;
+      var role = r.data.role;
+      if (role === 'genesis' || r.data.is_genesis === true) return 'owner';
+      if (role === 'owner') return (typeof r.data.tenant_id === 'string' && r.data.tenant_id) ? 'owner' : null;
+      if (role === 'user') return 'member';
+      return null;
+    }, function () { return null; });
+  }
   function ownerHolds(a) {
+    return roleFromMe().then(function (role) {
+      if (role) return fact('has', role === 'owner' ? 'owner-holds-me' : 'member-holds-me', { count: a.count, role: role });
+      return ownerHoldsByRoster(a);
+    });
+  }
+  function ownerHoldsByRoster(a) {
     var x = api();
     if (!x) return Promise.resolve(fact('unknown', 'no-api'));
     return x.callX('GET', '/api/team').then(function (t) {

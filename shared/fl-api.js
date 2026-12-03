@@ -217,6 +217,58 @@
     del: function (key) { return callX('DELETE', '/api/tile-state/' + encodeURIComponent(key)); },
   };
 
+  // Who the API says the caller is (GET /api/me): { user_id, email, role, tenant_id, is_genesis,
+  // entity_codes, sms_lane }. role is the SERVER's resolved role — 'genesis' | 'owner' | 'user' |
+  // 'api_service', or '' for an account that is not set up. entity_codes are the companies the caller
+  // may VIEW; nothing here says who may create one (that route is not commissioned, so the board keeps
+  // its own estimate in shared/fl-access.js). Status-carrying: 404 means the route is not deployed yet
+  // and the caller keeps its old behaviour; 0 means no session or no answer.
+  // read() is the same answer for every caller in this window, one request per session token, until
+  // forget(); a request that failed (anything but 2xx or 404) is not kept, so the next read asks again.
+  var meMemo = null, meTok = null;
+  window.flMe = {
+    get: function () { return callX('GET', '/api/me'); },
+    read: function () {
+      var t = token();
+      if (!t) return Promise.resolve({ ok: false, status: 0, data: null });
+      if (meMemo && meTok === t) return meMemo;
+      meTok = t;
+      var p = callX('GET', '/api/me').then(function (r) {
+        if (!(r && (r.ok || r.status === 404)) && meMemo === p) { meMemo = null; meTok = null; }
+        return r;
+      });
+      meMemo = p;
+      return p;
+    },
+    forget: function () { meMemo = null; meTok = null; },
+  };
+
+  // Connections at a glance — the live state of every outside link the account can have, read from the
+  // routes that already exist (no new server route): Google (email + calendar), the Text-TARS line and its
+  // allow-listed phones, bank links, and the Text-TARS entitlement. get() resolves to one object with a
+  // status-carrying answer ({ok, status, data}) per part, so a screen can say per part what is true:
+  // connected, not connected (Google answers 409), not turned on for this account (403), or unreachable (0).
+  // Never throws; nothing here connects or disconnects anything.
+  window.flConnections = {
+    get: function () {
+      var parts = {
+        google: callX('GET', '/api/oauth/google/status'),
+        telephony: callX('GET', '/api/sms/telephony'),
+        numbers: callX('GET', '/api/sms/numbers'),
+        bank: callX('GET', '/plaid/items'),
+        entitlements: callX('GET', '/api/entitlements'),
+      };
+      var keys = Object.keys(parts);
+      return Promise.all(keys.map(function (k) {
+        return Promise.resolve(parts[k]).catch(function () { return { ok: false, status: 0, data: null }; });
+      })).then(function (rs) {
+        var out = {};
+        keys.forEach(function (k, i) { out[k] = rs[i] || { ok: false, status: 0, data: null }; });
+        return out;
+      });
+    },
+  };
+
   // AI Agent Layer (Lane 4a) — the hosted TARS advisor (READ-ONLY). Calls the separate
   // fl-agent service with the same Supabase JWT (fl_auth_token). Returns the parsed
   // {answer, tools_called, usage, cost_usd, ...} on success, or null on no-session / any
