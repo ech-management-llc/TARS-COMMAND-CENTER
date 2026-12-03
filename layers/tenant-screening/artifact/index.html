@@ -248,11 +248,27 @@
     return { body: body };
   }
 
-  // Consent form value (a date, YYYY-MM-DD) -> POST /consent body. Noon UTC keeps the day.
-  function consentBody(dateStr) {
+  // The viewer's own calendar date (YYYY-MM-DD), never the UTC one: in the evening the UTC date is
+  // already tomorrow.
+  function localDate(d) {
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
+
+  // Consent form value (a date, YYYY-MM-DD) -> POST /consent body. Signed today -> the current
+  // moment (the server refuses a time in the future). An earlier day -> local noon of that day,
+  // which keeps the day the viewer picked. A day after today is refused before sending.
+  function consentBody(dateStr, now) {
     var s = String(dateStr || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return { problem: 'Enter the date the consent was signed.' };
-    return { body: { signed_at: s + 'T12:00:00Z' } };
+    now = now || new Date();
+    var today = localDate(now);
+    if (s === today) return { body: { signed_at: now.toISOString() } };
+    if (s > today) return { problem: 'The consent date cannot be after today.' };
+    var p = s.split('-');
+    var noon = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12, 0, 0);
+    if (localDate(noon) !== s) return { problem: 'Enter the date the consent was signed.' };
+    return { body: { signed_at: noon.toISOString() } };
   }
 
   function leadIdsUsed(rows) {
@@ -319,7 +335,8 @@
     var doc = opts.document || document;
     var api = opts.api || window.flApi;
     var confirmFn = opts.confirm || function (m) { return window.confirm(m); };
-    var today = opts.today || function () { return new Date().toISOString().slice(0, 10); };
+    var now = opts.now || function () { return new Date(); };
+    var today = opts.today || function () { return localDate(now()); };
     var state = { rows: [], props: [], propsById: {}, filter: '', leads: null };
 
     function $(id) { return doc.getElementById(id); }
@@ -464,7 +481,7 @@
 
     async function saveConsent(id) {
       var box = inlineFor(id);
-      var out = consentBody(box && box.querySelector('[data-field="consent-date"]').value);
+      var out = consentBody(box && box.querySelector('[data-field="consent-date"]').value, now());
       var msg = box && box.querySelector('[data-field="inline-msg"]');
       if (out.problem) { say(msg, '<span class="err">' + esc(out.problem) + '</span>'); return; }
       var r = await call('POST', '/api/applicants/' + encodeURIComponent(id) + '/consent', out.body);
@@ -568,7 +585,7 @@
 
   window.FLScreening = {
     STATUSES: STATUSES, esc: esc, statusCounts: statusCounts, piiField: piiField, errorText: errorText,
-    createBody: createBody, convertBody: convertBody, consentBody: consentBody, leadIdsUsed: leadIdsUsed,
+    createBody: createBody, convertBody: convertBody, consentBody: consentBody, localDate: localDate, leadIdsUsed: leadIdsUsed,
     rowHtml: rowHtml, leadHtml: leadHtml, mount: mount,
   };
 })();

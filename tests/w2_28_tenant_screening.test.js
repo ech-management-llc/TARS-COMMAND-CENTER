@@ -16,6 +16,9 @@
         confirm), shows text leads honestly (or says they are not part of the account) and makes an
         applicant from one; a refused save is explained in plain words.
      4. The page: no sample applicants, no public-records sweep, no inline click handlers, Dean's name. */
+// The consent date is the viewer's LOCAL date: pin a zone that is behind UTC (US Central) so the
+// evening and early-morning cases below are real, whatever zone the machine running the test is in.
+process.env.TZ = 'America/Chicago';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
 
@@ -121,9 +124,28 @@ function makeApi(over) {
      { unit_id: U1, starts_on: '2027-01-01', rent_amount: 1250 }, 'convert body, blank deposit left out');
   ok(!!S.convertBody({ unit_id: U1, starts_on: '2027-01-01', rent_amount: '' }).problem, 'rent required');
   ok(!!S.convertBody({ unit_id: '', starts_on: '2027-01-01', rent_amount: '9' }).problem, 'unit required');
-  eq(S.consentBody('2026-11-30').body, { signed_at: '2026-11-30T12:00:00Z' }, 'consent date -> timestamp');
+  const midMorning = new Date('2026-12-03T16:00:00Z');                      // 10 am Central, Dec 3
+  eq(S.consentBody('2026-11-30', midMorning).body, { signed_at: '2026-11-30T18:00:00.000Z' }, 'an earlier day -> local noon of that day');
+  eq(S.consentBody('2026-12-03', midMorning).body, { signed_at: '2026-12-03T16:00:00.000Z' }, 'signed today -> the current moment');
+  ok(!!S.consentBody('2026-12-04', midMorning).problem, 'a day after today is refused before sending');
+  ok(!!S.consentBody('2026-02-30', midMorning).problem, 'a date that does not exist is refused');
   ok(!!S.consentBody('').problem, 'consent date required');
   eq(Object.keys(S.leadIdsUsed(fixtures().apps)), ['lead-used'], 'leads already turned into applicants');
+
+  // the clock near midnight UTC (C-1): 8 pm Central on Dec 3 is already Dec 4 in UTC, 5 am Central is
+  // 11:00 UTC. The default date must be the local one, and saving it must never send a future time.
+  {
+    const evening = new Date('2026-12-04T02:00:00Z'), early = new Date('2026-12-03T11:00:00Z');
+    eq(S.localDate(evening), '2026-12-03', 'evening: the local date, not the UTC one');
+    eq(S.localDate(early), '2026-12-03', 'early morning: the local date');
+    for (const now of [evening, early]) {
+      const b = S.consentBody(S.localDate(now), now).body;
+      ok(!!b && Date.parse(b.signed_at) <= now.getTime(), 'today at ' + now.toISOString() + ' is not in the future: ' + JSON.stringify(b));
+    }
+    const y = S.consentBody('2026-12-02', evening).body;
+    ok(!!y && Date.parse(y.signed_at) < evening.getTime() && y.signed_at === '2026-12-02T18:00:00.000Z', 'yesterday keeps its own day');
+    ok(!!S.consentBody('2026-12-04', evening).problem, 'the UTC date is tomorrow here and is refused');
+  }
 
   // ── 2. a row ───────────────────────────────────────────────────────────────────────────
   section('2. a row');
@@ -165,7 +187,7 @@ function makeApi(over) {
     });
     let confirmAnswer = false;
     const { doc, S: S3 } = load(m.api);
-    const live = S3.mount({ document: doc, api: m.api, confirm: () => confirmAnswer, today: () => '2026-12-03' });
+    const live = S3.mount({ document: doc, api: m.api, confirm: () => confirmAnswer, now: () => new Date('2026-12-04T02:00:00Z') });
     await live.ready; await settle();
     eq(m.calls.slice(0, 3).map((c) => c.method + ' ' + c.path),
        ['GET /api/properties', 'GET /api/applicants', 'GET /api/sms/leads?status=new'], 'loads properties, applicants, leads');
@@ -193,10 +215,10 @@ function makeApi(over) {
     // consent
     doc.querySelector('tr[data-row="a1"] [data-act="consent-open"]').click(); await settle();
     const dateIn = doc.querySelector('[data-inline="a1"] [data-field="consent-date"]');
-    eq(dateIn && dateIn.value, '2026-12-03', 'consent date defaults to today');
+    eq(dateIn && dateIn.value, '2026-12-03', 'consent date defaults to the local today (8 pm Central, already Dec 4 in UTC)');
     doc.querySelector('[data-inline="a1"] [data-act="consent-save"]').click(); await settle();
     const consentCall = m.calls.find((c) => c.path === '/api/applicants/a1/consent');
-    eq(consentCall && consentCall.body, { signed_at: '2026-12-03T12:00:00Z' }, 'consent POST body');
+    eq(consentCall && consentCall.body, { signed_at: '2026-12-04T02:00:00.000Z' }, 'consent POST body is the current moment, never ahead of it');
 
     // convert
     doc.querySelector('tr[data-row="a2"] [data-act="convert-open"]').click(); await settle();
