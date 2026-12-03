@@ -210,6 +210,50 @@ const HOST_NAMES = ['Supabase', 'Fly.io', 'GitHub', 'Google Workspace', 'Passwor
   await settle();
   ok(!t.calls.some((c) => c.p === '/api/sms/telephony'), 'TD-159: an account with no business is not probed either');
 
+  // C-2: /api/me ships with the status route, so in a real deploy both are 404 together. TD-159 must hold then too.
+  const ME_404 = { ok: false, status: 404, data: { detail: 'Not Found' } };
+  const DOCS3 = OKS([{ id: 1 }, { id: 2 }, { id: 3 }]);
+  const TEL_403 = { ok: false, status: 403, data: { detail: 'text_tars not active' } };
+  function legacyNoMe(team) {
+    return loadTile(TILE, MARK, { me: ME_404, respond: (m, p) => {
+      if (p === '/api/connections/status') return { ok: false, status: 404, data: { detail: 'Not Found' } };
+      if (p === '/api/team') return team;
+      if (p === '/api/sms/telephony') return TEL_403;
+      if (p === '/api/oauth/google/status') return OKS({ connected: false });
+      if (p === '/plaid/items') return OKS([]);
+      if (p === '/api/documents') return DOCS3;
+      return null;
+    } });
+  }
+  t = legacyNoMe({ ok: false, status: 400, data: { detail: 'genesis must specify tenant_id' } });
+  await settle();
+  eq(t.calls.map((c) => c.p).join(','), '/api/connections/status,/api/team', 'C-2: with /api/me also 404, the platform account is told apart by the roster and nothing else is asked');
+  ok(!/documents on file/.test(rowText(t.doc, 'Your documents')), 'C-2: the platform account gets no cross-customer document count');
+  ok(/not linked to a business account/.test(rowText(t.doc, 'Text-TARS')), 'C-2: its Text-TARS row says no business, not "not on your plan"');
+  ok(text(t.doc).indexOf('Supabase') >= 0, 'C-2: and it still sees its platform rows');
+
+  t = legacyNoMe({ ok: false, status: 409, data: { detail: 'your account has no tenant yet' } });
+  await settle();
+  eq(t.calls.length, 2, 'C-2: an owner with no business (409) is not probed either');
+
+  t = legacyNoMe({ ok: false, status: 403, data: { detail: 'only a tenant-owner or genesis can manage team members' } });
+  await settle();
+  ok(!t.calls.some((c) => c.p === '/api/sms/telephony'), 'C-2: a team member is not sent to the telephony route (it checks their own plan)');
+  ok(/only the account owner can check this here/.test(rowText(t.doc, 'Text-TARS')) && !/not on your plan/.test(rowText(t.doc, 'Text-TARS')), 'C-2: a member is told the Text-TARS row is the owner\'s, never "not on your plan"');
+  ok(/3 documents on file/.test(rowText(t.doc, 'Your documents')), 'C-2: a member\'s own reads still run');
+  eq(t.doc.querySelectorAll('[data-gact]').length, 0, 'C-2: a member gets no Google buttons');
+
+  t = legacyNoMe(OKS([{ id: 'u-1', email: 'owner@rivergate.example', role: 'owner' }]));
+  await settle();
+  ok(t.calls.some((c) => c.p === '/api/sms/telephony'), 'C-2: an owner (roster 200) is still checked for Text-TARS');
+  ok(/not on your plan/.test(rowText(t.doc, 'Text-TARS')), 'C-2: and the owner\'s 403 reads not on the plan');
+  ok(text(t.doc).indexOf('Supabase') < 0, 'C-2: an owner sees no platform rows');
+
+  t = legacyNoMe({ ok: false, status: 0, data: null });
+  await settle();
+  eq(t.calls.length, 2, 'C-2: when nobody can tell who is signed in, nothing is probed');
+  ok(/could not be read just now/.test(rowText(t.doc, 'Your documents')) && rowIcon(t.doc, 'Your documents') === '❔', 'C-2: and the rows say they could not be read');
+
   // ── 6 ──
   section('6. Google connect is the owner\'s, and goes only to Google');
   t = loadTile(TILE, MARK, { me: OWNER_ME, respond: responder(OKS(tenantStatus()), (m, p) => {

@@ -68,7 +68,8 @@ const OKS = (d) => ({ ok: true, status: 200, data: d });
   await settle();
   let tx = text(t.doc);
   eq(t.calls[0] && t.calls[0].p, '/api/connections/status', 'the first read is the status route');
-  eq(t.calls.length, 1, 'nothing else is asked on load (the setup card is not mounted while Text-TARS is ready)');
+  eq(t.calls.map((c) => c.m + ' ' + c.p).join(','), 'GET /api/connections/status,GET /api/team',
+    'on load only the status and the owner team list (for "who texts from it") are asked; the setup card is not mounted while Text-TARS is ready');
   ok(/office@rivergate\.example/.test(tx), 'Google shows the connected address');
   ok(/2026/.test(tx), 'Google shows since when');
   ok(!!t.doc.querySelector('[data-act="g-disconnect"]') && !t.doc.querySelector('[data-act="g-connect"]'), 'owner sees Disconnect, not Connect');
@@ -228,7 +229,7 @@ const OKS = (d) => ({ ok: true, status: 200, data: d });
   await settle();
   tx = text(t.doc);
   eq(t.mounts.length, 1, 'not on the plan: the owner gets the setup card');
-  ok(t.mounts[0] && t.mounts[0].id === 'tt-host', 'mounted into the Text-TARS section');
+  ok(t.mounts[0] && t.mounts[0].parentNode && t.mounts[0].parentNode.id === 'tt-host', 'mounted into the Text-TARS section');
   ok(/Not on this account's plan/.test(tx), 'the line says it is not on the plan');
   ok(/no phone can text TARS yet/.test(tx), 'the allow-list says no phone can text yet');
 
@@ -312,6 +313,160 @@ const OKS = (d) => ({ ok: true, status: 200, data: d });
   ok(/^# Iris/.test(emp) && /\*\*Group:\*\* it/.test(emp), 'the learning file names Iris in the it lasso');
   ok(!/Linc/.test(emp), 'the earlier name is gone from the learning file');
   ok(!/live model loads this file/.test(emp), 'it no longer claims the assistant loads it at run time');
+
+  // ── 9 ── review round 1 (C-1/S-1, C-3, C-4, S-2)
+  section('9. a staff phone texts as that person, never silently as the owner (C-1, S-1)');
+  const ME_U1 = { ok: true, status: 200, data: { role: 'owner', tenant_id: 't-1', is_genesis: false, user_id: 'u-1' } };
+  const ROSTER = OKS([
+    { id: 'u-1', email: 'owner@rivergate.example', full_name: null, role: 'owner', status: 'active', active: true },
+    { id: 'u-2', email: 'pat@rivergate.example', full_name: 'Pat Example', role: 'user', status: 'active', active: true },
+    { id: 'u-3', email: 'dana@rivergate.example', full_name: null, role: 'user', status: 'disabled', active: true },
+    { id: 'u-4', email: 'lee@rivergate.example', full_name: null, role: 'user', status: 'active', active: false }]);
+  function addTile(post, opts) {
+    opts = opts || {};
+    return loadTile(TILE, MARK, { me: ME_U1, confirm: opts.confirm, respond: (m, p, b) => {
+      if (p === '/api/connections/status') return OKS(ownerStatus());
+      if (p === '/api/team') return opts.roster || ROSTER;
+      if (m === 'POST' && p === '/api/sms/numbers') return post(b);
+      return null;
+    } });
+  }
+  ok(!/e\.g\. Foreman/.test(src), 'the add form no longer invites staff labels on an owner phone');
+  let bodies = [];
+  t = addTile((b) => { bodies.push(b); return { ok: true, status: 201, data: { id: 'n-9' } }; });
+  await settle();
+  const opts = t.doc.querySelectorAll('#num-who option');
+  eq(Array.prototype.map.call(opts, (o) => o.getAttribute('value')).join(','), ',u-2', 'the choice is "Me" plus active team members, without the owner or disabled people');
+  ok(/Pat Example/.test(text(t.doc)), 'a member is listed by name');
+  ok(/own full access, money figures included/.test(text(t.doc)), 'the form says plainly what a "Me" phone can see');
+  t.doc.getElementById('num-phone').value = '+15550100909';
+  t.doc.getElementById('num-who').value = 'u-2';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  eq(bodies.length, 1, 'one registration was sent');
+  eq(bodies[0] && bodies[0].principal_user_id, 'u-2', 'a phone added for a team member posts their principal_user_id');
+  ok(/texts TARS as Pat Example/.test(t.doc.getElementById('msg-nums').textContent), 'and the confirmation, still on screen after the re-read, names who it texts as');
+
+  bodies = [];
+  t = addTile((b) => { bodies.push(b); return { ok: true, status: 201, data: { id: 'n-9' } }; });
+  await settle();
+  t.doc.getElementById('num-phone').value = '+15550100909';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  ok(bodies.length === 1 && !('principal_user_id' in bodies[0]), '"Me" sends no principal (the server takes the caller)');
+
+  bodies = [];
+  t = addTile((b) => { bodies.push(b); return null; });
+  await settle();
+  t.doc.getElementById('num-phone').value = '+15550100909';
+  t.doc.getElementById('num-who').value = 'u-9';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  eq(bodies.length, 0, 'a pick that is not on the roster sends nothing (never falls back to the owner)');
+
+  t = addTile(() => null, { roster: { ok: false, status: 403, data: { detail: 'x' } } });
+  await settle();
+  eq(t.doc.querySelectorAll('#num-who option').length, 1, 'team list unreadable: only "Me" is offered');
+  ok(/team list could not be read just now/.test(text(t.doc)), 'and the tile says why');
+
+  bodies = [];
+  t = addTile((b) => { bodies.push(b); return { ok: true, status: 201, data: { id: 'n-1' } }; });
+  await settle();
+  t.doc.getElementById('num-phone').value = '+15550100101';     // ends like the listed "Foreman" phone
+  t.doc.getElementById('num-who').value = 'u-2';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  ok(/ending in 0101 is already on the list/.test(t.confirms[0] || '') && /as Pat Example/.test(t.confirms[0] || ''), 're-adding a listed phone asks first and says who it will text as');
+  ok(bodies[0] && bodies[0].label === 'Foreman' && bodies[0].principal_user_id === 'u-2', 're-adding with an empty label keeps the existing label, never null');
+
+  bodies = [];
+  t = addTile((b) => { bodies.push(b); return null; }, { confirm: false });
+  await settle();
+  t.doc.getElementById('num-phone').value = '+15550100101';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  eq(bodies.length, 0, 'declining the re-add question changes nothing');
+
+  t = addTile(() => ({ ok: false, status: 403, data: { detail: 'you can only register a phone for an active member of your own tenant' } }));
+  await settle();
+  t.doc.getElementById('num-phone').value = '+15550100909';
+  t.doc.getElementById('num-who').value = 'u-2';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  ok(/only be added for someone on your own team/.test(text(t.doc)), 'the server refusing another person reads plainly');
+
+  section('10. messages survive the re-read (C-3)');
+  t = loadTile(TILE, MARK, { me: ME_U1, respond: (m, p) => {
+    if (p === '/api/connections/status') return OKS(ownerStatus());
+    if (p === '/api/team') return ROSTER;
+    if (m === 'DELETE') return { ok: false, status: 404, data: { detail: 'number not found' } };
+    return null;
+  } });
+  await settle();
+  t.doc.querySelector('[data-act="num-remove"]').click();
+  await settle();
+  eq(t.doc.getElementById('msg-nums').textContent, 'That phone was already removed.', 'the already-removed message is still shown after the re-draw');
+  t = loadTile(TILE, MARK, { me: ME_U1, respond: (m, p) => {
+    if (p === '/api/connections/status') return OKS(ownerStatus());
+    if (p === '/api/oauth/google/disconnect') return { ok: false, status: 404, data: {} };
+    return null;
+  } });
+  await settle();
+  t.doc.querySelector('[data-act="g-disconnect"]').click();
+  await settle();
+  eq(t.doc.getElementById('msg-google').textContent, 'Google was already disconnected.', 'the already-disconnected message is still shown after the re-draw');
+
+  section('11. one phone list per screen; the setup card is mounted once (C-4)');
+  ok(/\.tt-own-list #tt-nums/.test(src), 'the setup card\'s own phone step is hidden while the tile shows its list');
+  let notSetUp = ownerStatus({ text_tars: { available: true, entitled: true, configured: false, inbound_number_masked: null } });
+  t = loadTile(TILE, MARK, { me: ME_U1, respond: (m, p) => {
+    if (p === '/api/connections/status') return OKS(notSetUp);
+    if (p === '/api/team') return ROSTER;
+    if (m === 'POST' && p === '/api/sms/numbers') return { ok: true, status: 201, data: { id: 'n-9' } };
+    return null;
+  } });
+  await settle();
+  eq(t.mounts.length, 1, 'the setup card is mounted');
+  ok(t.mounts[0].className === 'tt-own-list', 'and marked so its phone step is hidden (the tile list is the one shown)');
+  t.mounts[0].setAttribute('data-typed', 'kept');
+  t.doc.getElementById('num-phone').value = '+15550100909';
+  t.doc.querySelector('[data-act="num-add"]').click();
+  await settle();
+  eq(t.mounts.length, 1, 'adding a phone re-reads the screen without mounting the setup card again');
+  ok(t.doc.getElementById('tt-host').firstChild === t.mounts[0] && t.mounts[0].getAttribute('data-typed') === 'kept', 'the same card (and what was typed in it) is moved into the new draw');
+  ok(/Add the phones that may text TARS in the next section/.test(text(t.doc)), 'the setup line points to the tile list');
+
+  t = loadTile(TILE, MARK, { me: ME_U1, respond: responder(OKS(ownerStatus({
+    text_tars: { available: true, entitled: true, configured: false },
+    allow_list: { available: false, state: 'needs_update', detail: 'x' } }))) });
+  await settle();
+  eq(t.mounts[0] && t.mounts[0].className, '', 'with no tile list (section missing its update), the setup card keeps its own phone step');
+
+  t = loadTile(TILE, MARK, { me: ME_U1, respond: (m, p) => {
+    if (p === '/api/connections/status') return OKS(ownerStatus());
+    if (p === '/api/team') return ROSTER;
+    return null;
+  } });
+  await settle();
+  t.doc.querySelector('[data-act="tt-show"]').click();
+  await settle();
+  t.doc.getElementById('conn-refresh').click();
+  await settle();
+  eq(t.mounts.length, 1, 'a card opened with Show is not mounted again on Check again');
+  ok(!t.doc.querySelector('[data-act="tt-show"]') && t.doc.getElementById('tt-host').firstChild === t.mounts[0], 'and stays open');
+
+  section('12. server counts are numbers, never markup (S-2)');
+  t = loadTile(TILE, MARK, { me: ME_U1, respond: responder(OKS(ownerStatus({
+    plaid: { available: true, visible: true, env: 'sandbox', needs_review: '<i>x</i>', items: [
+      { institution_name: 'Example Bank', accounts: '<img src=x onerror=alert(1)>', needs_review: '<b>y</b>' }] },
+    team: { available: true, visible: true, total: '<u>z</u>', active: '<s>w</s>' },
+    documents: { available: true, count: '<img src=y>' },
+    allow_list: { available: true, entitled: true, visible: true, count: 0, max: '<em>m</em>', numbers: [] } }))) });
+  await settle();
+  const g2 = t.doc.getElementById('conngrid');
+  eq(g2.querySelectorAll('img').length + g2.querySelectorAll('i').length + g2.querySelectorAll('u').length
+    + g2.querySelectorAll('s').length + g2.querySelectorAll('em').length + g2.querySelectorAll('.crow b b').length, 0,
+    'string counts make no element');
 
   console.log((failed ? 'FAILED ' : 'ok ') + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

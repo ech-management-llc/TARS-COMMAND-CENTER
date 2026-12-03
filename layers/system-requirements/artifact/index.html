@@ -49,7 +49,8 @@
    for the caller's own account, and its genesis-only "host" block for the platform rows, which nobody else
    sees. When that route is not deployed yet (404), the older per-route reads stand in, all status-carrying
    (callX), so a refusal, an empty answer and a down server each read differently; a sign-in with no business
-   (the platform account included) skips the Text-TARS read entirely (TD-159). A row the app cannot check says
+   (the platform account included) skips those reads entirely (TD-159), told apart by /api/me or, when that is
+   missing too, by the team roster's answer. A row the app cannot check says
    so: "we can't check this yet", never a written-in status. */
 (function(){
   'use strict';
@@ -57,6 +58,7 @@
   var ICON = { live:'✅', partial:'🟡', off:'⛔', optional:'⚪', unknown:'❔' };
   var LABEL = { live:'connected', partial:'partly connected or test mode', off:'not connected yet', optional:'optional', unknown:"we can't check this yet" };
   var STATUS = null, ME = null, SIGNED_IN = false, LEGACY = false, READ_ERR = '';
+  var WHO = null;   // older reads only: 'genesis' | 'nobiz' | 'owner' | 'member' | 'unknown' (see whoFromRoster)
 
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
@@ -76,6 +78,7 @@
   }
   function isOwner(){
     if(ME && ME.ok && ME.data) return ME.data.role === 'owner';
+    if(LEGACY && WHO) return WHO === 'owner';
     var s = STATUS || {};
     return !!((s.plaid && s.plaid.visible===true) || (s.team && s.team.visible===true));
   }
@@ -87,6 +90,7 @@
   // A section's trouble, if any: null = no business on this sign-in; available:false = missing update / read failure.
   function trouble(sec){
     if(sec===null || sec===undefined) return 'not linked to a business account';
+    if(sec.available===false && sec.state==='owner_only') return 'only the account owner can check this here';
     if(sec.available===false) return sec.state==='needs_update' ? 'needs a database update that has not been applied yet' : 'could not be read just now';
     return '';
   }
@@ -231,22 +235,53 @@
     if(r && r.ok) { try{ return Object.assign({ available:true }, read(r.data)); }catch(e){ return { available:false, state:'error' }; } }
     return { available:false, state:'error' };
   }
-  function legacyStatus(me){
+  // Who is signed in, for the older reads: /api/me when it answers; when it is missing too (it ships in the same
+  // server update as the status route, so in practice both are 404 together) the team roster says it, the same
+  // probe shared/fl-access.js uses: the platform account gets 400, an owner with no business 409, a member 403,
+  // an owner 200. 'unknown' when neither can tell.
+  function whoFromMe(me){
     var m = me && me.ok && me.data ? me.data : null;
+    if(!m) return null;
+    if(m.is_genesis===true || m.role==='genesis') return 'genesis';
+    if(!m.tenant_id) return 'nobiz';
+    return m.role==='owner' ? 'owner' : 'member';
+  }
+  function whoFromRoster(){
+    return api('GET','/api/team').then(function(t){
+      if(t.status===400) return 'genesis';
+      if(t.status===409) return 'nobiz';
+      if(t.status===403) return 'member';
+      if(t.ok) return 'owner';
+      return 'unknown';
+    });
+  }
+  function legacyStatus(me){
+    var who = whoFromMe(me);
+    return (who ? Promise.resolve(who) : whoFromRoster()).then(function(w){ WHO = w; return legacyRead(w); });
+  }
+  function legacyRead(who){
     // TD-159: a sign-in with no business (the platform account included) has nothing to read here, so
-    // nothing is asked (the Text-TARS read used to answer it with a 403 in every such console)
-    if(m && (!m.tenant_id || m.is_genesis===true)){
-      return Promise.resolve({ google:null, text_tars:null, plaid:null, documents:null, host: m.is_genesis===true ? {} : undefined });
+    // nothing is asked (the Text-TARS read used to answer it with a 403 in every such console, and the
+    // documents list answers the platform account with every customer's documents, not its own)
+    if(who==='genesis' || who==='nobiz'){
+      return Promise.resolve({ google:null, text_tars:null, plaid:null, documents:null, host: who==='genesis' ? {} : undefined });
+    }
+    if(who==='unknown'){
+      var err = { available:false, state:'error' };
+      return Promise.resolve({ google:err, text_tars:err, plaid:err, documents:err });
     }
     return Promise.all([
       api('GET','/api/oauth/google/status'),
-      api('GET','/api/sms/telephony'),
+      // the telephony read checks the CALLER's own plan, so for a team member it would say "not on your plan"
+      // even when the owner has Text-TARS: only the owner is asked
+      who==='owner' ? api('GET','/api/sms/telephony') : Promise.resolve(null),
       api('GET','/plaid/items'),
       api('GET','/api/documents')
     ]).then(function(rs){
       var g = rs[0], tel = rs[1], pl = rs[2], docs = rs[3];
       var text;
-      if(tel.ok && tel.data){
+      if(!tel) text = { available:false, state:'owner_only' };
+      else if(tel.ok && tel.data){
         var cfg = !!(tel.data.twilio_account_sid && tel.data.token_set && tel.data.inbound_number);
         var d = String(tel.data.inbound_number||'').replace(/\D/g,'');
         text = { available:true, entitled:true, configured:cfg, inbound_number_masked: d.length>=4 ? '***'+d.slice(-4) : null };
@@ -268,14 +303,13 @@
         google: legacySection(g, function(d){ return { connected: !!(d && d.connected), google_email: d && d.google_email }; }),
         text_tars: text,
         plaid: plaid,
-        documents: legacySection(docs, function(d){ return { count: Array.isArray(d) ? d.length : 0 }; }),
-        host: m && m.is_genesis===true ? {} : undefined
+        documents: legacySection(docs, function(d){ return { count: Array.isArray(d) ? d.length : 0 }; })
       };
     });
   }
 
   function load(){
-    SIGNED_IN = authed(); READ_ERR = '';
+    SIGNED_IN = authed(); READ_ERR = ''; WHO = null;
     if(!SIGNED_IN){
       $('sr-mode').textContent = 'sign in to see what is connected for your account';
       STATUS = null; render(); return;
