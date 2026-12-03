@@ -5,66 +5,72 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Goals &amp; Growth — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .gl-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .gl-form .full{grid-column:1 / -1}
+  .gl-lab{display:block;font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.3px;margin-bottom:4px}
+  .gl-in{width:100%;box-sizing:border-box;background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:8px 10px;font-size:13px}
+  .gl-msg{font-size:12.5px;margin-top:8px}
+  .gl-msg.err{color:var(--red)}
+  .ruleg.three{grid-template-columns:repeat(3,1fr)}
+  @media (max-width:560px){ .gl-form{grid-template-columns:1fr} .ruleg.three{grid-template-columns:1fr} }
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🎯 Goals &amp; Growth</div>
 
-  <div class="preview-banner">
-    <b>PREVIEW — sample data.</b> The live source isn't wired yet, so figures below are illustrative — honest sample state until the connector phase lands.
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Sage</b> and say "remove the goals section" — the employee reshapes this view and it sticks.</div>
-  </div>
+  <div class="card" id="gl-state" style="display:none"></div>
 
-  <div class="ruleg">
-    <div class="rule rg"><div class="rn">NET WORTH</div><div class="rv">$612K</div><div class="rt">+$84K YTD</div></div>
-    <div class="rule rg"><div class="rn">EQUITY</div><div class="rv">$410K</div><div class="rt">portfolio</div></div>
-    <div class="rule rg"><div class="rn">CASH FLOW</div><div class="rv">$4,010</div><div class="rt">/mo</div></div>
-    <div class="rule ry" onclick="flOpen('deal-finder')" style="cursor:pointer" title="Open Deal Finder — ready means go shopping"><div class="rn">NEXT DEAL</div><div class="rv" style="color:var(--yellow)">~2 mo</div><div class="rt">to ready ↗</div></div>
-  </div>
+  <div class="ruleg three" id="gl-summary" data-view-section="summary"></div>
+  <div class="small dim" id="gl-asof" style="margin:-6px 0 12px"></div>
 
   <div class="card" data-view-section="goals">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:10px">YOUR GOALS</div>
-    <div id="goal-bars"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px">YOUR GOALS</div>
+      <button class="btn" type="button" id="gl-add">+ Add a goal</button>
+    </div>
+    <div id="gl-goals"></div>
+    <div id="gl-closed-wrap" style="display:none;margin-top:10px">
+      <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">MET OR SET ASIDE</div>
+      <div id="gl-closed"></div>
+    </div>
+  </div>
+
+  <div class="card" id="gl-form-card" style="display:none">
+    <div class="section-label" id="gl-form-title">ADD A GOAL</div>
+    <div class="gl-form">
+      <div class="full"><label class="gl-lab" for="gl-title">Goal</label>
+        <input class="gl-in" id="gl-title" maxlength="200" placeholder="e.g. Own 20 doors"></div>
+      <div><label class="gl-lab" for="gl-metric">What it measures</label>
+        <select class="gl-in" id="gl-metric"></select></div>
+      <div><label class="gl-lab" for="gl-target">Target number</label>
+        <input class="gl-in" id="gl-target" inputmode="decimal" placeholder="e.g. 20"></div>
+      <div><label class="gl-lab" for="gl-date">Target date (optional)</label>
+        <input class="gl-in" id="gl-date" type="date"></div>
+      <div><label class="gl-lab" for="gl-entity">For</label>
+        <select class="gl-in" id="gl-entity"><option value="">Whole portfolio (all my companies)</option></select></div>
+      <div class="full"><label class="gl-lab" for="gl-notes">Notes (optional)</label>
+        <input class="gl-in" id="gl-notes" maxlength="500"></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:10px">
+      <button class="btn" type="button" id="gl-save">Save goal</button>
+      <button class="btn" type="button" id="gl-cancel">Cancel</button>
+    </div>
+    <div class="gl-msg" id="gl-form-msg"></div>
   </div>
 
   <div class="card" data-view-section="milestones">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">MILESTONES — ON CALENDAR</div>
-    <table><thead><tr><th>GOAL</th><th>TARGET DATE</th><th>ON CALENDAR</th></tr></thead><tbody id="goal-miles"></tbody></table>
-    <div class="small dim" style="margin-top:8px">Goal target dates land on the Calendar as milestones (purple mark, soft); calendar entries link back here. Sage can move a milestone — the goal follows.</div>
+    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">TARGET DATES ON YOUR CALENDAR</div>
+    <div id="gl-miles"></div>
+    <div class="small dim" style="margin-top:8px">A goal with a target date shows on the Calendar as a dated item. Marking it met or setting it aside takes it off; deleting the goal removes it. <button class="xref" type="button" data-open="calendar">Open Calendar</button></div>
   </div>
 
-  <div style="font-size:11px;color:var(--dim);margin-top:10px">At your current pace you hit $5K/mo by Q1 2027. Next-deal readiness pulls from Capital Rules + liquidity. <button class="xref" type="button" onclick="flOpen('capital-rules')" title="Open Financial Health">Financial Health</button> Sample data.</div>
-
+  <div class="small dim" style="margin-top:10px">Progress is worked out when you open this screen, from your bank activity and Portfolio facts, and is never stored. NOI and revenue count this year so far. Next-deal readiness compares the cash you hold above your liquidity reserve with 25% of the target price in your Deal Finder buy box, and checks that no capital rule is red (a working formula until the owner settles one). <button class="xref" type="button" data-open="capital-rules">Financial Health</button></div>
 </div>
 
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function niceD(ds){ var d=new Date(ds+'T00:00:00'); return isNaN(d)?esc2(ds):d.toLocaleDateString('en-US',{month:'short',day:'numeric'}); }
-
-  // live read of the shared goals record; milestones cross-link to the Calendar (purple marks)
-  fetch('../../../data/STUB_GOALS.json',{cache:'no-store'})
-    .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-    .then(function(d){
-      var gs = d.goals||[];
-      var tones = {green:'var(--green)', yellow:'var(--yellow)', red:'var(--red)'};
-      document.getElementById('goal-bars').innerHTML = gs.filter(function(g){ return !g.milestone; }).map(function(g){
-        var c = tones[g.tone]||'var(--green)';
-        return '<div style="margin-bottom:12px">'+
-          '<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>'+esc2(g.label)+'</span><span style="color:'+c+'">'+esc2(g.progress)+'</span></div>'+
-          '<div style="background:var(--surf2);border-radius:6px;height:9px"><div style="background:'+c+';width:'+(g.pct||0)+'%;height:9px;border-radius:6px"></div></div></div>';
-      }).join('');
-      document.getElementById('goal-miles').innerHTML = gs.filter(function(g){ return g.milestone; }).map(function(g){
-        var cal = g.calendar_status==='at-risk'
-          ? '<span class="pill ry">'+niceD(g.target_date)+' · at risk — '+esc2(g.risk_reason||'dependency slipped')+'</span>'
-          : '<button class="xref" type="button" onclick="flOpen(\'calendar\')" title="Open Calendar — milestone is on it">'+niceD(g.target_date)+' · milestone</button>';
-        return '<tr><td>'+esc2(g.label)+'</td><td>'+esc2(g.target_date)+'</td><td>'+cal+'</td></tr>';
-      }).join('');
-    })
-    .catch(function(){
-      document.getElementById('goal-bars').innerHTML='<div class="muted small">Awaiting goals record — shared source not reachable.</div>';
-      document.getElementById('goal-miles').innerHTML='';
-    });
 
   var viewOps = [];
   function applyViewCfg(ops){
@@ -80,6 +86,142 @@
 </script>
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="fl-api-goals.js?v=20261128a"></script>
+<script>
+  // GOALS SCREEN (W2-02): goals and their progress from the Foundation Layer API. Nothing here is
+  // made up: signed out, refused, unreachable and "needs a database update" each say so.
+  (function(){
+    var G = window.flGoals, esc = G.esc;
+    var rows = [], byId = {}, progress = null, names = {}, editing = null, busy = false;
+    function $(id){ return document.getElementById(id); }
+    function signedIn(){ try{ return !!(window.flApi && flApi.authed()); }catch(e){ return false; } }
+
+    function showState(html){ var el=$('gl-state'); el.innerHTML=html; el.style.display = html ? '' : 'none'; }
+
+    $('gl-metric').innerHTML = G.METRICS.map(function(m){ return '<option value="'+esc(m.v)+'">'+esc(m.label)+'</option>'; }).join('');
+
+    function render(){
+      var prog = {};
+      ((progress && progress.goals) || []).forEach(function(p){ prog[p.goal_id] = p; });
+      var open = rows.filter(function(r){ return r.status === 'active'; });
+      var closed = rows.filter(function(r){ return r.status !== 'active'; });
+      $('gl-goals').innerHTML = open.length
+        ? open.map(function(r){ return G.goalHtml(r, prog[r.id], names); }).join('')
+        : '<div class="muted small">No goals yet. Add your first one.</div>';
+      $('gl-closed').innerHTML = closed.map(function(r){ return G.goalHtml(r, prog[r.id], names); }).join('');
+      $('gl-closed-wrap').style.display = closed.length ? '' : 'none';
+      var dated = open.filter(function(r){ return r.target_date; });
+      $('gl-miles').innerHTML = dated.length
+        ? '<table><thead><tr><th>GOAL</th><th>TARGET DATE</th></tr></thead><tbody>' + dated.map(function(r){
+            return '<tr><td>'+esc(r.title)+'</td><td>'+esc(G.niceDate(r.target_date))+'</td></tr>'; }).join('') + '</tbody></table>'
+        : '<div class="muted small">No goal has a target date yet.</div>';
+      if (progress) {
+        $('gl-summary').innerHTML = G.summaryHtml(progress.summary);
+        $('gl-asof').textContent = 'Figures as of the week ending ' + (G.niceDate(progress.as_of) || progress.as_of || '') + '.';
+      }
+    }
+
+    function load(){
+      if (!signedIn()) {
+        showState('Sign in to see and set your goals. Nothing is shown until you do.');
+        $('gl-summary').innerHTML=''; $('gl-goals').innerHTML=''; $('gl-miles').innerHTML='';
+        $('gl-add').style.display='none';
+        return Promise.resolve();
+      }
+      $('gl-add').style.display='';
+      return Promise.all([G.list(), G.progress(),
+        (window.flEntities && flEntities.listX) ? flEntities.listX() : Promise.resolve({ok:false,status:0,data:null})])
+        .then(function(res){
+          var list = res[0], prog = res[1], ents = res[2];
+          if (!list.ok) {
+            showState(esc(G.errorWords(list, signedIn())));
+            rows = []; progress = null; $('gl-summary').innerHTML=''; render();
+            return;
+          }
+          rows = Array.isArray(list.data) ? list.data : [];
+          byId = {}; rows.forEach(function(r){ byId[r.id] = r; });
+          progress = prog.ok ? prog.data : null;
+          names = {};
+          var opts = '<option value="">Whole portfolio (all my companies)</option>';
+          if (ents.ok && Array.isArray(ents.data)) {
+            ents.data.forEach(function(e){
+              if (!e || !e.code || e.active === false) return;
+              names[e.code] = e.name || e.code;
+              opts += '<option value="'+esc(e.code)+'">'+esc(e.name || e.code)+'</option>';
+            });
+          }
+          $('gl-entity').innerHTML = opts;
+          showState(prog.ok ? '' : 'Progress could not be worked out just now: ' + esc(G.errorWords(prog, true)));
+          if (!prog.ok) $('gl-summary').innerHTML = '';
+          render();
+        });
+    }
+
+    function openForm(row){
+      editing = row ? row.id : null;
+      $('gl-form-title').textContent = row ? 'EDIT GOAL' : 'ADD A GOAL';
+      $('gl-title').value = row ? (row.title || '') : '';
+      $('gl-metric').value = row ? (row.metric || '') : 'doors';
+      $('gl-target').value = row && row.target_value != null ? row.target_value : '';
+      $('gl-date').value = row && row.target_date ? String(row.target_date).slice(0,10) : '';
+      $('gl-entity').value = row && row.entity_code ? row.entity_code : '';
+      $('gl-notes').value = row ? (row.notes || '') : '';
+      $('gl-form-msg').textContent = ''; $('gl-form-msg').className = 'gl-msg';
+      $('gl-form-card').style.display = '';
+      try{ $('gl-title').focus(); }catch(e){}
+    }
+    function closeForm(){ editing = null; $('gl-form-card').style.display = 'none'; }
+    function formMsg(text, err){ var m=$('gl-form-msg'); m.textContent=text; m.className='gl-msg'+(err?' err':''); }
+
+    function save(){
+      if (busy) return;
+      var built = G.buildPayload({ title:$('gl-title').value, metric:$('gl-metric').value, target:$('gl-target').value,
+        target_date:$('gl-date').value, entity_code:$('gl-entity').value, notes:$('gl-notes').value });
+      if (!built.ok) { formMsg(built.error, true); return; }
+      busy = true; formMsg('Saving…');
+      var call = editing ? G.update(editing, built.payload) : G.create(built.payload);
+      call.then(function(r){
+        busy = false;
+        if (!r.ok) { formMsg(G.errorWords(r, signedIn()), true); return; }
+        closeForm(); return load();
+      });
+    }
+
+    function act(kind, id){
+      var row = byId[id];
+      if (!row || busy) return;
+      if (kind === 'edit') { openForm(row); return; }
+      if (kind === 'delete' && !window.confirm('Delete the goal "' + row.title + '"? This cannot be undone.')) return;
+      busy = true;
+      var call = kind === 'delete' ? G.del(id)
+        : G.update(id, { status: kind === 'met' ? 'met' : kind === 'abandon' ? 'abandoned' : 'active' });
+      call.then(function(r){
+        busy = false;
+        if (!r.ok) { showState(esc(G.errorWords(r, signedIn()))); return; }
+        return load();
+      });
+    }
+
+    document.addEventListener('click', function(e){
+      var t = e.target && e.target.closest ? e.target.closest('[data-act],[data-open]') : null;
+      if (!t) return;
+      var open = t.getAttribute('data-open');
+      if (open) { flOpen(open); return; }
+      act(t.getAttribute('data-act'), t.getAttribute('data-id'));
+    });
+    document.addEventListener('keydown', function(e){
+      if (e.key !== 'Enter') return;
+      var t = e.target && e.target.closest ? e.target.closest('[data-open]') : null;
+      if (t) flOpen(t.getAttribute('data-open'));
+    });
+    $('gl-add').addEventListener('click', function(){ openForm(null); });
+    $('gl-cancel').addEventListener('click', closeForm);
+    $('gl-save').addEventListener('click', save);
+
+    window.__glLoad = load;   // the board test drives the screen through this
+    load();
+  })();
+</script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'goals-growth'});</script>
