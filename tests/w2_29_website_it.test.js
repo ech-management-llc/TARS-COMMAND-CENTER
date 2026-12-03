@@ -303,6 +303,31 @@ async function main() {
     ok(off.$('wi-unit-hint').textContent.indexOf('database update') >= 0, 'with the plain database-update note');
     eq(off.calls.filter((c) => c.path.indexOf('/api/units') === 0).length, 0, 'and units are not asked for');
     ok(off.$('wi-status-hint').textContent.indexOf('in FL only') >= 0, 'a meta without a publish note still gets the honest default');
+
+    // Review C-1: moving a listing that has a unit to a property with no units (picker disabled) clears the unit,
+    // so the API (which refuses a move that keeps the old property's unit) accepts the change.
+    const LU = { id: '0c000000-0000-4000-8000-0000000000b1', headline: 'Door 2B', status: 'draft', property_id: P1, unit_id: U1, unit_label: '2B' };
+    const mv = makeWorld({ listings: [LU] });
+    await mv.T.ready; await settle();
+    click(byText(mv.doc.querySelector('[data-group="draft"]'), 'button', 'Edit')); await settle();
+    eq(mv.$('wi-unit').value, U1, 'the saved unit is picked when editing');
+    setSelect(mv.$('wi-prop'), P2); await settle();
+    ok(mv.$('wi-unit').disabled, 'the new property has no units, so the picker is off');
+    click(mv.$('wi-save')); await settle();
+    eq(listingCalls(mv, 'PATCH')[0].body, { property_id: P2, unit_id: null, entity_code: null }, 'the move carries unit_id null');
+
+    // Units that fail to load at the new property: the move still clears the unit.
+    const bad = makeWorld({ listings: [LU], override: { 'GET /api/units': () => ({ status: 500, body: { detail: 'boom' } }) } });
+    await bad.T.ready; await settle();
+    click(byText(bad.doc.querySelector('[data-group="draft"]'), 'button', 'Edit')); await settle();
+    ok(bad.$('wi-unit').disabled && bad.$('wi-unit-hint').textContent.indexOf('could not be loaded') >= 0, 'units could not be loaded');
+    bad.$('wi-headline').value = 'Door 2B, renamed';
+    click(bad.$('wi-save')); await settle();
+    eq(listingCalls(bad, 'PATCH')[0].body, { headline: 'Door 2B, renamed' }, 'staying put keeps the saved unit (nothing about it is sent)');
+    click(byText(bad.doc.querySelector('[data-group="draft"]'), 'button', 'Edit')); await settle();
+    setSelect(bad.$('wi-prop'), P2); await settle();
+    click(bad.$('wi-save')); await settle();
+    eq(listingCalls(bad, 'PATCH')[1].body, { property_id: P2, unit_id: null, entity_code: null }, 'moving clears it');
   }
 
   section('7. photos');

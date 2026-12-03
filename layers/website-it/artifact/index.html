@@ -417,10 +417,20 @@
     return loadUnits(row ? row.property_id : '', row ? row.unit_id : '');
   }
 
+  // A disabled picker (no units on file, units not loaded, or the link not ready) keeps the saved
+  // unit only while the listing stays at its property: after a move the old unit cannot come
+  // along (the API refuses it), so the move clears it.
+  function formUnitId(propId) {
+    if (!$('wi-unit').disabled) return $('wi-unit').value;
+    if (!S.editing || String(propId) !== String(S.editing.property_id)) return '';
+    return S.editing.unit_id || '';
+  }
+
   function readForm() {
+    var propId = $('wi-prop').value;
     return {
-      property_id: $('wi-prop').value,
-      unit_id: $('wi-unit').disabled ? (S.editing ? S.editing.unit_id || '' : '') : $('wi-unit').value,
+      property_id: propId,
+      unit_id: formUnitId(propId),
       unit_label: $('wi-unit-label').value,
       headline: $('wi-headline').value,
       rent: $('wi-rent').value,
