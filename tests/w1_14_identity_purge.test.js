@@ -3,11 +3,13 @@
    Plain node, no dependencies. Run:  node tests/w1_14_identity_purge.test.js   (exit code 1 on failure)
 
    What it proves:
-     1. the purge guard — the tiles, config and data files this workstream cleaned carry none of the
-        words that identified one real company (its people, its addresses, its towns, its bank). The
-        words themselves are NOT written here (this repo is public): each is checked by a short
-        SHA-256 prefix of the lower-cased word, so a word that comes back fails the test without the
-        test re-publishing it.
+     1. the purge guard — the tiles, config and data files this workstream cleaned carry no
+        street address, no "Town, TX" line and no phone number (structural checks, always run). The
+        identifying words themselves (people, towns, bank, domain) are NOT kept in this public repo
+        in any form — an earlier version kept short SHA-256 prefixes, which are trivially reversed
+        by hashing every word in the repo, so they were a public list after all. The word check runs
+        only when FL_PURGE_WORDS_FILE names a private file (one word per line) kept OUTSIDE this
+        repo; without it the word check is reported as skipped and the structural checks still run.
      2. no sample rows that create real records — the Deal Finder has no sample candidates with
         Analyze buttons, the Deal Decider has no "Load sample", and no tile fetches a sample reno
         estimate, a sample takeoff, a sample inbox or sample companies.
@@ -15,14 +17,14 @@
         Packet starts empty and cannot "send"; the Inbox has no scripted fake send; Sign has no canned
         envelopes; the Business Plan has no canned text and starts in Manual mode.
      4. Entities error state (TD-242) — the old sample fallback is gone; the banner text names what was
-        observed: no answer (status 0) reads as a connection problem, a 500 reads as a server error,
+        observed: no answer (status 0) blames neither side, a 500 reads as a server error,
         never "unreachable"; the add form is held hidden while the list failed to load.
      5. config/tenant.json is generic — no operator name, no address chips, no default county.
      6. shared/fl-tile-settings.js — generic default owner, the demo toggle is gone, and settings saved
         under an earlier default owner name are still read for the default owner (and only for it).
      7. data/ — the sample companies and sample inbox files are deleted; permits, materials, reno
         estimates and properties carry no rows; connections carry no people and nothing "connected". */
-const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
+const fs = require('fs'), path = require('path'), vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
 function read(rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); }
@@ -39,16 +41,27 @@ const TILES = ['deal-analyzer', 'deal-finder', 'deal-screener', 'compliance', 'b
 const ART = (t) => 'layers/' + t + '/artifact/index.html';
 
 // ── 1. purge guard ──────────────────────────────────────────────────
-// sha256(word).slice(0,16) for each identifying word (people, addresses, towns, counties, bank, domain).
-const FORBIDDEN = new Set(["89332e726a92700b","0126e9e9cf6c60ac","3a5a251294939911","c64975ba3cf3f9cd",
-  "06ffe396e620b260","d05669294e43ac46","79301b22d2c8db92","d7667d89de2a5ad6","be217770533ff039",
-  "18642f1b4da1754f","f2bec3a0f8b2235a","6a98e92c92291e4f","9c0e1061c8e49a03","1603eb9078fb13f3",
-  "06f4a82c3a3a9fa7","35308aec7fa70fb7","318dc162f9e86e68","ff7386f91eb66484","04db248bd13040d5",
-  "18d73b091ae88f2b","607f125fc57bc160","ee9e5674e0d65522","80e4d1617020e166"]);
-function h16(w) { return crypto.createHash('sha256').update(w).digest('hex').slice(0, 16); }
-function forbiddenHits(text) {
+// Structural markers: a street address ("12 Oak St", "12 Oak · Town"), a "Town, TX" line, a phone
+// number. "123 Main St" is the one allowed placeholder (input hints).
+const ADDR = /\b\d{2,6}\s+(?:[NSEW]\.?\s+)?[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\s+(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Blvd|Ct|Court|Hwy|Highway|Way|Pl|Place|Cir|Circle|Trl|Trail|Pkwy|Loop)\b\.?/g;
+const CITY_ST = /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?,\s*(?:TX|Texas)\b/g;
+const STREET_DOT = /\b\d{2,6}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s*·\s*[A-Z][a-z]+/g;
+const PHONE = /(?:\+1\d{10}\b|\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b)/g;
+const PLACEHOLDERS = new Set(['123 Main St']);
+function structuralHits(text) {
+  return [].concat(text.match(ADDR) || [], text.match(CITY_ST) || [], text.match(STREET_DOT) || [], text.match(PHONE) || [])
+    .filter(h => !PLACEHOLDERS.has(h.trim()));
+}
+// Private word list (never committed): FL_PURGE_WORDS_FILE=<path outside this repo>, one word per line.
+let WORDS = null;
+if (process.env.FL_PURGE_WORDS_FILE) {
+  WORDS = new Set(fs.readFileSync(process.env.FL_PURGE_WORDS_FILE, 'utf8').split(/\r?\n/)
+    .map(w => w.trim().toLowerCase()).filter(w => w && !w.startsWith('#')));
+}
+function wordHits(text) {
+  if (!WORDS) return [];
   const hits = new Set();
-  String(text).toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && FORBIDDEN.has(h16(w))) hits.add(h16(w)); });
+  String(text).toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && WORDS.has(w)) hits.add(w); });
   return Array.from(hits);
 }
 // Two deliberate, invisible-to-customers exceptions, cut out before the scan:
@@ -58,17 +71,30 @@ const EXCEPTIONS = [/'ech-deal-screener-v1'/g, /LEGACY_DEFAULT_OWNERS = \[[^\]]*
 function scrub(text) { return EXCEPTIONS.reduce(function (t, re) { return t.replace(re, ''); }, text); }
 
 section('1. purge guard');
-ok(forbiddenHits('a b c').length === 0 && forbiddenHits('x ' + String.fromCharCode(69, 67, 72) + ' y').length === 1,
-  'the guard can fail (a planted word is caught, plain words are not)');
+ok(structuralHits('see 12 Oak St or 40 Elm · Rivergate, call 555-201-0199').length === 3 &&
+   structuralHits('enter 123 Main St here; 12 units at $400').length === 0,
+  'the structural guard can fail (planted address, town line and phone are caught; the placeholder is not)');
+ok(!/[0-9a-f]{16}","[0-9a-f]{16}/.test(read('tests/w1_14_identity_purge.test.js')), 'no hashed word list ships in this public test');
 const SCANNED = TILES.map(ART)
   .concat(TILES.filter(t => exists('layers/' + t + '/learning/EMPLOYEE.md')).map(t => 'layers/' + t + '/learning/EMPLOYEE.md'))
   .concat(['config/tenant.json', 'shared/fl-tile-settings.js'])
   .concat(['STUB_CONNECTIONS', 'STUB_PERMITS', 'STUB_MATERIALS', 'STUB_DOCUMENTS', 'STUB_PROPERTIES',
-    'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS', 'STUB_CAPITAL_PROFILES'].map(f => 'data/' + f + '.json'));
+    'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS', 'STUB_CAPITAL_PROFILES',
+    'STUB_RENT_ROLL', 'STUB_DEADLINES', 'STUB_WORKORDERS', 'STUB_GOALS', 'STUB_INSURANCE', 'STUB_RECURRING'].map(f => 'data/' + f + '.json'));
 SCANNED.forEach(function (rel) {
-  const hits = forbiddenHits(scrub(read(rel)));
-  ok(hits.length === 0, rel + ' carries no identifying word (hash prefixes found: ' + hits.join(', ') + ')');
+  const text = scrub(read(rel));
+  const sh = structuralHits(text);
+  ok(sh.length === 0, rel + ' carries no address, town line or phone number (found ' + sh.length + ')');
+  if (WORDS) { const wh = wordHits(text); ok(wh.length === 0, rel + ' carries no identifying word (found ' + wh.length + ')'); }
 });
+if (!WORDS) console.log('  (word check skipped: FL_PURGE_WORDS_FILE is not set — the structural checks above still ran)');
+['STUB_RENT_ROLL', 'STUB_DEADLINES', 'STUB_WORKORDERS', 'STUB_GOALS', 'STUB_RECURRING'].forEach(function (f) {
+  const d = JSON.parse(read('data/' + f + '.json'));
+  const key = { STUB_RENT_ROLL: 'properties', STUB_DEADLINES: 'deadlines', STUB_WORKORDERS: 'work_orders', STUB_GOALS: 'goals', STUB_RECURRING: 'recurring' }[f];
+  ok(Array.isArray(d[key]) && d[key].length === 0, f + ' keeps its ' + key + ' list (the shape its readers expect) and it is empty');
+});
+ok(JSON.parse(read('data/STUB_INSURANCE.json')).categories.every(c => c.headline === null && c.detail === null && !c.gap),
+  'STUB_INSURANCE keeps the categories with no policy on file');
 eq((read(ART('deal-screener')).match(/'ech-deal-screener-v1'/g) || []).length, 1, 'the storage-key exception matches exactly one place');
 
 // ── 2. no sample rows that create real records ──────────────────────
@@ -125,7 +151,8 @@ ok(!!m, 'Entities: loadErrorText is present');
 if (m) {
   const loadErrorText = vm.runInNewContext('(' + m[0] + ')');
   const t0 = loadErrorText(0), t500 = loadErrorText(500), t503 = loadErrorText(503), t404 = loadErrorText(404);
-  ok(/couldn’t reach the server/.test(t0), 'status 0 reads as a connection problem: ' + t0);
+  ok(/No answer came back from the server/.test(t0) && /your connection or a problem on our side/.test(t0) && !/Check your connection/.test(t0),
+    'status 0 blames neither side (an unhandled server crash also arrives as status 0): ' + t0);
   ok(/server answered with an error \(500\)/.test(t500) && !/reach/.test(t500), 'a 500 reads as a server error, never "unreachable": ' + t500);
   ok(/\(503\)/.test(t503) && !/reach/.test(t503), 'a 503 reads as a server error');
   ok(/error 404/.test(t404) && !/reach/.test(t404), 'another status names itself');

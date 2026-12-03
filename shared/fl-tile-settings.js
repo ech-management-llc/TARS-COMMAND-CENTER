@@ -116,6 +116,12 @@
           Object.keys(SRV.owners).forEach(function(o){
             lsWrite(o, SRV.owners[o]);
           });
+          // A copy under an earlier default owner name that the server no longer holds is stale
+          // (another device saved or reset and dropped it). Remove it here too, so nothing that
+          // scans these keys (Watchlist, the brief router) reads the old value first.
+          LEGACY_DEFAULT_OWNERS.forEach(function(o){
+            if(!Object.prototype.hasOwnProperty.call(SRV.owners, o)) lsDrop(o);
+          });
           renderSetbar(); onChange(effective(OWNER));
         } else if(r && r.status === 404){
           // No server row yet -> start EMPTY. We do NOT migrate stale localStorage thresholds up:

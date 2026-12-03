@@ -671,7 +671,9 @@ function applyAnalysis(a){
 }
 function analyzerCarry(){
   var a=null; try{ a=(window.FLState&&FLState.local) ? FLState.local('fl_deal_analysis_v1') : JSON.parse(localStorage.getItem('fl_deal_analysis_v1')); }catch(e){}   // this person's copy (TD-264)
-  if(!a) return;
+  // The Analyzer marks its record not ready while its deal has no price or rent: an empty
+  // analysis carries nothing in, and its deal id is not adopted (no decision is patched onto it).
+  if(!a || a.ready===false) return;
   DEAL_ID = a.deal_id || null;
   var bn=document.getElementById('analyzer-carry'), tx=document.getElementById('analyzer-carry-txt');
   if(bn&&tx){

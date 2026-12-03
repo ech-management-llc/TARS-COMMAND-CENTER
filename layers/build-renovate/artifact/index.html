@@ -113,6 +113,15 @@
     try{ return JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(e){ return null; }
   }
   function fieldVal(id){ var el=document.getElementById(id); return el&&el.value?String(el.value).trim():''; }
+  // One estimate per property: the id comes from the property the person typed, so sending a
+  // budget for a second property adds to the list instead of replacing the first one. Sending
+  // again for the same property replaces only that property's earlier estimate. With no property
+  // typed, a time-based id keeps each send as its own entry.
+  var _estSeq = 0;
+  function estimateId(property){
+    var slug = String(property||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60);
+    return slug ? 'est-'+slug : 'est-'+Date.now().toString(36)+'-'+(++_estSeq);
+  }
   function sendEstimate(id, total, property, label){
     var entry = { id:id, total:total, property:fieldVal('br-prop')||property, label:label,
                   source:'build-renovate', date:new Date().toISOString().slice(0,10), active:true };
@@ -163,7 +172,7 @@
     var msgEl = document.getElementById('budgetnote');
     if(!(n > 0)){ if(msgEl) msgEl.textContent = 'Enter your budget total first. Nothing was sent.'; var b=document.getElementById('br-budget'); if(b) b.focus(); return; }
     var label = fieldVal('br-scope') || 'Renovation budget';
-    sendEstimate('est-user-budget', Math.round(n), fieldVal('br-prop'), label);
+    sendEstimate(estimateId(fieldVal('br-prop')), Math.round(n), fieldVal('br-prop'), label);
     flOpen('deal-analyzer');
   });
 

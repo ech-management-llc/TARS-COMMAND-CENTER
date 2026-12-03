@@ -780,7 +780,10 @@
   // any other status = the server answered with an error. Never "unreachable" for a server error.
   function loadErrorText(status){
     status = Number(status) || 0;
-    if(!status) return 'We couldn’t reach the server to load your companies. Check your connection, then reload.';
+    // No answer at all (status 0) can be the person's connection OR a crash on our side (an
+    // unhandled server error comes back without the headers the browser needs to read it), so
+    // this text does not blame either one.
+    if(!status) return 'No answer came back from the server while loading your companies. This can be your connection or a problem on our side. Reload to try again.';
     if(status >= 500) return 'The server answered with an error (' + status + ') while loading your companies. This is a problem on our side, not your connection. Reload to try again.';
     return 'Your companies could not be loaded (error ' + status + '). Reload to try again.';
   }

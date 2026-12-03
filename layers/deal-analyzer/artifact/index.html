@@ -936,7 +936,7 @@
               rent:null, units:1, beds:'', baths:'', sqft:'',
               downPct:50, rate:7, term:30,
               taxPct:2, ins:1400, vac:5, mgmt:8, maint:8, capex:5,
-              address:'', source:'' };
+              address:'', source:'', schema:2 };
     var NUMKEYS=['price','rehab','closingPct','market','replacement','rent','units','beds','baths','sqft','downPct','rate','term','taxPct','ins','vac','mgmt','maint','capex'];
     var S=load();
 
@@ -944,12 +944,28 @@
     // Nothing is hard-coded: a new account sees an empty start. state: loading | signedout | error | ok
     var PROPS={ state:'loading', list:[] };
 
+    // An earlier build saved a made-up $95,000 price (and, with the rent blank, a rent guessed at
+    // 1.3% of it: $1,235) for everyone who opened the tile. A saved copy from before this build
+    // (no schema mark) that still carries that seed is cleared once, so the empty state shows
+    // instead of a verdict on invented numbers. Copies saved by this build carry schema 2 and are
+    // never touched, so a price someone types later stays.
+    function dropOldSeed(s){
+      if(!s || typeof s!=='object' || +s.schema>=2) return s;
+      var o={}; for(var k in s){ o[k]=s[k]; }
+      var rent=o.rent;
+      if(Number(o.price)===95000 && (rent===null || rent===undefined || rent==='' || Number(rent)===1235)){
+        o.price=null; o.rent=null;
+      }
+      return o;
+    }
     function load(){
       // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
       var s={};
       if(window.FLState && FLState.local){ s=FLState.local(AKEY)||{}; }
       else { try{ s=JSON.parse(localStorage.getItem(AKEY))||{}; }catch(e){} }
+      s=dropOldSeed(s)||{};
       var o={}; for(var k in DEF){ o[k]=(s[k]!==undefined && s[k]!==null)?s[k]:DEF[k]; }
+      o.schema=DEF.schema;
       return o;
     }
     function save(){
@@ -1034,7 +1050,7 @@
       txt('bm-name', S.address ? S.address : 'this deal');
 
       // No price or no rent yet: an honest empty state, nothing scored, nothing written to the deal.
-      if(!ready()){ renderEmpty(); renderPortfolio(null); return; }
+      if(!ready()){ renderEmpty(); renderPortfolio(null); clearAnalysis(); return; }
 
       // ── Big Three ──
       // Cap rate: <6 red, 6-8 yellow, >=8 green
@@ -1166,6 +1182,9 @@
 
     // Your-own-properties benchmark. Ranks only properties that carry a real monthly cash flow
     // figure (details.monthly_cash_flow); nothing is invented, and an empty account sees an empty start.
+    // No part of the API or any tile writes that figure yet (rent alone is not cash flow: costs and
+    // the mortgage are not on file per property), so until a source exists the benchmark says the
+    // comparison is not connected instead of telling the person a figure is missing.
     function propCf(p){
       var d=(p&&p.details)||{}, v=d.monthly_cash_flow;
       return (v===null||v===undefined||v==='')?null:(isFinite(+v)?+v:null);
@@ -1178,7 +1197,7 @@
       else if(!PROPS.list.length) msg='Add your properties to compare. You have none on file yet.';
       var ranked=[];
       for(var j=0;j<PROPS.list.length;j++){ var cf=propCf(PROPS.list[j]); if(cf!==null) ranked.push({ n:String(PROPS.list[j].address||'Property'), cf:cf }); }
-      if(!msg && !ranked.length) msg='You have '+PROPS.list.length+' propert'+(PROPS.list.length===1?'y':'ies')+' on file, but none has a monthly cash flow figure yet, so there is nothing to rank against.';
+      if(!msg && !ranked.length) msg='Cash-flow comparison is not connected yet. You have '+PROPS.list.length+' propert'+(PROPS.list.length===1?'y':'ies')+' on file; this deal will be ranked against them once their monthly cash flow is tracked.';
       if(!msg && !c) msg='Enter a price and the rent to see where this deal would rank.';
       if(msg){ html('ana-portfolio',''); html('ana-rank', esc(msg)); return; }
       ranked.push({ n:'⚠️ '+String(S.address||'This deal')+' (this deal)', cf:c.cfMo, me:true });
@@ -1232,12 +1251,20 @@
         opexMonthly:c.opex/12, debtMonthly:c.pi, down:c.down, loan:c.loan, cashIn:c.cashIn,
         cap:c.cap, cfMo:c.cfMo, perDoor:c.perDoor,
         dscr:isFinite(c.dscr)?c.dscr:null, ltv:c.ltv, coc:isFinite(c.coc)?c.coc:null,
-        verdict:v.kind, deal_id:DEAL_ID, at:new Date().toISOString()
+        verdict:v.kind, deal_id:DEAL_ID, ready:true, at:new Date().toISOString()
       };
       // Part B: LS immediately + debounced server PUT when signed in; LS-only if the bridge is absent
       if(window.FLState) FLState.save('deal_analysis', 'fl_deal_analysis_v1', rec);
       else { try{ localStorage.setItem('fl_deal_analysis_v1', JSON.stringify(rec)); }catch(e){} }
       syncAnalysis(rec);  // debounced PATCH to /api/deals when signed in (else no-op)
+    }
+    // No price or no rent: the published analysis is replaced by a not-ready marker, so the Deal
+    // Decider never loads an earlier deal's numbers (and never patches that earlier deal) while
+    // this one is still empty. Nothing is sent to the deal record.
+    function clearAnalysis(){
+      var rec={ ready:false, deal_id:DEAL_ID, address:S.address||'', at:new Date().toISOString() };
+      if(window.FLState) FLState.save('deal_analysis', 'fl_deal_analysis_v1', rec);
+      else { try{ localStorage.setItem('fl_deal_analysis_v1', JSON.stringify(rec)); }catch(e){} }
     }
     var _syncT=null;
     function syncAnalysis(rec){
@@ -1325,7 +1352,7 @@
     bindInputs();
     render();
     stateLoad('analyzer_assumptions', AKEY).then(function(r){
-      if(r && r.value && !DIRTY){ var s=r.value; for(var k in DEF){ if(s[k]!==undefined && s[k]!==null) S[k]=s[k]; } }
+      if(r && r.value && !DIRTY){ var s=dropOldSeed(r.value); for(var k in DEF){ if(k!=='schema' && s[k]!==undefined && s[k]!==null) S[k]=s[k]; } }
       return stateLoad('deal_pipeline', PIPE);
     }).then(function(r){
       applyFinderCarry(r?r.value:null);
