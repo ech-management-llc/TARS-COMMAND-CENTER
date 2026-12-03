@@ -7,7 +7,12 @@
                            version-stamp check and the registry check; the old tests.yml is gone
                            (no second workflow repeating npm test on pull requests)
      2. auto-deploy.yml    concurrency group "pages" never cancelled; no "|| true" in any workflow;
-                           Pages needs the shared checks; the upload is _site, never "."
+                           Pages needs the shared checks; the upload is _site, never "."; Pages
+                           publishes github.sha (the checked commit), not the tip of main, and
+                           never waits on the marker push; the marker commit follows the publish
+     2b. marker step       run for real (bash + git, local repos): a stale checkout, a lost race
+                           with another run's marker (the old pull --rebase conflicted), and a
+                           push that can never land (fails red)
      3. _site contents     every file sw.js precaches and every drilldown page the registry opens
                            is inside what the "Assemble the site" step copies, every copied path
                            exists, and tests/, scripts/, .github/ and README.md stay out
@@ -64,12 +69,146 @@ wfFiles.forEach((f) => {
   ok(!/\|\|\s*true/.test(codeLines(read('.github/workflows/' + f)).join('\n')), f + ' has no "|| true" hiding a failure');
 });
 ok(/uses: \.\/\.github\/workflows\/board-checks\.yml/.test(deployCode), 'the deploy calls the shared board checks');
-ok(/needs: \[checks, deploy\]/.test(deployCode), 'Pages needs the checks and the marker job');
+// The jobs block by block (two-space job keys under `jobs:`), comments removed.
+function jobsOf(code) {
+  const out = {};
+  const body = code.slice(code.indexOf('\njobs:\n') + 7).split('\n');
+  let name = null;
+  body.forEach((l) => {
+    const m = l.match(/^  ([A-Za-z0-9_-]+):\s*$/);
+    if (m) { name = m[1]; out[name] = ''; } else if (name) { out[name] += l + '\n'; }
+  });
+  return out;
+}
+const jobs = jobsOf(deployCode);
+eq(Object.keys(jobs).sort().join(','), 'checks,marker,pages', 'the deploy has exactly the checks, pages and marker jobs');
+const pagesJob = jobs.pages || '', markerJob = jobs.marker || '';
+// S-1 / S-4 (fix round 1): publish exactly the checked commit, and only after the checks pass.
+ok(/^\s{4}needs: checks\s*$/m.test(pagesJob), 'Pages needs the checks');
+ok(/ref: \$\{\{ github\.sha \}\}/.test(pagesJob), 'Pages checks out the commit the checks ran on (github.sha)');
+ok(!/ref: main/.test(pagesJob), 'Pages never checks out the tip of main (a newer, unchecked commit)');
+// S-2 (fix round 1): publishing never depends on pushing the marker commit to main.
+ok(!/needs:[^\n]*marker/.test(pagesJob), 'Pages does not wait on the marker push');
+ok(/printf 'Last deployed: %s\\nTriggered by: %s\\nReason: %s\\n'[\s\S]*> _site\/\.last-deployed/.test(pagesJob),
+  'the published marker is written into _site for this deploy');
+ok(/^\s{4}needs: pages\s*$/m.test(markerJob), 'the marker commit waits for the publish (no marker for a deploy that never happened)');
+ok(/^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m.test(pagesJob) && /^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m.test(markerJob),
+  'only main is published or marked');
+// C-1 (fix round 1): the retry regenerates the marker on the newest main instead of rebasing onto it.
+ok(!/pull --rebase/.test(deployCode), 'the marker retry never uses git pull --rebase (two markers conflict)');
+ok(/for attempt in[\s\S]*git fetch origin main\s*\n\s*git reset --hard origin\/main\s*\n\s*printf 'Last deployed/.test(markerJob),
+  'every attempt fetches main, resets to it, then rewrites the marker');
+ok(!runLines(deploy).some((l) => /\$\{\{/.test(l)) && !/^\s+(printf|echo)[^\n]*\$\{\{ github\.event\.inputs/m.test(deployCode),
+  'the dispatch reason reaches the shell through env, never pasted into a script');
 ok(/path: '_site'/.test(deployCode), 'Pages uploads _site');
 ok(!/path: '\.'/.test(deployCode), 'Pages never uploads the whole repository');
 ok(/git push origin HEAD:main/.test(deployCode), 'the marker push names its branch');
 ok(/set -euo pipefail[\s\S]*git commit -m "TARS auto-deploy/.test(deployCode), 'the marker step fails on error');
 ok(!/pull_request/.test(deployCode), 'nothing deploys from a pull request');
+
+/* ── 2b. the marker step, run for real against local repositories ─────────────────────────── */
+section('2b. marker step behaviour');
+// The "Commit marker" run block, exactly as the workflow has it (dedented).
+function stepScript(text, stepName) {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === '- name: ' + stepName);
+  const runAt = lines.findIndex((l, i) => i > at && /^\s+run: \|\s*$/.test(l));
+  if (at < 0 || runAt < 0) return '';
+  const indent = lines[runAt].match(/^\s*/)[0].length;
+  const block = [];
+  for (let i = runAt + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.trim() !== '' && l.match(/^\s*/)[0].length <= indent) break;
+    block.push(l);
+  }
+  const pad = Math.min(...block.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length));
+  return block.map((l) => l.slice(pad)).join('\n') + '\n';
+}
+const markerScript = stepScript(deploy, 'Commit marker');
+ok(/git push origin HEAD:main/.test(markerScript), 'derive-zero: the marker script was read from the workflow');
+function sh(cmd, cwd, env) {
+  return spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', env: Object.assign({}, process.env, env || {}) });
+}
+const hasBash = sh('command -v git >/dev/null && echo ok', ROOT).stdout === 'ok\n';
+if (!hasBash) {
+  console.log('  SKIP: no bash with git on this machine; the string checks above still hold');
+} else {
+  const G = 'git -c user.email=t@example.invalid -c user.name=t -c core.autocrlf=false';
+  const MARK = (n) => 'printf "Last deployed: ' + n + '\\nTriggered by: push\\nReason: push to main\\n" > .last-deployed';
+  // origin.git has main = X, Y, then run A's marker M_A on Y. `stale` is a clone taken at Y,
+  // before M_A landed: the state the old `git pull --rebase` replayed a second marker from.
+  function setup(hook) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w108-marker-'));
+    const steps = [
+      'git init -q --bare -b main origin.git',
+      'git clone -q origin.git seed 2>/dev/null',
+      'cd seed && ' + MARK('0') + ' && echo x > f && git add . && ' + G + ' commit -qm X && git push -q origin HEAD:main',
+      'cd seed && echo y > f && ' + G + ' commit -qam Y && git push -q origin HEAD:main',
+      'git clone -q origin.git stale',
+      'cd seed && ' + MARK('1') + ' && ' + G + ' commit -qam M_A && git push -q origin HEAD:main',
+      // a second marker another run pushes WHILE ours is mid-flight (used by the race hook)
+      'cd seed && ' + MARK('2') + ' && ' + G + ' commit -qam M_C && git push -q origin HEAD:refs/heads/race-src',
+    ];
+    for (const s of steps) {
+      const r = sh(s, dir);
+      if (r.status !== 0) { ok(false, 'setup step failed: ' + s + ' ' + r.stderr); return null; }
+    }
+    if (hook) {
+      const hp = path.join(dir, 'origin.git', 'hooks', 'pre-receive');
+      fs.writeFileSync(hp, hook);
+      fs.chmodSync(hp, 0o755);
+    }
+    return dir;
+  }
+  const ENV = { DEPLOYED_AT: '2099-01-01 00:00:00 UTC', EVENT_NAME: 'workflow_dispatch', REASON: 'test run', MARKER_RETRY_SLEEP: '0' };
+  const WANT = 'Last deployed: 2099-01-01 00:00:00 UTC\nTriggered by: workflow_dispatch\nReason: test run\n';
+  function runMarker(dir) {
+    const scriptPath = path.join(dir, 'marker.sh');
+    fs.writeFileSync(scriptPath, markerScript.replace(/^git config /gm, 'git config --local '));
+    return sh('bash ../marker.sh', path.join(dir, 'stale'), ENV);
+  }
+  function originShow(dir, what) { return sh('git --git-dir=origin.git ' + what, dir).stdout; }
+
+  // (a) a stale checkout: the first push lands on top of the newest main, no conflict
+  let dir = setup(null);
+  if (dir) {
+    const r = runMarker(dir);
+    eq(r.status, 0, 'a stale checkout still pushes its marker (' + (r.stdout + r.stderr).trim().split('\n').pop() + ')');
+    eq(originShow(dir, 'show main:.last-deployed'), WANT, 'main carries exactly this deploy\'s marker');
+    eq(originShow(dir, 'log -1 --format=%s main^'), 'M_A\n', 'the marker sits on top of the marker the other run pushed');
+  }
+
+  // (b) the C-1 race: our first push is rejected while another run's marker lands on main.
+  // The old loop's `git pull --rebase` conflicted here and the run went red; the new one
+  // refetches, rewrites and pushes.
+  const raceHook = '#!/bin/sh\n' +
+    'if [ ! -f "$GIT_DIR/raced" ]; then\n' +
+    '  touch "$GIT_DIR/raced"\n' +
+    '  ( unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES;\n' +
+    '    git update-ref refs/heads/main refs/heads/race-src )\n' +
+    '  echo "rejected: another marker landed" >&2\n' +
+    '  exit 1\n' +
+    'fi\n' +
+    'exit 0\n';
+  dir = setup(raceHook);
+  if (dir) {
+    const r = runMarker(dir);
+    ok(fs.existsSync(path.join(dir, 'origin.git', 'raced')), 'the race really happened (first push rejected)');
+    eq(originShow(dir, 'log -1 --format=%s main^'), 'M_C\n', 'derive-zero: the competing marker landed on main during the run');
+    eq(r.status, 0, 'a lost race is retried on the newest main and succeeds (' + (r.stdout + r.stderr).trim().split('\n').pop() + ')');
+    eq(originShow(dir, 'show main:.last-deployed'), WANT, 'after the race main carries this deploy\'s marker');
+    ok(/lost a race with main/.test(r.stdout), 'the retry says why it retried');
+  }
+
+  // (c) a push that can never land (e.g. branch protection) fails the step honestly, in red
+  dir = setup('#!/bin/sh\necho "protected branch" >&2\nexit 1\n');
+  if (dir) {
+    const r = runMarker(dir);
+    eq(r.status, 1, 'a marker that cannot be pushed fails the step (no || true)');
+    ok(/::error::could not push the deploy marker/.test(r.stdout), 'the failure says what failed');
+    eq(originShow(dir, 'log -1 --format=%s main'), 'M_A\n', 'main is left as it was');
+  }
+}
 
 /* ── 3. what _site carries ───────────────────────────────────────────────────────────────── */
 section('3. _site contents');
