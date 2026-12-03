@@ -1,12 +1,13 @@
 /* ════════════════════════════════════════════════════════════════
-   TCC — Platform v1 · AI EMPLOYEES + MEMORY STORE
+   TCC — Platform v1 · AI EMPLOYEES
    - Global "TARS" employee (sees all layers) + per-layer employees.
-   - Pluggable memory-store abstraction (local | cloud | drive) driven
-     by config/tenant.json — agent code does NOT change per provider.
-   - The conversational backend is an HONEST stub: it reports its scope,
-     surfaces REAL data it can actually read, and states plainly that
-     free-form answers arrive when a live model is connected. It does
-     NOT fabricate figures.
+   - Signed in, both talk to the hosted read-only advisor (flAgent, fl-agent
+     service); each conversation is saved on the person's account by that
+     service and reloaded from /api/ai (flAiMemory). Signed out or with the
+     advisor unreachable, an HONEST fallback answers: it says what it can
+     read live and never fabricates figures.
+   - In-tile view edits ("add a late-fee column") are saved per person through
+     FLState (tile-state key viewcfg::<layer>).
    ════════════════════════════════════════════════════════════════ */
 (function(){
 'use strict';
@@ -17,49 +18,20 @@ let STATE  = null;
 // The agent service persists each turn to FL Postgres and returns the thread id; we keep it
 // to continue the thread and to reload history on a fresh page load.
 const convByScope = {};
-// Memory.append() queue — lives in memory for the page's life (see Memory.append).
-const memQueue = [];
-
-/* ════════════════════════════════════════════════════════════════
-   MEMORY STORE — pluggable abstraction (the anti-relearning substrate)
-   Source-of-truth layering (locked): PRIMARY = the storage folder;
-   the Document Navigator is the indexed VIEW of that same folder;
-   BACKUP = a scheduled mirror. This module is the single seam through
-   which every agent reads/appends memory, regardless of provider.
-   ════════════════════════════════════════════════════════════════ */
-const Memory = {
-  cfg(){ return (TENANT && TENANT.memory_store) || { provider:'local', label:'memory store', status:'unconfigured' }; },
-  describe(){
-    const c = this.cfg();
-    const where = c.label ? c.label : (c.location||'memory store');
-    return where + ' (' + (c.provider||'local') + ')';
-  },
-  // load context for an agent scope ('all' = global TARS; or a layer id)
-  load(scope){
-    const c = this.cfg();
-    // v1: the real read happens once the store is wired to the agent model.
-    // We honestly report the configured target + status — never invented content.
-    return { connected:false, scope:scope, provider:c.provider, label:c.label, status:c.status||'configured' };
-  },
-  // append a learning back to the store (consent-gated by writeback_mode)
-  // v1: queued in memory for the page's life. Nothing reads the queue back yet (the real
-  // write-back lands with the live store), so the old localStorage copy only parked every
-  // queued entry in the browser profile for no reader (CodeQL #11).
-  append(scope, entry){
-    const c = this.cfg();
-    const mode = c.writeback_mode || 'draft-for-approval';
-    memQueue.push({ scope:scope, entry:entry, mode:mode, at:new Date().toISOString() });
-    if (memQueue.length > 200) memQueue.splice(0, memQueue.length - 200);
-    return { queued:true, mode:mode };
-  }
-};
+// TD-121: the history load per scope, as a promise. A message sent before it finishes waits for it, so the send
+// continues the saved thread instead of opening a second one (the agent service starts a new thread for a send that
+// carries no conversation id).
+const hydrating = {};
+// (The old "memory store" object here was a stub: load() always said not connected and append() queued entries
+// in the page that nothing ever read. It is removed. Conversation memory is real and lives on the account —
+// the agent service saves each turn; hydrateHistory reloads it.)
 
 /* ════════════════════════════════════════════════════════════════
    AGENT BACKEND — honest stub. Returns HTML strings.
    Surfaces real, live facts it can actually read from STATE; otherwise
    says it doesn't have that wired yet. Never fabricates numbers.
    ════════════════════════════════════════════════════════════════ */
-const pendingNote = 'I’m the chat surface for this layer — wired to its data and your memory store. Free-form answers turn on when I’m connected to a live model (next step). I won’t make numbers up in the meantime.';
+const pendingNote = 'Live answers come from the Foundation Layer advisor, which needs you signed in and the advisor service reachable — right now I can’t reach it. I won’t make numbers up in the meantime.';
 
 function liveFinanceFacts(){
   const fl = STATE && STATE.data && STATE.data.fl;
@@ -102,7 +74,7 @@ function globalStubReply(text){
   if (fin) parts.push('💰 '+fin);
   if (mkt) parts.push('📊 '+mkt);
   const g = (TENANT && TENANT.global_agent) || {};
-  let head = 'I’m '+esc(g.name||'TARS')+'. I can see every layer and I load your '+esc(Memory.describe())+' each session.';
+  let head = 'I’m '+esc(g.name||'TARS')+'. I can see every layer.';
   if (parts.length) return head+'<br><br>Live right now:<br>'+parts.join('<br>')+'<br><br><span style="color:var(--dim)">'+pendingNote+'</span>';
   return head+' '+pendingNote;
 }
@@ -158,6 +130,22 @@ async function hydrateHistory(scope, msgsEl){
   } catch(e){ return false; }                          // ephemeral fallback — keep the greeting
 }
 
+// TD-121: start a scope's history load once, and remember it; a send awaits historyReady(scope) first. The wait is
+// capped, so a load that never answers cannot hold a message back for good (past the cap the send goes ahead; the load,
+// if it lands later, still renders and the next send continues its thread).
+const HISTORY_WAIT_MS = 8000;
+function cappedHistory(p){
+  if (!p) return Promise.resolve(false);
+  return Promise.race([p, new Promise(function(res){ setTimeout(function(){ res(false); }, HISTORY_WAIT_MS); })]);
+}
+// the global chat is built once per page, so its load is kept by scope ('all'); a tile's chat dock is built afresh each
+// time the tile opens, so it keeps its own load (injectLayerEmployee)
+function startHistory(scope, msgsEl){
+  if (!hydrating[scope]) hydrating[scope] = hydrateHistory(scope, msgsEl).catch(function(){ return false; });
+  return hydrating[scope];
+}
+function historyReady(scope){ return cappedHistory(hydrating[scope]); }
+
 // shared renderer for a live agent answer (tools_called + truncation note)
 function renderAgentAnswer(res){
   let out = formatAnswer(res.answer);
@@ -194,21 +182,50 @@ async function layerAgentReply(layer, emp, text){
    plain language ("add a late-fee column", "drop the trend chart").
    - Edits the layer's VIEW config only (columns/sections/widgets);
      never the underlying data.
-   - Persisted via the memory store so it sticks across sessions/devices.
+   - Saved per PERSON through FLState (shared/fl-state.js): tile-state key 'viewcfg::<layer>' on the signed-in
+     account, with this person's browser copy for the first paint; signed out it is on this browser only.
+     (The pre-TD-264 plain browser copy, tcc_viewcfg_<layer>, cannot be told apart between people and is
+     dropped unread by FLState, as every other plain copy is.)
    - Supports undo. Scoped to the layer. Gated by role (canEdit).
    ════════════════════════════════════════════════════════════════ */
+const VIEW_CACHE = Object.create(null);   // layer id -> this visit's copy, once read
+function cleanOps(v){ return (v && Array.isArray(v.ops)) ? { ops: v.ops.filter(function(o){ return o && typeof o === 'object'; }) } : { ops:[] }; }
 const ViewConfig = {
-  key(layerId){ return 'tcc_viewcfg_' + layerId; },
-  get(layerId){ try { return JSON.parse(localStorage.getItem(this.key(layerId)) || '{"ops":[]}'); } catch(e){ return { ops:[] }; } },
+  key(layerId){ return 'viewcfg::' + String(layerId||'').toLowerCase().replace(/[^a-z0-9_.\-]+/g,'-').slice(0,70); },
+  lsKey(layerId){ return 'tcc_viewcfg_' + layerId; },
+  get(layerId){
+    if (VIEW_CACHE[layerId]) return cleanOps(JSON.parse(JSON.stringify(VIEW_CACHE[layerId])));
+    let local = null;
+    try { local = (window.FLState && FLState.local) ? FLState.local(this.lsKey(layerId)) : null; } catch(e){ local = null; }
+    return cleanOps(local);
+  },
+  // The account's copy, read once per visit per layer; resolves to it (or the browser copy when it cannot be read).
+  load(layerId){
+    if (!(window.FLState && FLState.load)) return Promise.resolve(this.get(layerId));
+    const self = this;
+    return FLState.load(this.key(layerId), this.lsKey(layerId)).then(function(r){
+      if (r && (r.source === 'server' || r.source === 'local')) VIEW_CACHE[layerId] = cleanOps(r.value);
+      else if (r && r.source === 'none' && window.flApi && flApi.authed && flApi.authed()) VIEW_CACHE[layerId] = { ops:[] };
+      return self.get(layerId);
+    }, function(){ return self.get(layerId); });
+  },
   save(layerId, cfg){
-    try { localStorage.setItem(this.key(layerId), JSON.stringify(cfg)); } catch(e){}
-    // also persist the change to the tenant's memory store (per-layer scope)
-    Memory.append(layerId, { kind:'view-config', ops: cfg.ops });
+    VIEW_CACHE[layerId] = cleanOps(cfg);
+    if (window.FLState && FLState.save) FLState.save(this.key(layerId), this.lsKey(layerId), VIEW_CACHE[layerId]);
   },
   apply(layerId, op){ const c = this.get(layerId); c.ops.push(op); this.save(layerId, c); return c; },
   undo(layerId){ const c = this.get(layerId); const removed = c.ops.pop(); this.save(layerId, c); return { cfg:c, removed:removed }; },
-  // role gate (stub until auth lands): Owner/Admin may edit the view; Read-only may not.
-  canEdit(){ const role = (TENANT && TENANT.current_role) || 'owner'; return role === 'owner' || role === 'admin' || role === 'staff'; }
+  // Who may reshape a tile's view: the role the board holds (app.js — the SERVER's role for a real account, read from
+  // /api/me; the picked role for a local demo). Only the demo's Read-only and Field roles may not: a view edit changes
+  // that person's own view of the tile, never the data, so an owner, a member, or a role the server has not answered
+  // yet ('unknown', which keeps today's board) may.
+  canEdit(){ const role = (TENANT && TENANT.current_role) || 'unknown'; return role !== 'viewer' && role !== 'field' && role !== 'tenant'; },
+  // the truthful sentence about where a view edit is kept
+  whereSaved(){
+    return (window.flApi && flApi.authed && flApi.authed())
+      ? 'It’s saved to your account, so it sticks on any device you sign in on'
+      : 'It’s saved on this browser only — sign in to keep it on your account';
+  }
 };
 
 // natural-language → a view op (or null)
@@ -226,13 +243,23 @@ function parseViewCommand(text){
   return { type, target_type, target, label };
 }
 
-// push the saved view config into the open drill-in iframe
-function pushViewConfig(layerId){
+// push the saved view config into the open drill-in iframe: this visit's copy at once, then — the first time a layer is
+// opened in a visit — the account's copy once it is read, if it differs
+const viewLoaded = Object.create(null);
+function postViewConfig(layerId, cfg){
   const fr = document.getElementById('drill-iframe');
   if (!fr || !fr.contentWindow) return;
-  const cfg = ViewConfig.get(layerId);
   // drill-ins are same-origin pages under layers/ — target our own origin, never '*' (CodeQL #3)
   try { fr.contentWindow.postMessage({ type:'tcc:viewcfg', layer:layerId, ops: cfg.ops }, window.location.origin); } catch(e){}
+}
+function pushViewConfig(layerId){
+  const first = ViewConfig.get(layerId);
+  postViewConfig(layerId, first);
+  if (viewLoaded[layerId]) return;
+  viewLoaded[layerId] = true;
+  ViewConfig.load(layerId).then(function(cfg){
+    if (JSON.stringify(cfg) !== JSON.stringify(first) && STATE && STATE.openLayer === layerId) postViewConfig(layerId, cfg);
+  });
 }
 
 // route a layer-chat message: view-edit command first, else a normal reply
@@ -241,6 +268,8 @@ function handleLayerMessage(layer, emp, text){
   if (!cmd) return layerReply(layer, emp, text);
   if (!ViewConfig.canEdit())
     return 'You have view-only access on this tile, so I can’t change its layout — an Owner or Admin can.';
+  const off = (window.flOffline && flOffline.refusal) ? flOffline.refusal() : '';
+  if (off) return esc(off);
   if (cmd.type === 'undo'){
     const { removed } = ViewConfig.undo(layer.id);
     pushViewConfig(layer.id);
@@ -252,8 +281,8 @@ function handleLayerMessage(layer, emp, text){
   pushViewConfig(layer.id);
   const did = cmd.type === 'add' ? 'Added' : 'Removed';
   return did + ' the <b>' + esc(cmd.label) + '</b> ' + cmd.target_type + ' on your ' + esc(layer.title) +
-    ' view. It sticks across sessions and devices (saved to your ' + esc(Memory.describe()) +
-    '), changes only the view — never the underlying data — and you can say “undo” to revert.' +
+    ' view. ' + esc(ViewConfig.whereSaved()) +
+    '. It changes only the view — never the underlying data — and you can say “undo” to revert.' +
     ' <span style="color:var(--dim)">(If a field has no data yet it shows blank until it does.)</span>';
 }
 
@@ -276,7 +305,7 @@ function memLine(){
   const cls = authed ? 'memline' : 'memline pending';
   const txt = authed
     ? 'Memory: live — this conversation saves to your Foundation Layer account and reloads across sessions and devices.'
-    : 'Memory: '+Memory.describe()+' — sign in to save this conversation across sessions.';
+    : 'Memory: not saved — sign in to save this conversation to your account.';
   return '<div class="'+cls+'"><span class="pulse"></span> '+esc(txt)+'</div>';
 }
 
@@ -284,7 +313,6 @@ function memLine(){
 function injectLayerEmployee(panel, layer){
   const emp = layer.employee;
   if (!emp) return;
-  Memory.load(layer.id); // establish the memory scope for this layer's agent
   const bar = panel.querySelector('.pbar');
   if (!bar) return;
   // "Ask <name>" chip in the top bar
@@ -304,13 +332,14 @@ function injectLayerEmployee(panel, layer){
     '<div class="einput"><input placeholder="Ask '+esc(emp.name)+'…"><button type="button">Send</button></div>';
   bar.parentNode.insertBefore(dock, bar.nextSibling);
 
-  let hydrated = false;
+  let histP = null;   // this dock's history load (TD-121)
+  const loadHist = () => { if (!histP) histP = hydrateHistory(layer.id, dock.querySelector('.emsgs')).catch(() => false); return histP; };
   chip.onclick = () => {
     dock.style.display = dock.style.display==='none'?'block':'none';
     if (dock.style.display==='block'){
       dock.scrollIntoView({behavior:'smooth',block:'nearest'});
       // Lane 4b: load this area's saved conversation the first time it's opened (honest fallback).
-      if (!hydrated){ hydrated = true; hydrateHistory(layer.id, dock.querySelector('.emsgs')); }
+      loadHist();
     }
   };
 
@@ -318,6 +347,9 @@ function injectLayerEmployee(panel, layer){
   const input = dock.querySelector('.einput input');
   const send = async () => {
     const v = input.value; if (!v || !v.trim()) return; input.value='';
+    // TD-121: the saved conversation loads first (it is started here if the dock was never opened), so this message
+    // lands after it on screen and continues that thread instead of opening a second one
+    await cappedHistory(loadHist());
     msgs.insertAdjacentHTML('beforeend','<div class="emsg u">'+escd(v)+'</div>');
     // A view-edit command ("add a late-fee column", "undo") is handled locally + synchronously —
     // it reshapes the tile view, not a question for the advisor.
@@ -362,6 +394,7 @@ function buildGlobal(){
   const msgs = $('gmsgs'), input = $('ginput');
   const send = async () => {
     const v = input.value; if (!v || !v.trim()) return; input.value='';
+    await historyReady('all');   // TD-121: a message sent while the saved thread loads waits for it, then continues it
     msgs.insertAdjacentHTML('beforeend','<div class="emsg u">'+escd(v)+'</div>');
     if (handleSetup(v)) { msgs.scrollTop=msgs.scrollHeight; return; }   // Phase 3: setup runs as the user, not the read-only advisor
     const pid = 'gpend-'+(new Date().getTime());
@@ -379,7 +412,7 @@ function buildGlobal(){
   (g.chips||[]).forEach(c => { const b=document.createElement('button'); b.type='button'; b.className='echip'; b.textContent=c; b.onclick=()=>{ input.value=c; send(); }; cw.appendChild(b); });
   gInit = true;
   // Lane 4b: on a fresh build (i.e. a new page load), reload the global TARS thread from memory.
-  hydrateHistory('all', $('gmsgs'));
+  startHistory('all', $('gmsgs'));
 }
 function openGlobal(){ if (!gInit) buildGlobal(); $('gov').classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; }
 
@@ -396,18 +429,28 @@ function setGchips(arr){
   (arr||[]).forEach(function(t){ var b=document.createElement('button'); b.type='button'; b.className='echip'; b.textContent=t;
     b.onclick=function(){ var i=$('ginput'), s=$('gsend'); if(i&&s){ i.value=t; s.click(); } }; c.appendChild(b); });
 }
-function paintHire(b){
+// Hire or skip, per area: FLSetup.hireArea asks the server's hire route first when signed in (owner-only there) and
+// says a refusal in the server's own words with nothing changed; it writes the hire flag only — nothing is billed.
+function paintHire(b, msg){
   var fl=FL(); if(!fl){ b.innerHTML='Sign in to the Command Center to manage employees.'; return; }
   var areas=fl.areas().filter(function(a){ return a.employee && !a.employee.always; });
+  var busy=false;
   b.innerHTML='Hire or skip an area’s employee — change anytime, independent of setup:<div class="setup-emprows">'+
     areas.map(function(a){ var h=a.hire;
       return '<div class="setup-emprow"><span><b>'+escd(a.employee.name)+'</b> <span class="su-dim">· '+escd(a.label)+'</span></span>'+
         '<span class="setup-emprow-btns"><button type="button" class="echip'+(h==='hire'?' on':'')+'" data-hire="'+esc(a.id)+'">'+(h==='hire'?'✓ Hired':'Hire')+'</button> '+
         '<button type="button" class="echip'+(h==='skip'?' on':'')+'" data-skip="'+esc(a.id)+'">'+(h==='skip'?'✓ Manual':'Skip')+'</button></span></div>';
     }).join('')+
-    '</div><div class="su-dim" style="margin-top:6px">Billing soon — hiring activates the area’s L0 advisor for now; the tiles always work by hand.</div>';
-  b.querySelectorAll('[data-hire]').forEach(function(btn){ btn.onclick=function(){ var g=btn.getAttribute('data-hire'); fl.hireArea(g, fl.areaHire(g)==='hire'?null:'hire'); paintHire(b); }; });
-  b.querySelectorAll('[data-skip]').forEach(function(btn){ btn.onclick=function(){ var g=btn.getAttribute('data-skip'); fl.hireArea(g, fl.areaHire(g)==='skip'?null:'skip'); paintHire(b); }; });
+    '</div><div class="su-dim" style="margin-top:6px">Hiring records the employee as hired on your account. Nothing is billed — billing for employees isn’t turned on. The tiles always work by hand.</div>'+
+    '<div class="su-dim setup-mini-msg" role="status">'+esc(msg||'')+'</div>';
+  var run=function(btn, g, val){
+    if(busy) return; busy=true; btn.disabled=true;
+    var m=b.querySelector('.setup-mini-msg'); if(m) m.textContent='Saving…';
+    Promise.resolve(fl.hireArea(g, val)).then(function(r){ paintHire(b, (r && r.msg) || ''); },
+      function(){ paintHire(b, 'Nothing was saved — something went wrong. Try again.'); });
+  };
+  b.querySelectorAll('[data-hire]').forEach(function(btn){ btn.onclick=function(){ var g=btn.getAttribute('data-hire'); run(btn, g, fl.areaHire(g)==='hire'?null:'hire'); }; });
+  b.querySelectorAll('[data-skip]').forEach(function(btn){ btn.onclick=function(){ var g=btn.getAttribute('data-skip'); run(btn, g, fl.areaHire(g)==='skip'?null:'skip'); }; });
 }
 // owner profiles filed by ANY setup form in this page session, by normalised name — a re-opened chip never files the
 // same person twice (the per-form ledger below covers retries inside one form)
@@ -449,9 +492,13 @@ function handleSetup(v){
     return true;
   }
   if (is('Finish setup') || /finish setup|i'?m done|complete setup|done with setup/.test(t)){
-    if (fl) fl.completeSetup();
-    aBubble('🎉 <b>Setup complete</b> — your board is live. The areas you turned on are colored in; switch on any of the rest anytime by clicking them. What do you want to do first?');
+    var offF = (fl && fl.offlineRefusal) ? fl.offlineRefusal() : '';
+    if (offF){ aBubble(esc(offF)); return true; }   // refused before anything is sent
+    var doneB = aBubble('🎉 <b>Setup complete</b> — your board is live. The areas you turned on are colored in; switch on any of the rest anytime by clicking them. What do you want to do first?');
     setGchips([]);
+    if (fl) Promise.resolve(fl.completeSetup()).then(function(r){
+      if (r && !r.ok && r.msg && doneB) doneB.insertAdjacentHTML('beforeend', '<div class="su-dim" style="margin-top:6px">'+esc(r.msg)+'</div>');
+    });
     return true;
   }
   if (is('Set up my business & entities') || /(set ?up|setup).*(business|entit)|business (and|&) entit/.test(t)){
@@ -468,8 +515,21 @@ function handleSetup(v){
       '</div>');
     var go=b.querySelector('#su-biz-go');
     var endingEl=null;   // the honest ending, one bubble per attempt (a retry replaces it)
-    // live: the codes these names will become, before anything is saved
-    var previewCodes=function(){
+    // TD-239: the code each name becomes is shown BEFORE anything is saved, and can be CORRECTED there — a typo in a name
+    // is no longer a typo in the permanent key. Keyed by the line's name key (nkey, below): CODE_RAW is what the person
+    // typed in the code box, CODE_FIX the code it saves as (A–Z, 0–9 and _, cut to 40 — the shape the walkthrough always
+    // sends). A line already settled by an earlier click (stored, found, refused…) shows its code and no box: its code is
+    // what the server has. A box left blank (or with no A–Z/0–9) goes back to the suggested code.
+    var CODE_RAW=Object.create(null), CODE_FIX=Object.create(null), shownNames=[];
+    var cleanCode=function(v){ return String(v==null?'':v).toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40); };
+    // a line whose earlier send got no reply keeps the code it was sent with: it may be on the server under that code, and
+    // a different code would make a second company (rounds 35-38)
+    var sentBlind=function(n){ var L=(typeof LEDGER!=='undefined' && LEDGER) ? LEDGER[nkey(n)] : null; return (L && (L.noReply || L.maybeStored) && L.code) ? L : null; };
+    var codeFor=function(n){ var L=sentBlind(n); if(L) return L.code; var f=CODE_FIX[nkey(n)]; return f || deriveCode(n); };
+    // live: the codes these names will become, before anything is saved. codesOnly: a code box is being typed in — the
+    // boxes stay as they are (focus and caret kept) and only the warnings and the "saves as" notes are redrawn
+    var previewCodes=function(codesOnly){
+      codesOnly = codesOnly === true;
       var biz=cleanName(b.querySelector('#su-biz').value);
       var ents=(b.querySelector('#su-ents').value||'').split('\n').map(cleanName).filter(Boolean);
       var names=[]; if(biz) names.push(biz); ents.forEach(function(n){ names.push(n); });
@@ -477,7 +537,7 @@ function handleSetup(v){
       if(cb){ cb.disabled=!biz; if(!biz) cb.checked=false; if(note) note.textContent=biz?'':'Enter the primary business first.'; }
       var box=b.querySelector('#su-codes'); if(!box) return;
       if(!names.length){ box.innerHTML=''; return; }
-      var codes=names.map(function(n){ return deriveCode(n); });
+      var codes=names.map(function(n){ return codeFor(n); });
       // a line this form already stored is permanent: say so, and that editing it adds a company (the ledger is the form's, declared below)
       var storedOf=function(n,i){ var L=(typeof resolveL==='function') ? resolveL(nkey(n), codes[i], n) : null; return (L && L.row && !L.removed) ? L.row : null; };
       // a line a click already settled without storing it is never offered as "the code it becomes": found in Legal → Entities,
@@ -510,16 +570,43 @@ function handleSetup(v){
       names.forEach(function(n,i){ if(dupAt[i] || storedOf(n,i) || settledOf(n,i)) return; var c=codes[i], h=holder[c] || taker[c];
         if(h && !same(h, n)){ clashLines.push(esc(n)+' ('+esc(c)+')'); return; }
         if(!taker[c]) taker[c]=n; });
-      var fallback=codes.filter(function(c,i){ return codeIsFallback(names[i]) && !storedOf(names[i],i) && !foundOf(names[i],i); });   // a stored or found line is permanent: never ask to rename it (round 30)
+      var fallback=codes.filter(function(c,i){ return codeIsFallback(names[i]) && !CODE_FIX[nkey(names[i])] && !storedOf(names[i],i) && !foundOf(names[i],i); });   // a stored or found line is permanent: never ask to rename it (round 30)
       var anyStored=names.some(function(n,i){ return !!storedOf(n,i) || foundOf(n,i); });
-      box.innerHTML='Codes these names become — permanent keys (an owner account&rsquo;s prefix, t…_, is added on save; the summary shows the stored key):'+
-        '<div>'+names.map(function(n,i){ var r=storedOf(n,i), st=r ? null : settledOf(n,i); return r ? esc(n)+' → <b>'+esc(r.code||codes[i])+'</b> <span class="su-dim">stored</span>' : st ? esc(n)+' → <b>'+esc(st.code)+'</b> <span class="su-dim">'+st.tag+'</span>' : esc(n)+' → <b>'+esc(codes[i])+'</b>'; }).join('<br>')+'</div>'+
-        (anyStored ? 'Stored names and codes are permanent here — editing a stored line adds a new company. ' : 'The code is permanent — fix a typo here, before saving. ')+'Prefer to choose the code yourself? Add the company in Legal → Entities instead.'+
+      // the note beside a code box: what the typed code saves as, when that is not exactly what is in the box
+      var asNote=function(n){ var k=nkey(n), raw=CODE_RAW[k];
+        if(raw===undefined || raw==='') return '';
+        if(!CODE_FIX[k]) return 'needs a letter or digit — the suggested code is used';
+        return raw===CODE_FIX[k] ? 'your code' : 'saves as '+esc(CODE_FIX[k]); };
+      var warnHtml=(anyStored ? 'Stored names and codes are permanent here — editing a stored line adds a new company. ' : 'The code is permanent — correct it here, before saving. ')+'You can also add the company in Legal → Entities, where you choose the code.'+
         (skippedLines.length ? ' <span class="su-err">Will not save — same code or name as an earlier line: '+skippedLines.join(', ')+'.</span>' : '')+
-        (clashLines.length ? ' <span class="su-err">Same code as another line — a code keeps only the first 40 characters of a name, so this walkthrough can create only one of them: '+clashLines.join(', ')+'. Add the other in Legal → Entities, where you choose the code.</span>' : '')+
-        (fallback.length ? ' <span class="su-err">A name with no A–Z letters or 0–9 digits falls back to '+esc(fallback[0])+' — other characters are dropped from the code. Give it a Latin name, or choose the code yourself in Legal → Entities.</span>' : '');
+        (clashLines.length ? ' <span class="su-err">Same code as another line — a code keeps only the first 40 characters of a name (or was typed the same), so this walkthrough can create only one of them: '+clashLines.join(', ')+'. Give the other its own code here, or add it in Legal → Entities.</span>' : '')+
+        (fallback.length ? ' <span class="su-err">A name with no A–Z letters or 0–9 digits falls back to '+esc(fallback[0])+' — other characters are dropped from the code. Type a code for it here, give it a Latin name, or choose the code in Legal → Entities.</span>' : '');
+      if(codesOnly && box.querySelector('.su-code-warn') && shownNames.join('\n')===names.join('\n')){
+        box.querySelector('.su-code-warn').innerHTML=warnHtml;
+        box.querySelectorAll('.su-code-as').forEach(function(sp){ var i=+sp.getAttribute('data-i'); if(names[i]!==undefined) sp.innerHTML=asNote(names[i]); });
+        return;
+      }
+      shownNames=names.slice();
+      box.innerHTML='Codes these names become — permanent keys (an owner account&rsquo;s prefix, t…_, is added on save; the summary shows the stored key):'+
+        '<div class="su-code-list">'+names.map(function(n,i){ var r=storedOf(n,i), st=r ? null : settledOf(n,i);
+          if(r) return esc(n)+' → <b>'+esc(r.code||codes[i])+'</b> <span class="su-dim">stored</span>';
+          if(st) return esc(n)+' → <b>'+esc(st.code)+'</b> <span class="su-dim">'+st.tag+'</span>';
+          if(sentBlind(n)) return esc(n)+' → <b>'+esc(codes[i])+'</b> <span class="su-dim">sent without a reply — kept as sent</span>';
+          var k=nkey(n), val=(CODE_RAW[k]!==undefined && CODE_RAW[k]!=='') ? CODE_RAW[k] : codes[i];
+          return esc(n)+' → <input type="text" class="setup-mini-in su-code" data-i="'+i+'" value="'+esc(val)+'" maxlength="60" aria-label="'+esc('Code for '+n)+'" style="display:inline-block;width:auto;min-width:14ch;padding:2px 6px;margin:2px 0;font-weight:700"> <span class="su-dim su-code-as" data-i="'+i+'">'+asNote(n)+'</span>';
+        }).join('<br>')+'</div>'+
+        '<div class="su-code-warn">'+warnHtml+'</div>';
     };
     ['#su-biz','#su-ents'].forEach(function(sel){ var el=b.querySelector(sel); if(el) el.addEventListener('input', previewCodes); });
+    // a correction typed into a code box (delegated: the boxes are redrawn when the names change)
+    b.addEventListener('input', function(ev){
+      var el=ev.target; if(!el || !el.classList || !el.classList.contains('su-code')) return;
+      var n=shownNames[+el.getAttribute('data-i')]; if(n===undefined) return;
+      var k=nkey(n), raw=String(el.value||'').trim(), fixed=cleanCode(raw);
+      if(!raw || raw===deriveCode(n)){ delete CODE_RAW[k]; delete CODE_FIX[k]; }
+      else { CODE_RAW[k]=raw; if(fixed) CODE_FIX[k]=fixed; else delete CODE_FIX[k]; }
+      previewCodes(true);
+    });
     var busy=false, done=false;
     // ACROSS ATTEMPTS (review rounds 1-4): ONE ledger per typed name — stored / exists / refused / failed / unconfirmed —
     // indexed by name AND by derived code (a stored row by code wins over a row-less entry by name), so a retry never
@@ -567,6 +654,8 @@ function handleSetup(v){
     var namesOf=function(rows){ var nm=rows.map(function(r){ return '<b>'+esc((r && (r.name||r.code))||'a company')+'</b>'; }); return nm.length<=1 ? (nm[0]||'') : nm.slice(0,-1).join(', ')+' and '+nm[nm.length-1]; };
     go.onclick=async function(){
       if(busy || done) return;                                   // guard: one row set per submission, no double-write
+      var offE=(window.flOffline && flOffline.refusal) ? flOffline.refusal() : '';
+      if(offE){ b.querySelector('#su-biz-msg').innerHTML='<span class="su-err">'+esc(offE)+'</span>'; return; }   // refused before anything is sent; the form keeps what was typed
       // the form may have been drawn under an older fact, or with no session: at the click, with a session, the fact is
       // read again for the session that will be sent, and nothing is created for a person who may not create here
       if(window.flApi && flApi.authed && flApi.authed()){
@@ -587,13 +676,14 @@ function handleSetup(v){
       if(!biz && !owner && !ents.length){ msg.innerHTML='<span class="su-err">Enter a business name, an owner, or at least one entity.</span>'; return; }
       if(!fl){ msg.innerHTML='<span class="su-err">Sign in to the Command Center to save these.</span>'; return; }
       busy=true; go.disabled=true; msg.textContent='Saving…';
+      b.querySelectorAll('.su-code').forEach(function(el){ el.disabled=true; });   // the codes are fixed for this click (the preview redraws them after it)
       var authed = !!(window.flApi && flApi.authed && flApi.authed());
       // The business NAME is an entity, not a profile — it (plus any extras) goes to the entities table.
       var allEnts=[]; if(biz) allEnts.push(biz); ents.forEach(function(n){ allEnts.push(n); });
       var subs=!!(biz && b.querySelector('#su-subs') && b.querySelector('#su-subs').checked);   // Parent entity only — never ownership
       var rec=function(name, code){ var k=nkey(name); if(!LEDGER[k]){ LEDGER[k]={ name:name, code:code, row:null, state:'', st:0, existing:null, unverified:false }; ORDER.push(k); } return LEDGER[k]; };
       // THIS click's primary, resolved from the ledger by the name in the field now (never a row from an earlier name)
-      var primary=null, primaryExisting=false, primaryStatus=0, primaryMaybe=false, primaryFailed=false, primaryGoneKind='', primaryGoneRow=null, primaryNoHolder=false, primaryMany=null, pk=biz?nkey(biz):null, pcode=biz?deriveCode(biz):null;
+      var primary=null, primaryExisting=false, primaryStatus=0, primaryMaybe=false, primaryFailed=false, primaryGoneKind='', primaryGoneRow=null, primaryNoHolder=false, primaryMany=null, pk=biz?nkey(biz):null, pcode=biz?codeFor(biz):null;
       // rows stored by an EARLIER attempt are reported (and skipped) as Legal → Entities has them NOW — the user may have followed
       // the ending's advice there in between: one read of the list refreshes their Parent and Ownership, and a row it no
       // longer has was removed there (rounds 15-16)
@@ -679,7 +769,7 @@ function handleSetup(v){
       }
       var entCreated=0, failedNow=[], unconfirmedNow=[], goneNow=[], namedNow=[], manyNow=[], skippedStored=0, skippedExists=0, skippedRefused=0, skippedUnconfirmed=0, dupInList=0, skippedRemoved=0, seenCodes=Object.create(null), seenKeys=Object.create(null);
       for(var i=0;i<allEnts.length;i++){
-        var name=allEnts[i], k=nkey(name), code=deriveCode(name);
+        var name=allEnts[i], k=nkey(name), code=codeFor(name);   // the code the preview showed — corrected there, or derived (TD-239)
         if(seenKeys[k] || (seenCodes[code] && sameName(seenCodes[code], name))){ dupInList++; continue; }   // a later line of THIS list repeating an earlier one (same name, or same code and company)
         if(!seenCodes[code]) seenCodes[code]=name; seenKeys[k]=true;   // another company of this list cut to the same code goes on: Legal → Entities and the server decide (round 21)
         var R=resolveL(k, code, name);                                      // by name, or by a code this form already stored
@@ -720,7 +810,7 @@ function handleSetup(v){
         // a symbol-only name the deployed walkthrough stored before was keyed ENTITY_<line number>: a company under that key
         // with this name already exists, so it is not created again under the name-stable key (review round 14)
         var legacy=null;
-        if(codeIsFallback(name)){ var lg=await findExisting('ENTITY_'+(i+1)); if(lg && nkey(lg.name)===k) legacy=lg; }
+        if(codeIsFallback(name) && !CODE_FIX[k]){ var lg=await findExisting('ENTITY_'+(i+1)); if(lg && nkey(lg.name)===k) legacy=lg; }
         try{
           if(legacy){ st=409; }
           else if(window.flEntities && flEntities.createX){ var r=await flEntities.createX(payload); st=(r && r.status)||0; res=(r && r.ok && r.data && typeof r.data==='object' && !Array.isArray(r.data)) ? r.data : null; okNoRecord=!!(r && r.ok && !res); }   // status-carrying: 409 exists · 403 refused · 0 no response
@@ -1186,11 +1276,17 @@ function handleSetup(v){
     var ab=aBubble(html);
     ab.querySelectorAll('[data-area]').forEach(function(btn){
       btn.onclick=function(){
-        var g=btn.getAttribute('data-area'); fl.activateArea(g);
+        var g=btn.getAttribute('data-area');
+        var offA=fl.offlineRefusal ? fl.offlineRefusal() : '';
+        if(offA){ aBubble(esc(offA)); return; }   // refused before anything is sent
+        var label=btn.textContent.replace('✓ ','');
         if(btn.textContent.indexOf('✓')===-1) btn.textContent='✓ '+btn.textContent;
         btn.classList.add('on');
         var emp=fl.areaEmployee(g);
-        aBubble('✅ <b>'+escd(btn.textContent.replace('✓ ',''))+'</b> is live on your board'+(emp&&!emp.always?' — '+escd(emp.name)+' is available to hire for it':'')+'. Turn on another, or hire its employee?');
+        var said=aBubble('✅ <b>'+escd(label)+'</b> is live on your board'+(emp&&!emp.always?' — '+escd(emp.name)+' is available to hire for it':'')+'. Turn on another, or hire its employee?');
+        Promise.resolve(fl.activateArea(g)).then(function(r){
+          if(r && !r.ok && r.msg && said) said.insertAdjacentHTML('beforeend', '<div class="su-dim" style="margin-top:6px">'+esc(r.msg)+'</div>');
+        });
       };
     });
     return true;
@@ -1254,11 +1350,12 @@ function $(id){ return document.getElementById(id); }
 /* ── public API ── */
 window.Agents = {
   init(state){
-    STATE = state; TENANT = state.tenant; Memory.load('all');
+    STATE = state; TENANT = state.tenant;
     try { localStorage.removeItem('tcc_mem_queue'); } catch(e){}   // retired on-disk copy of the memory queue (now in-memory)
     // answer a drill-in that asks for its saved view config on load
     window.addEventListener('message', function(e){
       const d = e.data || {};
+      if (e.origin !== window.location.origin) return;   // a tile of this site only — never a foreign frame
       if (d && d.type === 'tcc:viewcfg:request' && STATE.openLayer) pushViewConfig(STATE.openLayer);
     });
   },
@@ -1266,7 +1363,6 @@ window.Agents = {
   openSetup: openSetup,
   injectLayerEmployee: injectLayerEmployee,
   pushViewConfig: pushViewConfig,
-  memory: Memory,
   viewConfig: ViewConfig
 };
 
