@@ -168,6 +168,42 @@ function resRoutes(over) {
   const pm = t.calls.find(c => c.method === 'PATCH');
   deq(pm && pm.body, { target_amount: 13000 }, 'masked edit: only the changed target is sent, never the hidden amount');
 
+  // Fix round 1 (C-1/S-2): with the summary unavailable the tile cannot read amounts_visible, so an
+  // empty set-aside amount for a caller not known to be cleared is "not shown", never "not entered",
+  // and the field stays locked: typing 0 must never overwrite a real figure the caller cannot see.
+  for (const st of [422, 500, 503, 0]) {
+    t = boot(RES, 'RESERVES TILE', { routes: resRoutes({ 'GET /api/reserves': okr([R1m]), 'GET /api/reserves/summary': { ok: false, status: st, data: null } }) });
+    await settle();
+    const rt = text(t.$('rs-rows'));
+    ok(/not shown \(not entered, or hidden for your role\)/.test(rt), 'summary ' + st + ', uncleared member: an empty amount reads "not shown (not entered, or hidden for your role)" (' + rt + ')');
+    ok(!/\$0\b/.test(rt),'summary ' + st + ', uncleared member: never $0');
+    t.doc.querySelector('[data-edit="r-1"]').click();
+    ok(t.$('rs_funded').disabled, 'summary ' + st + ', uncleared member: the set-aside field is locked on edit');
+    eq(t.$('rs_funded').getAttribute('placeholder'), 'not shown (not entered, or hidden for your role)', 'summary ' + st + ': the locked field says why');
+    setVal(t, 'rs_funded', '0');
+    setVal(t, 'rs_target', '13000');
+    t.$('rs-save').click();
+    await settle();
+    const pu = t.calls.find(c => c.method === 'PATCH');
+    deq(pu && pu.body, { target_amount: 13000 }, 'summary ' + st + ', uncleared member: the set-aside amount is never sent');
+  }
+  for (const who of [{ role: 'owner', is_genesis: false }, { role: 'user', is_genesis: true }]) {
+    t = boot(RES, 'RESERVES TILE', { me: okr(who), routes: resRoutes({ 'GET /api/reserves': okr([R1m]), 'GET /api/reserves/summary': { ok: false, status: 500, data: null } }) });
+    await settle();
+    ok(/not entered/.test(text(t.$('rs-rows'))) && !/not shown/.test(text(t.$('rs-rows'))), 'summary 500, ' + JSON.stringify(who) + ': an empty amount is simply not entered');
+    t.doc.querySelector('[data-edit="r-1"]').click();
+    ok(!t.$('rs_funded').disabled, 'summary 500, ' + JSON.stringify(who) + ': the set-aside field is open');
+  }
+  t = boot(RES, 'RESERVES TILE', { routes: resRoutes({ 'GET /api/reserves': okr([R1, R2]), 'GET /api/reserves/summary': { ok: false, status: 500, data: null } }) });
+  await settle();
+  ok(/not entered/.test(text(t.$('rs-rows'))) && !/not shown/.test(text(t.$('rs-rows'))), 'summary 500, member shown one amount: cleared, so an empty one is not entered');
+  t.doc.querySelector('[data-edit="r-2"]').click();
+  ok(!t.$('rs_funded').disabled, 'summary 500, member shown one amount: the field is open');
+  t = boot(RES, 'RESERVES TILE', { me: { ok: false, status: 500, data: null }, routes: resRoutes({ 'GET /api/reserves': okr([R1m]), 'GET /api/reserves/summary': { ok: false, status: 422, data: null } }) });
+  await settle();
+  t.doc.querySelector('[data-edit="r-1"]').click();
+  ok(t.$('rs_funded').disabled, 'summary 422 and no /api/me answer: the field stays locked');
+
   section('reserves: honest failure states');
   for (const [status, words] of [[403, 'not shared with you'], [500, 'server had a problem'], [0, 'Could not reach the server']]) {
     t = boot(RES, 'RESERVES TILE', { routes: resRoutes({ 'GET /api/reserves': { ok: false, status: status, data: null } }) });
@@ -295,6 +331,27 @@ function resRoutes(over) {
   ok(t.doc.querySelectorAll('#in-rows tr').length === 1 && text(t.$('in-rows')).indexOf(NASTY) < 0, 'filter shows only that property\'s policies');
   ok(/for this property/.test(text(t.$('in-kpis'))), 'filter: the count says it is for this property');
 
+  // Fix round 1 (C-4): a slow answer for an earlier choice never overwrites the newer one.
+  {
+    const PID2 = 'aaaaaaaa-0000-0000-0000-000000000002';
+    const P3 = Object.assign({}, P1, { id: 'i-3', carrier: 'Second Street Casualty', property_id: PID2 });
+    let releaseA;
+    const slowA = new Promise(r => { releaseA = () => r(okr([P1])); });
+    t = boot(INS, 'INSURANCE TILE', { props: [{ id: PID, address: '1 Rivergate Way' }, { id: PID2, address: '2 Rivergate Way' }],
+      routes: insRoutes({ ['GET /api/insurance?property_id=' + PID]: () => slowA, ['GET /api/insurance?property_id=' + PID2]: okr([P3]) }) });
+    await settle();
+    const Ev = require('./mini_dom').Event;
+    t.$('in_filter').value = PID; t.$('in_filter').dispatchEvent(new Ev('change'));
+    await settle();
+    t.$('in_filter').value = PID2; t.$('in_filter').dispatchEvent(new Ev('change'));
+    await settle();
+    releaseA();
+    await settle();
+    const fr = text(t.$('in-rows'));
+    ok(/Second Street Casualty/.test(fr) && !/Rivergate Mutual/.test(fr), 'filter race: the late answer for the earlier property is ignored (' + fr.slice(0, 80) + ')');
+    eq(t.doc.querySelectorAll('#in-rows tr').length, 1, 'filter race: only the chosen property\'s policy is listed');
+  }
+
   section('insurance: add and edit');
   t = boot(INS, 'INSURANCE TILE', { routes: insRoutes({
     'POST /api/insurance': (b) => ({ ok: true, status: 201, data: Object.assign({ id: 'i-9' }, b) }),
@@ -330,6 +387,24 @@ function resRoutes(over) {
   t.$('in-savebtn').click(); await settle();
   const ipatch2 = t.calls.find(c => c.method === 'PATCH' && c.path === '/api/insurance/i-2');
   deq(ipatch2 && ipatch2.body, { coverage_type: 'liability' }, 'edit: an empty premium that came back empty is never sent');
+
+  // Fix round 1 (C-3): a stored text deductible does not block an edit of anything else.
+  {
+    const P4 = Object.assign({}, P1, { id: 'i-4', details: { deductible: '1% wind/hail', limits: 'dwelling $185K' } });
+    const t4 = boot(INS, 'INSURANCE TILE', { routes: insRoutes({ 'GET /api/insurance': okr([P4]),
+      'PATCH /api/insurance/i-4': (b) => ({ ok: true, status: 200, data: Object.assign({}, P4, b) }) }) });
+    await settle();
+    t4.doc.querySelector('[data-edit="i-4"]').click();
+    eq(t4.$('in_deductible').value, '1% wind/hail', 'text deductible: the form shows it');
+    setVal(t4, 'in_renewal', '2028-05-01');
+    t4.$('in-savebtn').click(); await settle();
+    const p4 = t4.calls.find(c => c.method === 'PATCH');
+    deq(p4 && p4.body, { renewal_date: '2028-05-01' }, 'text deductible untouched: the renewal change is sent, the deductible kept as stored');
+    t4.doc.querySelector('[data-edit="i-4"]').click();
+    setVal(t4, 'in_deductible', 'about two grand');
+    t4.$('in-savebtn').click(); await settle();
+    ok(/Deductible must be a number/.test(text(t4.$('in-msg'))) && t4.calls.filter(c => c.method === 'PATCH').length === 1, 'a deductible the owner changes must still be a number');
+  }
 
   t.doc.querySelector('[data-del="i-1"]').click(); await settle();
   ok(/view this but not change it/.test(text(t.$('in-msg'))), 'delete 403: plain words');

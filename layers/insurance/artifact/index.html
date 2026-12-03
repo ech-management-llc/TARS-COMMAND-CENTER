@@ -78,7 +78,7 @@
 <script>
   /* INSURANCE TILE — the account's own policies: list (optionally for one property), details,
      add, edit (only what changed is sent), delete. Words a non-technical owner can read. */
-  var POLICIES=[], ENTITIES=[], PROPS=[], EDITING=null, OPEN={}, ME=null, FILTER='';
+  var POLICIES=[], ENTITIES=[], PROPS=[], EDITING=null, OPEN={}, ME=null, FILTER='', SEQ=0;
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function dash(v){ return (v==null||v==='')?'—':esc(v); }
@@ -210,8 +210,12 @@
   function formPayload(orig){
     var carrier=val('in_carrier'); if(!carrier) return { error:'Carrier is required.' };
     var prem=numOrBlank(val('in_premium')), ded=numOrBlank(val('in_deductible'));
+    // A stored deductible the owner did not touch is kept as stored, even when it is words
+    // ("1% wind/hail"): it must not block an edit of anything else (fix round 1, C-3).
+    var origDed=orig&&orig.details&&orig.details.deductible!=null ? String(orig.details.deductible) : null;
+    var dedKept = origDed!==null && val('in_deductible')===origDed.trim();
     if(prem.bad) return { error:'Premium must be a number of 0 or more.' };
-    if(ded.bad) return { error:'Deductible must be a number of 0 or more.' };
+    if(ded.bad && !dedKept) return { error:'Deductible must be a number of 0 or more.' };
     var p={ carrier:carrier, policy_no:val('in_policy')||null, coverage_type:val('in_coverage')||null,
             premium:prem.blank?null:prem.n, renewal_date:val('in_renewal')||null,
             entity_code:$('in_entity').value||null, property_id:$('in_property').value||null,
@@ -220,7 +224,8 @@
     var lim=val('in_limits'), ag=val('in_agent');
     if(lim) det.limits=lim; else delete det.limits;
     if(ag) det.agent=ag; else delete det.agent;
-    if(ded.blank) delete det.deductible; else det.deductible=ded.n;
+    if(dedKept) det.deductible=orig.details.deductible;
+    else if(ded.blank) delete det.deductible; else det.deductible=ded.n;
     p.details=Object.keys(det).length?det:null;
     var out={};
     if(!orig){ Object.keys(p).forEach(function(k){ if(p[k]!==null) out[k]=p[k]; }); return { payload:out }; }
@@ -262,9 +267,13 @@
     });
   }
 
+  // Only the newest request draws: a slow answer for an earlier property choice (or a reload from a
+  // save made before the filter changed) is dropped, never shown under the new choice (fix round 1, C-4).
   function load(){
+    var mine=++SEQ;
     var path='/api/insurance'+(FILTER?'?property_id='+encodeURIComponent(FILTER):'');
     return flApi.callX('GET', path).then(function(res){
+      if(mine!==SEQ) return;
       if((!res||res.status===0) && !isAuthed()){ showAuth(); return; }
       if(!res||!res.ok){ POLICIES=[]; renderKpis(); renderRows('<span class="err">Could not load your policies. '+esc(failWords(res?res.status:0,'list'))+'</span>'); return; }
       POLICIES=res.data||[]; renderKpis(); renderRows();

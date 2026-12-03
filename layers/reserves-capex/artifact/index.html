@@ -81,8 +81,8 @@
   /* RESERVES TILE — rows from the account's own reserves, the set-aside math from the server's
      summary (computed once there, under the same scope and money rules), renovation budgets from
      the account's own projects. Nothing illustrative: no answer means an honest state. */
-  var ROWS=[], SUMMARY=null, SUMMARY_STATE='loading', ENTITIES=[], PROPS=[], EDITING=null;
-  var HIDDEN='hidden for your role';
+  var ROWS=[], SUMMARY=null, SUMMARY_STATE='loading', ENTITIES=[], PROPS=[], EDITING=null, ME=null;
+  var HIDDEN='hidden for your role', UNSURE='not shown (not entered, or hidden for your role)';
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ if(n==null||n===''||isNaN(n)) return null; return '$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}); }
@@ -92,7 +92,17 @@
   function numOrBlank(s){ if(s==='') return { blank:true }; var n=Number(s.replace(/[$,\s]/g,'')); return isFinite(n)&&n>=0 ? { n:n } : { bad:true }; }
   function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(a property)':''; }
   function sumRow(id){ var rs=(SUMMARY&&SUMMARY.rows)||[]; for(var i=0;i<rs.length;i++){ if(rs[i].id===id) return rs[i]; } return null; }
-  function amountsHidden(){ return !!(SUMMARY && SUMMARY.amounts_visible===false); }
+  // Is this caller cleared to see set-aside amounts? true / false, or null when the screen cannot
+  // tell. The summary says so outright. Without it (not switched on yet, or failed): an owner or the
+  // support account is cleared, and so is anyone shown at least one amount; otherwise an empty amount
+  // may be hidden, so the screen says so and never lets it be typed over (fix round 1, C-1).
+  function amountsCleared(){
+    if(SUMMARY_STATE==='ok' && SUMMARY) return SUMMARY.amounts_visible!==false;
+    if(ME && (ME.role==='owner' || ME.is_genesis)) return true;
+    if(ROWS.some(function(r){ return r.funded_amount!=null; })) return true;
+    return null;
+  }
+  function amountsHidden(){ return amountsCleared()===false; }
 
   // What a status means, in plain words.
   function failWords(status, what, write){
@@ -146,10 +156,11 @@
     if(state){ st.style.display='block'; st.innerHTML=state; tb.innerHTML=''; $('rs-excluded').innerHTML=''; return; }
     if(!ROWS.length){ st.style.display='block'; st.innerHTML='No reserves or planned replacements yet. Add one below.'; tb.innerHTML=''; $('rs-excluded').innerHTML=''; return; }
     st.style.display='none';
-    var hidden=amountsHidden();
+    var hidden=amountsHidden(), cleared=amountsCleared();
+    var emptyFunded = cleared===true ? 'not entered' : (cleared===false ? HIDDEN : UNSURE);
     tb.innerHTML=ROWS.map(function(r){
       var s=sumRow(r.id);
-      var funded = r.funded_amount!=null ? money(r.funded_amount)+(r.as_of?'<div class="small muted">as of '+esc(r.as_of)+'</div>':'') : (hidden?'<span class="small muted">'+HIDDEN+'</span>':'<span class="small muted">not entered</span>');
+      var funded = r.funded_amount!=null ? money(r.funded_amount)+(r.as_of?'<div class="small muted">as of '+esc(r.as_of)+'</div>':'') : '<span class="small muted">'+esc(emptyFunded)+'</span>';
       var shortTxt = hidden ? '<span class="small muted">'+HIDDEN+'</span>' : (s&&s.shortfall!=null ? esc(money(s.shortfall)) : '—');
       var monthTxt = hidden ? '<span class="small muted">'+HIDDEN+'</span>' : (s&&s.monthly_set_aside!=null ? esc(money(s.monthly_set_aside)) : '—');
       var where = r.property_id ? esc(propAddr(r.property_id)) : (r.entity_code ? esc(r.entity_code) : '—');
@@ -214,8 +225,9 @@
     $('rs_entity').value=r.entity_code||''; $('rs_property').value=r.property_id||'';
     $('rs_target').value=r.target_amount!=null?String(r.target_amount):'';
     $('rs_funded').value=r.funded_amount!=null?String(r.funded_amount):'';
-    var masked = r.funded_amount==null && amountsHidden();
-    $('rs_funded').disabled=masked; if(masked) $('rs_funded').setAttribute('placeholder',HIDDEN);
+    var cleared=amountsCleared(), masked = r.funded_amount==null && cleared!==true;
+    $('rs_funded').disabled=masked;
+    $('rs_funded').setAttribute('placeholder', masked ? (cleared===false ? HIDDEN : UNSURE) : 'type 0 if nothing yet');
     $('rs_asof').value=r.as_of||''; $('rs_due').value=r.due_date||'';
     $('rs_component').value=d.component!=null?String(d.component):'';
     $('rs_installed').value=d.installed_year!=null?String(d.installed_year):'';
@@ -321,8 +333,9 @@
     return Promise.all([
       window.flEntities ? flEntities.list() : Promise.resolve([]),
       window.flProperties ? flProperties.list() : Promise.resolve([]),
+      window.flMe ? flMe.read().catch(function(){ return null; }) : Promise.resolve(null),
     ]).then(function(o){
-      ENTITIES=o[0]||[]; PROPS=o[1]||[]; fillSelects();
+      ENTITIES=o[0]||[]; PROPS=o[1]||[]; ME=(o[2]&&o[2].ok)?o[2].data:null; fillSelects();
       return Promise.all([reload(), flApi.callX('GET','/api/reno-projects').then(renderReno)]);
     }).catch(function(){ renderRows('<span class="err">Could not load your reserves. Reload to try again.</span>'); });
   }
