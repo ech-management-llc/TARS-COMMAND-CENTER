@@ -127,17 +127,110 @@ function noticeGoogleReturn(){
 function startApp(){
   const s = Auth.session();
   STATE.user = s;
-  STATE.role = s.role || 'owner';
-  STATE.scope = s.scope || null;                 // field role → a single layer id
-  if (STATE.tenant) STATE.tenant.current_role = STATE.role;
-  if (window.Agents) Agents.init(STATE);         // global TARS + per-layer employees + memory store
+  applySessionRole(s);
+  if (window.Agents) Agents.init(STATE);         // global TARS + per-layer employees
   renderChrome();
   renderHome();
+  loadBoardSetup();     // TD-262: the account's setup state (the first paint used this person's browser copy)
+  loadEmployees();      // the server's AI-employee roster: "hired" as the server has it
   fetchAll();
-  recheckAccess();      // the first read of the access fact, in the same one-at-a-time slot as every later one
+  recheckAccess();      // the first read of the access fact, in the same one-at-a-time slot as every later one — and of
+                        // the server role (TD-101, GET /api/me: loadRole), read again with it every time
   wireGlobalControls();
+  renderOfflineBanner();
   loadBriefRouter();
   if (window.flAuth && flAuth.mountReportButton) flAuth.mountReportButton();  // "Report an issue" (bug-capture)
+}
+
+/* ── ROLE (TD-101) ──
+   A real account's role is the one the SERVER resolved, read from GET /api/me — never a role saved in this browser
+   and never a default of 'owner' (the 2026-07-13 incident: the header said "Owner" for the platform account). Until
+   /api/me answers the board says "Checking role…"; when it cannot be read — not deployed yet (404), refused, slow,
+   offline — the board keeps today's full board and says "Role unknown". Hiding a tile is never access control: the
+   server enforces every read and write (TD-101). A local demo session ({demo:true}, no token) keeps the role picked on
+   the sign-in form — it is labelled a demo and reaches no account.
+   Board roles: 'owner' (server owner, or the platform account), 'member' (server 'user'), 'unknown'; the local demo
+   adds its own 'admin' / 'viewer' / 'field'. */
+const ROLE_WAIT_MS = 3000;            // past this the label says "Role unknown"; a later answer still lands
+const SERVER_ROLE_LABEL = { genesis:'Platform account', owner:'Owner', user:'Member', api_service:'Service account', '':'Account not set up' };
+const DEMO_ROLE_LABEL = { owner:'Owner (demo)', admin:'Admin (demo)', staff:'Staff (demo)', viewer:'Read-only (demo)', field:'Field (demo)', member:'Member (demo)' };
+let roleSeq = 0;
+function applySessionRole(s){
+  const real = Auth.isReal(s);
+  STATE.me = null; STATE.serverRole = null;
+  STATE.roleState = real ? 'pending' : 'demo';
+  STATE.role = real ? 'unknown' : ((s && s.role) || 'unknown');
+  STATE.scope = real ? null : ((s && s.scope) || null);   // field role → a single layer id (local demo only)
+  if (STATE.user) delete STATE.user.access;
+  if (STATE.tenant) STATE.tenant.current_role = STATE.role;
+}
+function boardRoleOf(serverRole){
+  if (serverRole === 'owner' || serverRole === 'genesis') return 'owner';
+  if (serverRole === 'user' || serverRole === 'api_service' || serverRole === '') return 'member';
+  return 'unknown';
+}
+function roleLabelText(){
+  if (STATE.roleState === 'server') return SERVER_ROLE_LABEL[STATE.serverRole] || 'Role unknown';
+  if (STATE.roleState === 'pending') return 'Checking role…';
+  if (STATE.roleState === 'demo') return DEMO_ROLE_LABEL[STATE.role] || 'Demo';
+  return 'Role unknown';
+}
+// r = the status-carrying answer to GET /api/me. Drives STATE.role, STATE.serverRole and STATE.user.access.
+function applyMe(r){
+  const before = [STATE.role, STATE.serverRole, STATE.roleState].join('|');
+  if (r && r.ok && r.data && typeof r.data.role === 'string'){
+    const me = r.data;
+    STATE.me = me; STATE.serverRole = me.role; STATE.roleState = 'server';
+    STATE.role = boardRoleOf(me.role);
+    // A member's access is per COMPANY (the server's entity grants), not per tile: the board does not hide areas from
+    // them on a guess — every tile shows only the rows of the companies granted (server-enforced). The codes are kept
+    // for screens that name them.
+    if (STATE.user){
+      if (STATE.role === 'member') STATE.user.access = { entity_codes: Array.isArray(me.entity_codes) ? me.entity_codes.slice() : [] };
+      else delete STATE.user.access;
+    }
+  } else if (STATE.roleState === 'server' && STATE.me){
+    return false;   // a re-read that said nothing (offline, slow, a 5xx) does not wipe the role the server gave this visit
+  } else {
+    STATE.me = null; STATE.serverRole = null;
+    STATE.roleState = (r && r.status === 404) ? 'not-deployed' : 'unknown';
+    STATE.role = 'unknown';
+    if (STATE.user) delete STATE.user.access;
+  }
+  if (STATE.tenant) STATE.tenant.current_role = STATE.role;
+  const changed = [STATE.role, STATE.serverRole, STATE.roleState].join('|') !== before;
+  if (changed && STATE.registry && $('verbar')){ renderChrome(); renderHome(); }
+  return changed;
+}
+function loadRole(){
+  if (!Auth.isReal(STATE.user)) return Promise.resolve(null);
+  const seq = ++roleSeq;
+  if (!(window.flMe && flMe.read && boardSignedIn())){ applyMe(null); return Promise.resolve(null); }
+  setTimeout(() => {
+    if (seq === roleSeq && STATE.roleState === 'pending'){ STATE.roleState = 'unknown'; if ($('verbar')) renderChrome(); }
+  }, ROLE_WAIT_MS);
+  return flMe.read().then(r => { if (seq === roleSeq) applyMe(r); return r; }, () => { if (seq === roleSeq) applyMe(null); return null; });
+}
+
+/* ── OFFLINE ──
+   While the browser says it is offline the board says so in a banner, and every setup or create control refuses before
+   anything is sent: nothing is queued to replay later (money and records must never be replayed blind). */
+const OFFLINE_BANNER = 'You’re offline — showing what was last loaded; nothing you change can be saved until you’re back.';
+const OFFLINE_NOT_SAVED = 'You’re offline — not saved. Nothing you change can be saved until you’re back online.';
+function isOffline(){ try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch(e){ return false; } }
+function offlineRefusal(){ return isOffline() ? OFFLINE_NOT_SAVED : ''; }
+window.flOffline = { refusal: offlineRefusal, isOffline: isOffline };
+function renderOfflineBanner(){
+  let bar = $('offline-banner');
+  if (!isOffline()){ if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement('div');
+  bar.id = 'offline-banner';
+  bar.setAttribute('role','status');
+  bar.style.cssText = 'position:sticky;top:0;z-index:9998;margin:0 0 8px;padding:9px 14px;border-radius:10px;'+
+    'background:#2a2412;color:#f6c453;border:1px solid #5a4a1f;font:600 13px/1.4 system-ui,sans-serif;text-align:center';
+  bar.textContent = OFFLINE_BANNER;
+  document.body.insertBefore(bar, document.body.firstChild);
 }
 
 // TARS as router: compute the cross-section brief from the reference stubs, then repaint so it shows in the Daily Brief.
@@ -204,10 +297,11 @@ const Auth = {
 function followToken(){
   const s = Auth.session(), who = Auth.tokenAddr();
   if (!who || (s && Auth.isReal(s) && Auth.addr(s) === who)) return;
-  // only a REAL record carries anything over (its role, tenant); a local demo's role and scope are not the account's
-  const next = Object.assign({ role: 'owner', tenant: (STATE.tenant && STATE.tenant.tenant_id) || 'ech' }, Auth.isReal(s) ? s : {},
+  // only a REAL record carries anything over (its tenant); a local demo's role and scope are not the account's. A real
+  // record stores no role at all: the role is the server's (GET /api/me, loadRole) — TD-101.
+  const next = Object.assign({ tenant: (STATE.tenant && STATE.tenant.tenant_id) || 'ech' }, Auth.isReal(s) ? s : {},
     { name: who.split('@')[0], contact: who, supabase: true, at: new Date().toISOString() });
-  delete next.demo;
+  delete next.demo; delete next.role; delete next.scope; delete next.access;
   Auth.signIn(next);
 }
 // true when a live token names an account other than the one this window is presenting
@@ -256,11 +350,14 @@ function resumeAfterSignIn(was){
   let s = Auth.session(); if (!s) return;
   const same = !!was && (Auth.isReal(was)
     ? (!!Auth.addr(was) && Auth.tokenAddr() === Auth.addr(was))
-    : (s.demo === true && (s.role||'owner') === (was.role||'owner') && (s.scope||null) === (was.scope||null)));
+    : (s.demo === true && (s.role||null) === (was.role||null) && (s.scope||null) === (was.scope||null)));
   if (!same){ location.reload(); return 'reloading'; }
   followToken(); s = Auth.session() || s;   // the record this window adopts names the token's account
   STATE.user = s;
   refreshIdentity();   // the corner says "signed in" now, not after the next read answers (it said "not signed in" when the session ended)
+  if (Auth.isReal(s)){ if (STATE.me) applyMe({ ok:true, status:200, data: STATE.me }); loadRole(); }   // the new record object gets the role it had; then it is read again
+  loadBoardSetup();    // the account's setup state, read again now that a token is back
+  loadEmployees();
   fetchAll();
   checkNewOperator();
   if (window.flAuth && flAuth.mountReportButton) flAuth.mountReportButton();
@@ -270,8 +367,129 @@ function resumeAfterSignIn(was){
 //  - explored: the user chose to roam ("explore on my own") — unlocks the board, but setup is NOT done.
 //  - setupComplete: setup is genuinely finished (Phase 3 sets it). The persistent "Set up with TARS"
 //    entry shows until THIS is true, so the user can always return to setup after exploring.
-function setupComplete(){ try { return localStorage.getItem('fl_setup_complete') === 'true'; } catch(e){ return false; } }
-function explored(){ try { return localStorage.getItem('fl_explored') === 'true'; } catch(e){ return false; } }
+//
+// TD-262: these and the per-area flags below used to be plain browser keys (fl_explored, fl_setup_complete,
+// fl_area_active_<g>, fl_area_hire_<g>), so a second machine or a private window got a factory board and two people
+// sharing a browser shared one board. They now live in ONE object on the signed-in person's account, tile-state key
+// 'board_setup' through FLState (shared/fl-state.js), with FLState's per-person browser copy for the first paint and
+// for a signed-out visit:
+//   { v:1, areas:{ <group>:{ active:bool, hire:'hire'|'skip'|null } }, explored:bool, setup_complete:bool }
+// The old browser keys are adopted ONCE — pushed up as the first server row of the first person who signs in on this
+// browser after this ships (assumed to be theirs: the TD-262 ruling) — and then removed. Signed out, they are only the
+// starting picture and stay where they are, so the person they belong to can still carry them up.
+const BOARD_KEY = 'board_setup', BOARD_LS = 'fl_board_setup_v1';
+const LEGACY_BOARD = { explored:'fl_explored', complete:'fl_setup_complete', active:'fl_area_active_', hire:'fl_area_hire_' };
+const AREA_ID_RE = /^[a-z0-9_-]{1,40}$/;
+let BOARD = null;            // this visit's copy, once read (null = not read yet: boardNow() falls back)
+let boardSource = 'none';    // 'server' | 'migrated' | 'local' | 'none' — where BOARD came from
+let boardSeq = 0;            // each read numbered: an answer older than the newest ask never lands
+function emptyBoard(){ return { v:1, areas:{}, explored:false, setup_complete:false }; }
+function normalizeBoard(v){
+  const out = emptyBoard();
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  out.explored = v.explored === true;
+  out.setup_complete = v.setup_complete === true;
+  const a = (v.areas && typeof v.areas === 'object' && !Array.isArray(v.areas)) ? v.areas : {};
+  Object.keys(a).forEach(g => {
+    if (!AREA_ID_RE.test(g)) return;
+    const x = (a[g] && typeof a[g] === 'object') ? a[g] : {};
+    const hire = (x.hire === 'hire' || x.hire === 'skip') ? x.hire : null;
+    const active = x.active === true;
+    if (active || hire) out.areas[g] = { active: active, hire: hire };
+  });
+  return out;
+}
+// The pre-TD-262 browser keys as one board_setup object, or null when this browser holds none of them.
+function legacyBoardSetup(){
+  let found = false;
+  const raw = emptyBoard();
+  try {
+    if (localStorage.getItem(LEGACY_BOARD.explored) === 'true'){ raw.explored = true; found = true; }
+    if (localStorage.getItem(LEGACY_BOARD.complete) === 'true'){ raw.setup_complete = true; found = true; }
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i); if (!k) continue;
+      if (k.indexOf(LEGACY_BOARD.active) === 0 && localStorage.getItem(k) === 'true'){
+        const g = k.slice(LEGACY_BOARD.active.length);
+        if (AREA_ID_RE.test(g)){ (raw.areas[g] = raw.areas[g] || {}).active = true; found = true; }
+      } else if (k.indexOf(LEGACY_BOARD.hire) === 0){
+        const g = k.slice(LEGACY_BOARD.hire.length), h = localStorage.getItem(k);
+        if (AREA_ID_RE.test(g) && (h === 'hire' || h === 'skip')){ (raw.areas[g] = raw.areas[g] || {}).hire = h; found = true; }
+      }
+    }
+  } catch(e){ return null; }
+  return found ? normalizeBoard(raw) : null;
+}
+function clearLegacyBoardKeys(){
+  try {
+    const rm = [];
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (k && (k.indexOf(LEGACY_BOARD.active) === 0 || k.indexOf(LEGACY_BOARD.hire) === 0)) rm.push(k);
+    }
+    rm.forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem(LEGACY_BOARD.explored); localStorage.removeItem(LEGACY_BOARD.complete);
+  } catch(e){}
+}
+function boardSignedIn(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+// What the board shows right now: this visit's read copy; before that answers, this person's browser copy (so the first
+// paint is not a "locked" flash), else — signed out — the old browser keys as the starting picture.
+function boardNow(){
+  if (BOARD) return BOARD;
+  let local = null;
+  try { local = (window.FLState && FLState.local) ? FLState.local(BOARD_LS) : null; } catch(e){ local = null; }
+  if (local) return normalizeBoard(local);
+  return legacyBoardSetup() || emptyBoard();
+}
+// Read the account's copy (startApp, and again after a sign-in that keeps the page). Repaints when it lands.
+function loadBoardSetup(){
+  if (!(window.FLState && FLState.loadOrAdopt)) return Promise.resolve(null);
+  const seq = ++boardSeq;
+  return FLState.loadOrAdopt(BOARD_KEY, BOARD_LS, legacyBoardSetup).then(r => {
+    if (seq !== boardSeq || !r) return r;
+    const before = JSON.stringify(boardNow());
+    if (r.source === 'server' || r.source === 'migrated'){
+      BOARD = normalizeBoard(r.value); boardSource = r.source;
+      clearLegacyBoardKeys();                       // the account holds it now: the old browser keys are done
+    } else if (r.source === 'local'){
+      BOARD = normalizeBoard(r.value); boardSource = 'local';
+    } else if (boardSignedIn()){
+      BOARD = emptyBoard(); boardSource = 'none';   // the account has no row and this browser had nothing to adopt
+    } else {
+      BOARD = legacyBoardSetup() || emptyBoard(); boardSource = 'local';
+    }
+    if (JSON.stringify(BOARD) !== before && STATE.registry) refreshBoard();
+    return r;
+  }).catch(() => null);
+}
+// Change the board's setup state. Refused, with nothing changed, while the browser is offline. Otherwise the board
+// repaints at once and the account's copy is written; resolves to what happened, for the screen to say:
+//   { ok:true }                              saved to the account
+//   { ok:false, offline:true, msg }          refused: offline, nothing changed
+//   { ok:false, local:true, status, msg }    shown on this browser only (signed out, or the account refused / was unreachable)
+function setBoard(mutate){
+  const off = offlineRefusal();
+  if (off) return Promise.resolve({ ok:false, offline:true, msg: off });
+  const next = normalizeBoard(JSON.parse(JSON.stringify(boardNow())));
+  mutate(next);
+  BOARD = normalizeBoard(next);
+  if (STATE.registry) refreshBoard();
+  if (!(window.FLState && FLState.saveNow)) return Promise.resolve({ ok:false, local:true, status:0, msg: boardSaveWords({ ok:false, status:0 }) });
+  return FLState.saveNow(BOARD_KEY, BOARD_LS, BOARD).then(r => {
+    if (r && r.ok){ boardSource = 'server'; return { ok:true }; }
+    return { ok:false, local:true, status: (r && r.status) || 0, msg: boardSaveWords(r) };
+  }, () => ({ ok:false, local:true, status:0, msg: boardSaveWords(null) }));
+}
+// What a setup save that did not reach the account means, in plain words.
+function boardSaveWords(r){
+  if (!boardSignedIn()) return 'Saved on this browser only — you’re not signed in, so it isn’t on your account.';
+  const st = r && r.status;
+  return 'Not saved to your account just now'+(st ? ' (the server answered '+st+')' : ' (the server couldn’t be reached)')+
+    ' — it shows on this browser only. Try again in a moment.';
+}
+function boardArea(b, g){ return b.areas[g] || (b.areas[g] = { active:false, hire:null }); }
+
+function setupComplete(){ return boardNow().setup_complete === true; }
+function explored(){ return boardNow().explored === true; }
 // Demo/sandbox accounts (seed_demo.py). The demo login exists to SHOW the full board on labeled
 // sample data, so it lands unlocked (no setup gate) and surfaces the SAMPLE-DATA banner.
 const DEMO_ACCOUNTS = ['demo@foundationlayerhq.com'];
@@ -284,12 +502,14 @@ function isDemoAccount(){
     return !!em && (DEMO_ACCOUNTS.indexOf(em) !== -1 || /@prebash\.foundationlayerhq\.com$/.test(em));
   }catch(e){ return false; }
 }
-function boardUnlocked(){ return explored() || setupComplete() || isDemoAccount(); }
+// A member (the server's 'user' role, /api/me) does not set up the account — its owner does — so a member's board
+// opens unlocked; what each area shows them is decided by the server's entity grants, not by these flags.
+function boardUnlocked(){ return explored() || setupComplete() || isDemoAccount() || STATE.role === 'member'; }
 
 // ── Phase 3 dual-mode setup engine ─────────────────────────────────────────────
 // Per-area "active" + per-area employee hire/skip. BOTH modes — manual (click an area → "Set up"
 // panel → one-click activate) and TARS-assisted (chips that execute via window.FLSetup) — write
-// these SAME keys, so the board state is identical however setup is done. Progressive unlock: an
+// the SAME account state (board_setup, above; TD-262), so the board is identical however setup is done. Progressive unlock: an
 // area lights up the instant it's active, with NO data required up front (fill it in later).
 const AREA_EMPLOYEE = {
   brief:    { name:'TARS',   role:'Company-wide',        avatar:'T', always:true },
@@ -302,16 +522,94 @@ const AREA_EMPLOYEE = {
   it:       { name:'Iris',   role:'IT & Marketing lead', avatar:'I' },
   admin:    { name:'Quinn',  role:'Admin lead',          avatar:'Q' }
 };
+// The server's key for each area's employee (fl-main src/routes/ai_actions.py _EMPLOYEE_KEYS: the ten AI employees).
+// Coach (TARS's companion on Learn) and Casey (the tenant liaison on the switched-off Tenant Portal) have no area of
+// their own; the Employees manager lists them beside the area leads.
+const EMPLOYEE_KEY = { brief:'tars', overview:'tars', market:'scout', portfolio:'reed', financial:'margo',
+                       build:'jordan', legal:'dean', it:'iris', admin:'quinn' };
+const OTHER_EMPLOYEES = [
+  { key:'coach', name:'Coach', role:'TARS’s companion on Learn & Coach', avatar:'C' },
+  { key:'casey', name:'Casey', role:'Tenant liaison on the Tenant Portal', avatar:'C' }
+];
 function areaEmployee(g){ return AREA_EMPLOYEE[g] || null; }
-function areaActive(g){ try { return localStorage.getItem('fl_area_active_'+g) === 'true'; } catch(e){ return false; } }
-function setAreaActiveFlag(g,on){ try { if(on) localStorage.setItem('fl_area_active_'+g,'true'); else localStorage.removeItem('fl_area_active_'+g); } catch(e){} }
-function areaHire(g){ try { return localStorage.getItem('fl_area_hire_'+g) || null; } catch(e){ return null; } }   // 'hire' | 'skip' | null
-function setAreaHireFlag(g,val){ try { if(val) localStorage.setItem('fl_area_hire_'+g,val); else localStorage.removeItem('fl_area_hire_'+g); } catch(e){} }
+function employeeKey(g){ return EMPLOYEE_KEY[g] || null; }
+// The account's AI employees as the server lists them (GET /api/ai/employees): key -> row ({hired, always_on,
+// available, ...}). null = not read (signed out, not deployed, or not answered) — then the board's own flag stands.
+let SERVER_EMP = null;
+let empSeq = 0;
+function loadEmployees(){
+  if (!(boardSignedIn() && window.flQuinn && flQuinn.employees)) { SERVER_EMP = null; return Promise.resolve(null); }
+  const seq = ++empSeq;
+  return flQuinn.employees().then(r => {
+    if (seq !== empSeq) return;
+    const before = JSON.stringify(SERVER_EMP);
+    if (r && r.ok && Array.isArray(r.data)){
+      const m = Object.create(null);
+      r.data.forEach(row => { if (row && typeof row.key === 'string') m[row.key] = row; });
+      SERVER_EMP = m;
+    } else SERVER_EMP = null;
+    if (JSON.stringify(SERVER_EMP) !== before && STATE.registry) refreshBoard();
+  }, () => {});
+}
+function serverEmployee(key){ return (SERVER_EMP && key && SERVER_EMP[key]) || null; }
+function areaActive(g){ const a = boardNow().areas[g]; return !!(a && a.active); }
+// 'hire' | 'skip' | null. The server's roster decides "hired" whenever it lists the employee (so the board and the
+// Quinn tile never disagree); "skip" (do it by hand) is the board's own choice and has no server meaning.
+function areaHire(g){
+  const a = boardNow().areas[g], own = (a && a.hire) || null;
+  const s = serverEmployee(employeeKey(g));
+  if (!s) return own;
+  if (s.hired) return 'hire';
+  return own === 'hire' ? null : own;
+}
 
 function refreshBoard(){ if (typeof renderChrome==='function') renderChrome(); if (typeof renderHome==='function') renderHome(); }
-function activateArea(g){ setAreaActiveFlag(g,true); refreshBoard(); }
-function hireArea(g,val){ setAreaHireFlag(g,val); refreshBoard(); }
-function completeSetup(){ try{ localStorage.setItem('fl_setup_complete','true'); }catch(e){} refreshBoard(); }
+function activateArea(g){ return setBoard(b => { boardArea(b, g).active = true; }); }
+function setAreaActive(g, on){ return setBoard(b => { boardArea(b, g).active = !!on; }); }
+function completeSetup(){ return setBoard(b => { b.setup_complete = true; }); }
+
+// The server's refusal of a hire, said plainly: its own words when it gave them.
+function hireRefusalWords(r, name){
+  const st = r ? r.status : 0;
+  const said = r && r.data && typeof r.data.detail === 'string' ? r.data.detail : '';
+  if (!st) return name+' wasn’t changed — the server couldn’t be reached. Nothing was saved.';
+  if (st === 401) return name+' wasn’t changed — your session ended. Sign in again; nothing was saved.';
+  return name+' wasn’t changed — the server said: “'+(said || ('HTTP '+st))+'”.';
+}
+// Hire or skip an employee by its server key. Signed in, the server's hire route is asked first (owner-only there; the
+// ten keys of _EMPLOYEE_KEYS) and a refusal changes nothing. Hiring writes the hire flag only — nothing is billed
+// (billing for employees is not turned on). Resolves to { ok, msg } for the screen to say.
+async function hireEmployee(key, hired, name){
+  const off = offlineRefusal();
+  if (off) return { ok:false, offline:true, msg: off };
+  if (!boardSignedIn()) return { ok:false, local:true, msg: 'Sign in to hire '+name+' — hiring is recorded on your account.' };
+  if (!(window.flQuinn && flQuinn.hire)) return { ok:false, msg: name+' wasn’t changed — the hiring service isn’t loaded on this page.' };
+  let r = null;
+  try { r = await flQuinn.hire(key, !!hired); } catch(e){ r = null; }
+  if (!r || !r.ok) return { ok:false, refused:true, status: r ? r.status : 0, msg: hireRefusalWords(r, name) };
+  if (SERVER_EMP && SERVER_EMP[key]) SERVER_EMP[key] = Object.assign({}, SERVER_EMP[key], { hired: !!hired });
+  loadEmployees();
+  return { ok:true, msg: hired ? name+' is hired on your account. Nothing is billed — billing for employees isn’t turned on.'
+                               : name+' is not hired on your account.' };
+}
+// An area's hire/skip (val 'hire' | 'skip' | null). Signed in, the server hire comes first and a refusal changes
+// nothing; then the board keeps the choice ('skip' — doing it by hand — exists only on the board). A local demo keeps
+// it on this browser only, and says so.
+async function hireArea(g, val){
+  const off = offlineRefusal();
+  if (off) return { ok:false, offline:true, msg: off };
+  const emp = areaEmployee(g), key = employeeKey(g), name = emp ? emp.name : 'This employee';
+  let said = '';
+  if (key && boardSignedIn()){
+    const r = await hireEmployee(key, val === 'hire', name);
+    if (!r.ok) return r;
+    said = r.msg;
+  }
+  const s = await setBoard(b => { boardArea(b, g).hire = val || null; });
+  if (s.offline) return s;
+  if (!s.ok) return { ok: !!said, local:true, msg: (said ? said+' ' : '')+(said ? 'Your board’s note of it: ' : '')+s.msg };
+  return { ok:true, msg: said || (val === 'skip' ? name+' skipped — these tiles work by hand.' : '') };
+}
 
 // Files gathered setup info into Administration → Document Navigator (the canonical record).
 // These are NAME-ONLY reference notes (no file bytes). Real-Data Foundation Part B/C: for a
@@ -345,17 +643,23 @@ function fileToDocNav(name, folder, sourceTile){
   } catch(e){}
 }
 
+// Restart: the account's board_setup goes back to a fresh first run (the server copy is overwritten with the empty
+// state, so another browser sees the restart too) and the old browser keys go with it. Employees hired on the server
+// stay hired — that is changed in Employees, where the server is asked.
 function restartSetup(){
-  if (!window.confirm('Restart setup? This resets which areas are switched on and the first-run walkthrough. Your saved records, entities, and documents are NOT deleted.')) return;
-  try {
-    var rm = [];
-    for (var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if (k && (k.indexOf('fl_area_active_')===0 || k.indexOf('fl_area_hire_')===0)) rm.push(k); }
-    rm.forEach(function(k){ localStorage.removeItem(k); });
-    localStorage.removeItem('fl_explored'); localStorage.removeItem('fl_setup_complete');
-  } catch(e){}
-  closeSetupModal(); refreshBoard();
-  if (window.Agents && Agents.openSetup) Agents.openSetup();
+  const off = offlineRefusal();
+  if (off){ setSetupMsg(off); return Promise.resolve({ ok:false, offline:true, msg: off }); }
+  if (!window.confirm('Restart setup? This resets which areas are switched on and the first-run walkthrough. Employees you hired stay hired (change them in Employees). Your saved records, entities, and documents are NOT deleted.')) return Promise.resolve({ ok:false, cancelled:true });
+  clearLegacyBoardKeys();
+  return setBoard(b => { b.areas = {}; b.explored = false; b.setup_complete = false; }).then(r => {
+    if (!r.ok && boardSignedIn()){ setSetupMsg(r.msg); return r; }   // the account did not take it: said, the panel stays
+    closeSetupModal();
+    if (window.Agents && Agents.openSetup) Agents.openSetup();
+    return r;
+  });
 }
+// The open setup modal's status line (role=status), if one is showing.
+function setSetupMsg(text){ const m = $('setup-msg'); if (m) m.textContent = text || ''; }
 
 function bindSetupClicks(){
   document.querySelectorAll('[data-setup-area]').forEach(function(el){
@@ -384,13 +688,14 @@ function openAreaSetup(groupId){
   if (!grp) return;
   var ls = layersInGroup(groupId);
   var emp = areaEmployee(groupId);
-  function paint(){
+  var busy = false;
+  function paint(msg){
     var active = areaActive(groupId), h = areaHire(groupId);
     var tiles = ls.map(function(l){ return '<span class="setup-tile-chip">'+esc(l.icon||'▫')+' '+esc(l.title)+'</span>'; }).join('') || '<span class="small muted">tiles coming</span>';
     var empBlock = '';
     if (emp && !emp.always){
       empBlock = '<div class="setup-sec"><div class="setup-sec-h">'+esc(emp.name)+' — '+esc(emp.role)+'</div>'+
-        '<div class="small muted">Your optional AI employee for this area. Hire to command '+esc(emp.name)+' through TARS; skip and these tiles work fully by hand. Change anytime — billing soon.</div>'+
+        '<div class="small muted">Your optional AI employee for this area. Hiring records '+esc(emp.name)+' as hired on your account; skip and these tiles work fully by hand. Change anytime. Nothing is billed — billing for employees isn’t turned on.</div>'+
         '<div class="setup-btns">'+
           '<button type="button" class="btn'+(h==='hire'?' primary':'')+'" data-act="hire">'+(h==='hire'?'✓ '+esc(emp.name)+' hired':'🤝 Hire '+esc(emp.name))+'</button>'+
           '<button type="button" class="btn'+(h==='skip'?' primary':'')+'" data-act="skip">'+(h==='skip'?'✓ Manual':'Skip — do it manually')+'</button>'+
@@ -409,7 +714,7 @@ function openAreaSetup(groupId){
         (active ? '<button type="button" class="btn" data-act="off">Turn back off</button>'
                 : '<button type="button" class="btn primary" data-act="on">⚡ Set up '+esc(grp.label||groupId)+' — turn it on</button>')+
       '</div></div>';
-    var footBlock = '<div class="setup-sec"><div class="setup-btns">'+
+    var footBlock = '<div class="setup-sec"><div class="small muted" id="setup-msg" role="status">'+esc(msg||'')+'</div><div class="setup-btns">'+
       '<button type="button" class="btn'+(active?' primary':'')+'" data-act="close">Done</button></div></div>';
     showSetupModal(
       '<div class="setup-modal-top"><span class="setup-modal-title">Set up '+esc(grp.label||groupId)+'</span>'+
@@ -420,11 +725,16 @@ function openAreaSetup(groupId){
     card.querySelectorAll('[data-act]').forEach(function(b){
       b.onclick = function(){
         var a = b.getAttribute('data-act');
-        if (a==='on'){ setAreaActiveFlag(groupId,true); refreshBoard(); paint(); }
-        else if (a==='off'){ setAreaActiveFlag(groupId,false); refreshBoard(); paint(); }
-        else if (a==='hire'){ setAreaHireFlag(groupId, h==='hire'?null:'hire'); refreshBoard(); paint(); }
-        else if (a==='skip'){ setAreaHireFlag(groupId, h==='skip'?null:'skip'); refreshBoard(); paint(); }
-        else if (a==='close'){ closeSetupModal(); }
+        if (a==='close'){ closeSetupModal(); return; }
+        if (busy) return;
+        var job = a==='on' ? setAreaActive(groupId, true)
+                : a==='off' ? setAreaActive(groupId, false)
+                : a==='hire' ? hireArea(groupId, h==='hire'?null:'hire')
+                : a==='skip' ? hireArea(groupId, h==='skip'?null:'skip') : null;
+        if (!job) return;
+        busy = true; b.disabled = true; setSetupMsg('Saving…');
+        job.then(function(r){ busy = false; paint(r && r.msg ? r.msg : ''); },
+                 function(){ busy = false; paint('Nothing was saved — something went wrong. Try again.'); });
       };
     });
   }
@@ -432,37 +742,65 @@ function openAreaSetup(groupId){
 }
 
 // Central Employees manager (Administration) — hire/skip any area's employee anytime + Restart setup.
+// Every one of the ten AI employees has a row: the seven area leads (hire/skip per area, as in each area's panel),
+// TARS (always on), Coach and Casey (hired by their server key). A hire or a skip asks the server's hire route when
+// signed in, and a refusal is said in the server's own words with nothing changed.
 function openEmployeesManager(){
   var groups = STATE.registry.groups || [];
-  function paint(){
+  var busy = false;
+  function empRow(av, name, sub, detail, hireAttr, skipAttr, h, alwaysOn){
+    return '<div class="emp-row"><div class="emp-row-l"><span class="empav">'+esc(av)+'</span>'+
+      '<div><div class="emp-row-nm">'+esc(name)+(sub ? ' <span class="small muted">· '+esc(sub)+'</span>' : '')+'</div>'+
+      '<div class="small muted">'+esc(detail)+'</div></div></div>'+
+      '<div class="emp-row-r">'+(alwaysOn ? '<span class="small muted">Always on</span>' :
+        '<button type="button" class="btn sm'+(h==='hire'?' primary':'')+'" '+hireAttr+'>'+(h==='hire'?'✓ Hired':'Hire')+'</button>'+
+        '<button type="button" class="btn sm'+(h==='skip'?' primary':'')+'" '+skipAttr+'>'+(h==='skip'?'✓ Manual':'Skip')+'</button>')+
+      '</div></div>';
+  }
+  function paint(msg){
     var rows = groups.filter(function(g){ var e=areaEmployee(g.id); return e && !e.always && layersInGroup(g.id).length; })
       .map(function(g){
         var e=areaEmployee(g.id), h=areaHire(g.id), active=areaActive(g.id);
-        return '<div class="emp-row"><div class="emp-row-l"><span class="empav">'+esc(e.avatar)+'</span>'+
-          '<div><div class="emp-row-nm">'+esc(e.name)+' <span class="small muted">· '+esc(g.label)+'</span></div>'+
-          '<div class="small muted">'+esc(e.role)+(active?' · area live':'')+'</div></div></div>'+
-          '<div class="emp-row-r">'+
-            '<button type="button" class="btn sm'+(h==='hire'?' primary':'')+'" data-hire="'+esc(g.id)+'">'+(h==='hire'?'✓ Hired':'Hire')+'</button>'+
-            '<button type="button" class="btn sm'+(h==='skip'?' primary':'')+'" data-skip="'+esc(g.id)+'">'+(h==='skip'?'✓ Manual':'Skip')+'</button>'+
-          '</div></div>';
+        return empRow(e.avatar, e.name, g.label, e.role+(active?' · area live':''),
+          'data-hire="'+esc(g.id)+'"', 'data-skip="'+esc(g.id)+'"', h, false);
       }).join('');
+    rows += OTHER_EMPLOYEES.map(function(o){
+      var s = serverEmployee(o.key);
+      var h = s ? (s.hired ? 'hire' : null) : null;
+      var detail = o.role + (s && s.available === false ? ' · not available on this account' : '');
+      return empRow(o.avatar, o.name, '', detail, 'data-hirekey="'+esc(o.key)+'"', 'data-skipkey="'+esc(o.key)+'"', h, !!(s && s.always_on));
+    }).join('');
     showSetupModal(
       '<div class="setup-modal-top"><span class="setup-modal-title">👔 Employees</span>'+
         '<button type="button" class="setup-x" data-act="close" aria-label="Close">✕</button></div>'+
-      '<div class="small muted" style="margin-bottom:10px">Each area has one optional AI employee. <b>Hire</b> to command it through TARS; <b>skip</b> and the tiles work by hand. Change anytime — independent of setup. Billing soon.</div>'+
+      '<div class="small muted" style="margin-bottom:10px">Each area has one optional AI employee. <b>Hire</b> records it as hired on your account; <b>skip</b> and the tiles work by hand. Change anytime — independent of setup. Nothing is billed — billing for employees isn’t turned on.</div>'+
       '<div class="emp-list">'+rows+'</div>'+
       '<div class="emp-row" style="border:0;padding-top:8px"><span class="small muted">TARS runs your overview &amp; daily brief company-wide — always on.</span></div>'+
+      '<div class="small muted" id="setup-msg" role="status" style="margin-top:8px">'+esc(msg||'')+'</div>'+
       '<div class="setup-btns" style="margin-top:12px;border-top:1px solid var(--ln,#26263a);padding-top:12px">'+
         '<button type="button" class="btn" data-act="restart">↻ Restart setup</button>'+
         '<button type="button" class="btn primary" data-act="close">Done</button>'+
       '</div>');
     var card=$('setup-modal-card');
-    card.querySelectorAll('[data-hire]').forEach(function(b){ b.onclick=function(){ var g=b.getAttribute('data-hire'); setAreaHireFlag(g, areaHire(g)==='hire'?null:'hire'); refreshBoard(); paint(); }; });
-    card.querySelectorAll('[data-skip]').forEach(function(b){ b.onclick=function(){ var g=b.getAttribute('data-skip'); setAreaHireFlag(g, areaHire(g)==='skip'?null:'skip'); refreshBoard(); paint(); }; });
-    var rb=card.querySelector('[data-act=restart]'); if(rb) rb.onclick=restartSetup;
+    function run(btn, job){
+      if (busy) return;
+      busy = true; btn.disabled = true; setSetupMsg('Saving…');
+      job().then(function(r){ busy = false; paint(r && r.msg ? r.msg : ''); },
+                 function(){ busy = false; paint('Nothing was saved — something went wrong. Try again.'); });
+    }
+    card.querySelectorAll('[data-hire]').forEach(function(b){ b.onclick=function(){ var g=b.getAttribute('data-hire'); run(b, function(){ return hireArea(g, areaHire(g)==='hire'?null:'hire'); }); }; });
+    card.querySelectorAll('[data-skip]').forEach(function(b){ b.onclick=function(){ var g=b.getAttribute('data-skip'); run(b, function(){ return hireArea(g, areaHire(g)==='skip'?null:'skip'); }); }; });
+    OTHER_EMPLOYEES.forEach(function(o){
+      var hb = card.querySelector('[data-hirekey="'+o.key+'"]'), sb = card.querySelector('[data-skipkey="'+o.key+'"]');
+      var s = serverEmployee(o.key), hired = !!(s && s.hired);
+      if (hb) hb.onclick = function(){ run(hb, function(){ return hireEmployee(o.key, !hired, o.name); }); };
+      if (sb) sb.onclick = function(){ run(sb, function(){ return hireEmployee(o.key, false, o.name); }); };
+    });
+    var rb=card.querySelector('[data-act=restart]'); if(rb) rb.onclick=function(){ if (!busy) restartSetup(); };
     card.querySelectorAll('[data-act=close]').forEach(function(b){ b.onclick=closeSetupModal; });
   }
   paint();
+  loadEmployees().then(function(){ if ($('setup-modal') && $('setup-modal').classList.contains('on') && !busy) paint(); });
 }
 
 /* ── entitlement: registry flag OR a tenant purchase override (Plans & Billing) ── */
@@ -481,7 +819,10 @@ function visibleLayers(){
   if (STATE.role === 'field' && STATE.scope) ls = ls.filter(l => l.id === STATE.scope);
   // Member role: UI-scoped to granted sections (section_lead) + tiles + baseline (Inbox/Calendar).
   // NOTE: UX only — a determined user can unhide; real access control is server-side at the auth phase (TD-101).
-  else if (STATE.role === 'member' && STATE.user && STATE.user.access) {
+  // Applies only when the access names sections or tiles (a hand-made demo record); a server member's access is per
+  // company (/api/me entity_codes), which hides no tile — the server shows each tile only the granted companies' rows.
+  else if (STATE.role === 'member' && STATE.user && STATE.user.access &&
+           (Array.isArray(STATE.user.access.sections) || Array.isArray(STATE.user.access.tiles))) {
     const a = STATE.user.access, base = ['inbox','calendar'];
     ls = ls.filter(l => base.indexOf(l.id) >= 0 || (a.sections||[]).indexOf(l.section_lead) >= 0 || (a.tiles||[]).indexOf(l.id) >= 0);
   }
@@ -583,6 +924,7 @@ function renderSetupEntry(){
   var host = $('tars-btn'); if(!host) return;
   var old = document.getElementById('tars-firstrun'); if(old) old.remove();
   if (STATE.role === 'field') return;            // scoped field role: no setup entry
+  if (STATE.role === 'member') return;           // a member (server role 'user'): the account is its owner's to set up
   if (setupComplete()) return;                   // setup finished -> no entry at all
   if (isDemoAccount()) return;                   // demo/synthetic tenant: no setup funnel
   var g = STATE.tenant.global_agent || {};
@@ -610,7 +952,8 @@ function renderSetupEntry(){
       '<div class="setup-cta-btns">'+
         '<button type="button" class="btn primary setup-cta-go" id="tfr-go">'+(building ? '🚀 Set up with '+name : 'Turn areas on with '+name)+'</button>'+
         '<button type="button" class="btn" id="tfr-later">I’ll explore on my own →</button>'+
-      '</div>';
+      '</div>'+
+      '<div class="small muted" id="tfr-msg" role="status" style="margin-top:6px"></div>';
   } else {
     el.className = 'setup-resume';
     el.innerHTML =
@@ -621,10 +964,13 @@ function renderSetupEntry(){
   host.parentNode.insertBefore(el, host.nextSibling);
   var go=document.getElementById('tfr-go'), later=document.getElementById('tfr-later');
   if(go) go.onclick=goSetup;
+  // explore != setup complete. setBoard repaints (CTA -> resume bar, board unlocked) and saves it on the account; offline
+  // it is refused and said here, with nothing changed.
   if(later) later.onclick=function(){
-    try{ localStorage.setItem('fl_explored','true'); }catch(e){}   // explore != setup complete
-    if (typeof renderChrome === 'function') renderChrome();        // swap CTA -> persistent resume bar
-    if (typeof renderHome === 'function') renderHome();            // unlock the board for roaming
+    setBoard(function(b){ b.explored = true; }).then(function(r){
+      var m = document.getElementById('tfr-msg');
+      if (m && r && !r.ok && r.msg) m.textContent = r.msg;
+    });
   };
 }
 window.addEventListener('tcc:access', () => { if (STATE.tenant) renderSetupEntry(); });
@@ -632,7 +978,7 @@ window.addEventListener('tcc:access', () => { if (STATE.tenant) renderSetupEntry
 function renderChrome(){
   const b = (STATE.tenant.branding)||{};
   const u = STATE.user || {};
-  const roleLabel = { owner:'Owner', admin:'Admin', staff:'Staff', viewer:'Read-only', tenant:'Tenant', field:'Field', member:'Member' }[STATE.role] || STATE.role;
+  const roleLabel = roleLabelText();
   const now = new Date();
   const dateStr = now.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
   const scopeStr = (STATE.role==='field'&&STATE.scope) ? ' · '+esc((layerById(STATE.scope)||{}).title||STATE.scope) : '';
@@ -841,7 +1187,7 @@ function renderLoginGate(opts){
     const res = await flAuth.signIn(email, pass);
     btn.disabled=false; btn.textContent='Sign in';
     if(res && res.error){ err.style.display='block'; err.textContent=res.error; return; }
-    Auth.signIn({ name: email.split('@')[0], role:'owner', tenant: STATE.tenant.tenant_id||'ech',
+    Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'ech',   // no role: the server's (/api/me)
       contact: email, supabase: true, at: new Date().toISOString() });
     done();
   }
@@ -898,7 +1244,7 @@ function renderLoginGate(opts){
       const s = await flAuth.signIn(email, pass);   // normal JWT path; no token minted client-side
       btn.disabled=false; btn.textContent='Create account & sign in';
       if(s && s.error){ err.style.display='block'; err.textContent='Account created — sign-in failed: '+s.error+'. Try Sign in.'; return; }
-      Auth.signIn({ name: email.split('@')[0], role:'owner', tenant: STATE.tenant.tenant_id||'ech',
+      Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'ech',   // no role: the server's (/api/me)
         contact: email, supabase:true, at:new Date().toISOString() });
       done();   // lands in their own empty workspace — create your first entity next
       return;
@@ -1092,6 +1438,7 @@ function newOperatorCard(){
         'border:none;border-radius:8px;padding:10px 18px;font-size:13px;font-weight:800;cursor:pointer;'+
         'font-family:inherit">Create company</button>'+
     '</div>'+
+    '<div class="note" style="margin-top:6px">The short code is the company’s permanent key. It’s suggested from the name — correct it here before you create.</div>'+
     '<div id="newop-msg" class="note" style="min-height:16px;margin-top:8px"></div></section>';
 }
 
@@ -1099,6 +1446,8 @@ function newOperatorCard(){
 // a different person signed in meanwhile, or a company that appeared in the account, means nothing is created here.
 let newopGatePassed = false;
 function newOperatorCreate(){
+  const off = offlineRefusal();
+  if (off){ const m = $('newop-msg'); if (m) m.innerHTML = '<b style="color:#ef4444">'+esc(off)+'</b>'; return; }   // refused before anything is sent; her entries stay
   if (!newopGatePassed){
     const btn0 = $('newop-create'), msg0 = $('newop-msg');
     if (btn0) btn0.disabled = true;
@@ -1176,7 +1525,7 @@ function renderHome(){
 
     // Phase 3 progressive unlock: an area is LIVE when the board's unlocked, when it's the always-live
     // Administration area, or when this specific area has been activated (manual OR via TARS) — both
-    // modes set fl_area_active_<group>. A dormant area is greyed but CLICKABLE: it opens "Set up [area]".
+    // modes set areas.<group>.active in the account's board_setup (TD-262). A dormant area is greyed but CLICKABLE: it opens "Set up [area]".
     const areaLive = !locked || grp.id === LIVE_AREA || areaActive(grp.id);
     if (!areaLive){
       html += '<section class="grp grp-locked" data-group="'+esc(grp.id)+'">'+
@@ -1210,7 +1559,7 @@ function renderHome(){
     }
     // Per-area employee strip (hireable areas only) — shows hire/skip state + opens the setup panel.
     const emp = areaEmployee(grp.id);
-    if (emp && !emp.always && !adminPartial && !isDemoAccount()){
+    if (emp && !emp.always && !adminPartial && !isDemoAccount() && STATE.role !== 'member'){   // hiring is the owner's (server: owner-only)
       const h = areaHire(grp.id);
       const st = h==='hire' ? '<span class="emp-on">🤝 '+esc(emp.name)+' hired</span>'
                : h==='skip' ? '<span class="emp-off">'+esc(emp.name)+' · manual</span>'
@@ -1864,7 +2213,7 @@ function openAddLayer(){
 
 function showOverlay(id){ $(id).classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; if (id==='ov') mountDrillIdentity(); }
 function hideOverlay(id){ $(id).classList.remove('on'); document.body.style.overflow=''; }
-function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; STATE.openLayer=null; recheckAccess(); }
+function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; STATE.openLayer=null; recheckAccess(); loadEmployees(); }   // a tile (Quinn) may have hired or paused an employee
 
 // Wrong-words dispatch, item E: the board's access fact — "Create your first company", the no-access card, the setup
 // entry — was read once at start and outlived a grant or a revoke made elsewhere until the page was reloaded. It is
@@ -1876,7 +2225,8 @@ const ACCESS_CHECK_MS = 15000;
 let accessCheck = null, accessAgain = false;
 function recheckAccess(){   // every caller is wired by startApp() or lives on the board, so the board has started
   if (accessCheck){ accessAgain = true; return; }
-  if (window.flAccess && flAccess.forget) flAccess.forget();
+  if (window.flAccess && flAccess.forget) flAccess.forget();   // (also forgets the /api/me answer, shared/fl-access.js)
+  loadRole();                                                  // the server role is read again with the access fact
   const was = STATE.accessKind;
   const check = Promise.resolve(checkNewOperator()).catch(() => {});
   accessCheck = Promise.race([check, new Promise(res => setTimeout(res, ACCESS_CHECK_MS))]).then(() => {
@@ -1909,9 +2259,16 @@ function wireGlobalControls(){
   // back on this tab (or restored from the browser's back/forward cache): what was granted meanwhile shows
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheckAccess(); });
   window.addEventListener('pageshow', e => { if (e && e.persisted) recheckAccess(); });
-  // a Plans & Billing purchase flips entitlement → re-render the home so the new tile appears
+  // offline: the banner follows the browser's own online/offline answer
+  window.addEventListener('online', renderOfflineBanner);
+  window.addEventListener('offline', renderOfflineBanner);
+  // Messages from the tiles. Every tile is a page of THIS site in an <iframe>, so its messages carry this page's origin;
+  // a message from any other origin (a foreign frame, an opener, an embed) is ignored whole — tcc:ask-tars would
+  // otherwise let any page type a question into TARS as the signed-in person, and tcc:open-layer drive the board.
   window.addEventListener('message', e => {
+    if (!isOwnOrigin(e)) return;
     const d = e.data || {};
+    // a Plans & Billing purchase flips entitlement → re-render the home so the new tile appears
     if (d && d.type === 'tcc:purchase') renderHome();
     // the Entities tile just created a first company for a new operator -> drop the hero card
     if (d && d.type === 'tcc:newop-created'){
@@ -1920,7 +2277,7 @@ function wireGlobalControls(){
       recheckAccess();
     }
     // a tile's sign-in card asks for the sign-in form (same origin only — a tile of this site)
-    if (d && d.type === 'tcc:signin:request' && e.origin === location.origin) requestSignIn();
+    if (d && d.type === 'tcc:signin:request') requestSignIn();
     // cross-tile nav: a drill-in iframe asks the shell to open another tile
     // (front-end cross-reference only — artifacts post {type:'tcc:open-layer', layer:'<id>'})
     if (d && d.type === 'tcc:open-layer' && typeof d.layer === 'string') openLayer(d.layer);
@@ -1931,6 +2288,12 @@ function wireGlobalControls(){
       if (gi && gs){ gi.value = d.prompt; gs.click(); }
     }
   });
+}
+
+// true when a message event came from this site's own origin (compared as parsed origins, never by prefix)
+function isOwnOrigin(e){
+  if (!e || typeof e.origin !== 'string' || !e.origin || e.origin === 'null') return false;
+  try { return new URL(e.origin).origin === new URL(location.href).origin; } catch(err){ return false; }
 }
 
 function forceRefresh(){
@@ -1958,9 +2321,11 @@ window.FLSetup = {
   areas: function(){ return (STATE.registry.groups||[]).filter(function(g){ return layersInGroup(g.id).length; })
     .map(function(g){ return { id:g.id, label:g.label, employee:areaEmployee(g.id), active:areaActive(g.id), hire:areaHire(g.id) }; }); },
   areaEmployee: areaEmployee, areaActive: areaActive, areaHire: areaHire,
+  // activateArea / hireArea / completeSetup / restartSetup resolve to { ok, msg, offline?, local? } — the screen says msg
   activateArea: activateArea, hireArea: hireArea,
   openAreaSetup: openAreaSetup, openEmployeesManager: openEmployeesManager,
   restartSetup: restartSetup, completeSetup: completeSetup,
+  offlineRefusal: offlineRefusal,
   fileToDocNav: fileToDocNav,
   createEntity: function(payload){ return (window.flEntities && flEntities.create) ? flEntities.create(payload) : Promise.resolve(null); },
   createRecord: function(payload){ return (window.flRecords && flRecords.create) ? flRecords.create(payload) : Promise.resolve(null); },
