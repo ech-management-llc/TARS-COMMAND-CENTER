@@ -6,14 +6,21 @@
 <title>Build &amp; Renovate — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-  .team{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
-  .agentcard{background:var(--surf2);border:1px solid var(--purpleln);border-radius:10px;padding:10px;text-align:center}
-  .agentcard .av{width:26px;height:26px;border-radius:50%;background:var(--purple);color:#0a0a0b;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;margin:0 auto 6px}
-  .agentcard .nm{font-size:12px;font-weight:700}.agentcard .ro{font-size:10.5px;color:var(--mut)}
   .estimate{display:inline-block;background:var(--yellowbg);border:1px solid var(--yellowln);color:var(--yellow);font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px;letter-spacing:.4px}
   .ba{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .ph{height:96px;background:var(--surf2);border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:12px;flex-direction:column;gap:4px}
-  @media(max-width:560px){ .team{grid-template-columns:1fr 1fr} }
+  .ph{height:96px;background:var(--surf2);border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:12px;flex-direction:column;gap:4px;text-align:center;padding:6px}
+  .off{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px;background:var(--surf2);border:1px solid var(--line);color:var(--mut);letter-spacing:.4px}
+  .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .rp-field{display:flex;flex-direction:column}.rp-field.full{grid-column:1/-1}
+  .rp-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .rp-in{width:100%;box-sizing:border-box}
+  .rp-lines td{padding:4px 4px}.rp-lines input{width:100%;box-sizing:border-box}
+  .rp-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .rp-row-open{cursor:pointer}
+  .ok{color:var(--green);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
+  .rp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+  .neg{color:var(--red,#dc2626);font-weight:700}.pos{color:var(--green);font-weight:700}
+  @media(max-width:560px){ .rp-grid{grid-template-columns:1fr} .ba{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -21,46 +28,124 @@
   <div class="art-head">🏗️ Build &amp; Renovate</div>
 
   <div class="preview-banner">
-    <b>AI outputs here are ESTIMATES and design assists</b> — renderings, floor plans, and budgets are starting points for human + contractor verification, <b>not firm bids</b>. Nothing commits money until you approve it. The design helpers and price feeds are not connected yet, so nothing below is filled in for you.
+    <b>Your renovation projects — real.</b> Projects, their budget lines, jobs and costs are read from your account.
+    Estimates are your own numbers, not firm bids; actual costs are the bills entered against each project's jobs.
+    Nothing here moves money. The AI design helpers and material price feeds are <b>not connected</b>, so nothing is filled in for you.
   </div>
 
+  <!-- ═══ PROJECTS (live) ═══ -->
+  <div class="card" id="rp-auth" style="display:none"></div>
+
+  <div id="rp-live" style="display:none">
+    <div class="ruleg" id="rp-kpis"></div>
+    <div class="card">
+      <div class="row-sb"><div class="section-label" style="margin:0">RENOVATION PROJECTS</div>
+        <button class="btn primary" type="button" data-act="new">+ New project</button></div>
+      <div id="rp-list-msg" class="small muted" style="padding:6px 2px">Loading…</div>
+      <table id="rp-table" style="display:none"><thead><tr><th>PROJECT</th><th>PROPERTY</th><th>STATUS</th><th>ESTIMATE</th><th>DATES</th><th></th></tr></thead>
+        <tbody id="rp-rows"></tbody></table>
+    </div>
+
+    <!-- editor: new or existing project -->
+    <div class="card" id="rp-editor" style="display:none">
+      <div class="section-label" id="rp-ed-title">NEW PROJECT</div>
+      <div class="rp-grid">
+        <div class="rp-field full"><label class="rp-lab" for="rp_name">Project name *</label><input class="rp-in" id="rp_name" maxlength="200" placeholder="e.g. Kitchen and bath refresh"></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_property">Property</label><select class="rp-in" id="rp_property"><option value="">— no property yet —</option></select></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_entity">Company</label><select class="rp-in" id="rp_entity"><option value="">— not tied to a company (only you will see it) —</option></select></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_status">Status</label><select class="rp-in" id="rp_status"><option value="planned">Planned</option><option value="active">In progress</option><option value="on_hold">On hold</option><option value="complete">Done</option></select></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_tier">Finish level</label><select class="rp-in" id="rp_tier"><option value="">— not set —</option><option value="low">Basic</option><option value="mid">Standard</option><option value="high">High-end</option></select></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_budget">Overall budget ($)</label><input class="rp-in" id="rp_budget" inputmode="decimal" placeholder="blank = not set"></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_start">Start date</label><input class="rp-in" id="rp_start" type="date"></div>
+        <div class="rp-field"><label class="rp-lab" for="rp_end">Target finish</label><input class="rp-in" id="rp_end" type="date"></div>
+        <div class="rp-field full"><label class="rp-lab" for="rp_notes">Scope and notes</label><input class="rp-in" id="rp_notes" maxlength="2000" placeholder="e.g. new cabinets, tile the shower, paint throughout"></div>
+      </div>
+      <div class="section-label" style="margin-top:14px">BUDGET LINES</div>
+      <div class="small muted">One line per piece of work. Leave an estimate blank if you do not know it yet — it stays unknown, never $0. "Actual" is only for a cost no bill covers; bills entered on the line's job count automatically.</div>
+      <table class="rp-lines"><thead><tr><th>LINE</th><th>ESTIMATE ($)</th><th>ACTUAL, NO BILL ($)</th><th></th></tr></thead><tbody id="rp-lines"></tbody></table>
+      <div class="rp-actions">
+        <button class="xref" type="button" data-act="add-line">+ Add a line</button>
+        <span class="small muted" id="rp-lines-total"></span>
+      </div>
+      <div class="rp-actions">
+        <button class="btn primary" type="button" data-act="save">Save project</button>
+        <button class="xref" type="button" data-act="close">Close</button>
+        <button class="xref" type="button" data-act="delete" id="rp-del" style="display:none">Delete project</button>
+      </div>
+      <div class="rp-msg" id="rp-msg"></div>
+    </div>
+
+    <!-- detail: only for a saved project -->
+    <div id="rp-detail" style="display:none">
+      <div class="card">
+        <div class="section-label">ESTIMATE AGAINST ACTUAL</div>
+        <div id="rp-rollup" class="small muted">Loading…</div>
+        <div class="rp-actions">
+          <button class="btn primary" type="button" data-act="send">→ Send this estimate to Deal Analyzer</button>
+          <span class="small" id="rp-send-msg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-sb"><div class="section-label" style="margin:0">JOBS ON THIS PROJECT</div>
+          <button class="xref" type="button" data-act="seed" title="Open one job per budget line that has none yet">Seed line items</button></div>
+        <div class="small muted" style="margin-top:6px">Jobs are work orders (they also show on <button class="xref" type="button" onclick="flOpen('maintenance')">Maintenance</button>). Enter each bill in <button class="xref" type="button" onclick="flOpen('vendors-payables')">Vendors &amp; Payables</button> against its job and it counts as an actual cost here.</div>
+        <div id="rp-jobs" class="small muted" style="margin-top:8px">Loading…</div>
+        <div class="section-label" style="margin-top:12px">ADD A JOB</div>
+        <div class="rp-grid">
+          <div class="rp-field full"><label class="rp-lab" for="rj_summary">What needs doing *</label><input class="rp-in" id="rj_summary" maxlength="300" placeholder="e.g. Demo and haul away old cabinets"></div>
+          <div class="rp-field"><label class="rp-lab" for="rj_cost">Estimated cost ($)</label><input class="rp-in" id="rj_cost" inputmode="decimal" placeholder="blank = unknown"></div>
+          <div class="rp-field"><label class="rp-lab" for="rj_due">Due date</label><input class="rp-in" id="rj_due" type="date"></div>
+        </div>
+        <div class="rp-actions"><button class="btn primary" type="button" data-act="add-job">Add job</button></div>
+        <div class="rp-msg" id="rj-msg"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-label">PHOTOS AND VIDEO</div>
+        <div class="dropwrap" id="rp-drop-wrap">
+          <div class="drop" id="rp-drop"><b>⬇ Drop before / during / after photos here</b>Filed in Document Navigator as site photos<span id="rp-drop-prop"></span>.
+            <div class="droprow"><button class="dadd" type="button" data-act="pick-photo">📎 Choose files</button></div>
+            <input type="file" id="rp-file" accept="image/*,video/*" multiple style="display:none">
+          </div>
+        </div>
+        <div class="rp-msg" id="rp-photo-msg"></div>
+        <div id="rp-photos" class="small muted"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ the rest of the tile ═══ -->
   <div class="section-label">THE BUILD TEAM — each role: connected tool, or a suggestion until one's wired</div>
   <div class="roleg" id="role-tools"><div class="small dim">loading role tools…</div></div>
 
   <div class="card">
-    <div class="fgrid">
-      <div><label>Property address</label><input id="br-prop" placeholder="e.g. 123 Main St, Anytown ST"></div>
-      <div><label>Square footage</label><input id="br-sqft" type="number" placeholder="e.g. 1200"></div>
-    </div>
-    <div style="margin-top:10px"><label>Renovation scope / notes</label><input id="br-scope" placeholder="e.g. kitchen, bath, floors, paint"></div>
-    <div class="ba" style="margin-top:12px">
-      <div class="ph">📷 exterior + interior<br>photos</div>
-      <div class="ph">🎥 video walkthrough</div>
-    </div>
-  </div>
-
-  <div class="card">
     <div class="section-label">FLOW</div>
     <div class="flow">
-      <div class="fstep"><span class="fdot fdone">1</span><div><div class="ft">Address + sqft + photos/video + scope</div><div class="fs">captured above</div></div></div>
-      <div class="fstep"><span class="fdot fdone">2</span><div><div class="ft">Stager proposes the finished product <span class="estimate">AI ESTIMATE</span></div><div class="fs">before/after renderings for your approval</div></div></div>
-      <div class="fstep"><span class="fdot factive">3</span><div><div class="ft">On approval: Engineer renders a floor plan + Takeoff renders a reno budget <span class="estimate">AI ESTIMATE</span></div></div></div>
-      <div class="fstep"><span class="fdot fwait">4</span><div><div class="ft">Budget total → Deal Analyzer for the final go / no-go</div></div></div>
+      <div class="fstep"><span class="fdot fdone">1</span><div><div class="ft">Create a project: property, scope, budget lines</div><div class="fs">in the projects list above</div></div></div>
+      <div class="fstep"><span class="fdot fwait">2</span><div><div class="ft">Design help — before and after views, floor plan <span class="off">NOT CONNECTED</span></div><div class="fs">switched off until a design provider is chosen</div></div></div>
+      <div class="fstep"><span class="fdot fdone">3</span><div><div class="ft">Seed the line items into jobs; bills on those jobs become the actual cost</div></div></div>
+      <div class="fstep"><span class="fdot fdone">4</span><div><div class="ft">Send the estimate to Deal Analyzer for the go / no-go</div></div></div>
     </div>
   </div>
 
   <div class="card">
-    <div class="section-label">DESIGNER — BEFORE / AFTER <span class="estimate">AI ESTIMATE</span></div>
+    <div class="section-label">DESIGNER — BEFORE / AFTER <span class="off" id="design-state">NOT CONNECTED</span></div>
     <div class="ba">
-      <div class="ph">BEFORE</div>
-      <div class="ph" style="border-color:var(--greenln)">AFTER (rendering)</div>
+      <div class="ph">BEFORE<br><span class="small">not connected</span></div>
+      <div class="ph">AFTER (rendering)<br><span class="small">not connected</span></div>
     </div>
-    <div class="wire-note">Renderings + the floor plan save to the property record and are reused on the Website listing. Plans, budgets + receipts file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>.</div>
+    <div class="wire-note" id="design-note">Before-and-after renderings and floor plans are switched off until a design provider is chosen. Nothing is drawn for you. Plans, budgets and receipts file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>.</div>
   </div>
 
   <div class="card">
-    <div class="row-sb"><div class="section-label" style="margin:0">RENO BUDGET <span class="estimate">AI ESTIMATE — verify before committing</span></div></div>
-    <div class="small muted" style="margin-top:8px">No budget yet. The AI budget helper is not connected, so enter your own total below; it carries into the Deal Analyzer as the rehab budget.</div>
+    <div class="row-sb"><div class="section-label" style="margin:0">QUICK BUDGET — no project yet</div></div>
+    <div class="small muted" style="margin-top:8px">For a quick what-if before you set up a project: type an address and a total, and it carries into the Deal Analyzer as the rehab budget. A saved project sends its own estimate from the project above.</div>
+    <div class="fgrid" style="margin-top:8px">
+      <div><label for="br-prop">Property address</label><input id="br-prop" placeholder="e.g. 123 Main St, Anytown ST"></div>
+      <div><label for="br-sqft">Square footage</label><input id="br-sqft" type="number" placeholder="e.g. 1200"></div>
+    </div>
+    <div style="margin-top:10px"><label for="br-scope">Renovation scope / notes</label><input id="br-scope" placeholder="e.g. kitchen, bath, floors, paint"></div>
     <div class="fgrid" style="margin-top:8px">
       <div><label for="br-budget">Your renovation budget total ($)</label><input id="br-budget" type="number" min="0" inputmode="numeric" placeholder="e.g. 25000"></div>
     </div>
@@ -68,45 +153,46 @@
       <button class="btn primary" type="button" id="br-send">→ Send this budget to Deal Analyzer</button>
       <span class="small" data-est-note style="color:var(--green);font-weight:700;display:none"></span>
     </div>
-    <div class="wire-note" id="budgetnote">Line-item budgets and actual-versus-estimate tracking arrive with the renovation projects list.</div>
+    <div class="wire-note" id="budgetnote">Line items and estimate-against-actual live on a saved project.</div>
   </div>
 
   <div class="card">
-    <div class="section-label">MATERIAL COSTS</div>
+    <div class="section-label">MATERIAL COSTS <span class="off" id="materials-state">NOT CONNECTED</span></div>
     <div id="materials"><div class="small dim">checking for material prices…</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
       <button class="xref" type="button" onclick="flOpen('reserves-capex')" title="Open Reserves &amp; CapEx — funding the work">Reserves &amp; CapEx</button>
       <button class="xref" type="button" onclick="flOpen('sell-exit')" title="Open Sell / Exit — ARV input">Sell / Exit</button>
     </div>
-    <div class="wire-note">⚠️ Retailer scrapes are ToS-aware per source — official price APIs/feeds preferred where they exist; caching + rate limits live in the one ingestion layer, never per-tile. The estimate is an AI/scrape-assisted ESTIMATE — verify before committing money.</div>
+    <div class="wire-note">When a price source is chosen it comes in through the one ingestion layer (official retailer feeds preferred, each source's terms respected). Until then no prices are shown.</div>
   </div>
 
   <div class="card" style="border-color:var(--purpleln)">
-    <div class="section-label">FIELD LOGGING — Construction Supervisor</div>
-    <div class="small muted">Signs in by <b>phone or email</b> (magic-link / SMS), scoped ONLY to Build &amp; Renovate for their assigned job (set in Team &amp; Access). From their phone they log costs, log crew payroll, and snap receipts.</div>
-    <div class="card" style="background:var(--surf2);margin-top:10px">
-      <div><b>No receipts yet.</b> <span class="small muted">Field receipt capture is not connected yet, so nothing has been logged.</span></div>
-      <div class="wire-note" id="fieldnote">When it is: read-then-confirm — a misread is never silently booked. On approve a receipt posts to Vendors &amp; Payables, linked to the paying account.</div>
-    </div>
+    <div class="section-label">FIELD LOGGING — Construction Supervisor <span class="off">PLANNED</span></div>
+    <div class="small muted">Planned, not available yet: a supervisor signing in by phone, limited to one job, to log costs and snap receipts. Until then, enter each cost as a bill in <button class="xref" type="button" onclick="flOpen('vendors-payables')">Vendors &amp; Payables</button> against the project's job and it shows above as an actual cost.</div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Accounts contract: every cost links to the paying account (entity → account). Permits gate the work — see <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance, Inspections &amp; Permits">Compliance, Inspections &amp; Permits</button>.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Every cost links to the paying company. Permits gate the work — see <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance, Inspections &amp; Permits">Compliance, Inspections &amp; Permits</button>.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="fl-api-reno.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script src="../../../shared/ingest.js?v=20261128a"></script>
 <script>
+  // ★ SWITCHED OFF (KEEP-GATED): design renders and material price feeds stay off until the owner
+  // chooses a provider. Off = nothing is fetched or drawn, and the tile says "not connected".
+  var RENO_SWITCHES = { design_renders: false, material_feed: false };
+
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc2(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 
   // the FIRST real data carry in the funnel: estimates write to the shared reno-estimate record —
   // signed IN via FLState key 'reno_estimates' (server /api/tile-state; localStorage
   // fl_reno_estimate_v1 stays the offline cache), signed OUT to localStorage only, honestly
   // labeled. Deal Analyzer reads it as its reno-budget input; Reserves & CapEx and Sell/Exit
-  // read the same record. The total is the budget the person typed (never a made-up figure), and
-  // the property / sqft / scope they typed above ride along in the stored entry.
+  // read the same record. The total is the budget the person typed or the saved project's own
+  // estimate (never a made-up figure).
   // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
   function lsEstimates(){
     if(window.FLState && FLState.local) return FLState.local('fl_reno_estimate_v1');
@@ -116,17 +202,24 @@
   // One estimate per property: the id comes from the property the person typed, so sending a
   // budget for a second property adds to the list instead of replacing the first one. Sending
   // again for the same property replaces only that property's earlier estimate. With no property
-  // typed, a time-based id keeps each send as its own entry.
+  // typed, a time-based id keeps each send as its own entry. A saved project's id is its own.
   var _estSeq = 0;
   function estimateId(property){
     var slug = String(property||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60);
     return slug ? 'est-'+slug : 'est-'+Date.now().toString(36)+'-'+(++_estSeq);
   }
-  function sendEstimate(id, total, property, label){
-    var entry = { id:id, total:total, property:fieldVal('br-prop')||property, label:label,
+  // `project` (optional) = {basis, reno_project_id}: the send comes from a saved project, so the
+  // quick-budget boxes are not read.
+  function sendEstimate(id, total, property, label, project){
+    var entry = { id:id, total:total, property: project ? String(property||'') : (fieldVal('br-prop')||property), label:label,
                   source:'build-renovate', date:new Date().toISOString().slice(0,10), active:true };
-    var sq = parseInt(fieldVal('br-sqft'),10); if(!isNaN(sq)&&sq>0) entry.sqft = sq;
-    var scope = fieldVal('br-scope'); if(scope) entry.scope = scope;
+    if(project){
+      if(project.basis) entry.basis = project.basis;
+      if(project.reno_project_id) entry.reno_project_id = project.reno_project_id;
+    } else {
+      var sq = parseInt(fieldVal('br-sqft'),10); if(!isNaN(sq)&&sq>0) entry.sqft = sq;
+      var scope = fieldVal('br-scope'); if(scope) entry.scope = scope;
+    }
     function store(ov){
       ov = ov||{estimates:[]}; if(!ov.estimates) ov.estimates=[];
       ov.estimates = ov.estimates.filter(function(e){ return e.id!==entry.id; });
@@ -149,16 +242,24 @@
         .then(function(r){ if(r.value) store(r.value); })
         .catch(function(){});
     }
+    return entry;
+  }
+  // a saved project's estimate (built by flReno.estimateEntry)
+  function sendProjectEstimate(e){
+    return sendEstimate(e.id, e.total, e.property, e.label, { basis:e.basis, reno_project_id:e.reno_project_id });
   }
 
-  // per-role tools — the Connections platform standard, consumed here first
+  // per-role tools — the Connections platform standard. With nothing connected each role says so.
   fetch('../../../data/STUB_CONNECTIONS.json',{cache:'no-store'})
     .then(function(r){ if(!r.ok) throw 0; return r.json(); })
     .then(function(d){
       var t = d.tools||{}, icons = {'architect-cad':'📐','takeoff':'📏','stager':'🛋️'};
       document.getElementById('role-tools').innerHTML = Object.keys(t).filter(function(k){ return k!=='_note'; }).map(function(k){
         var r = t[k];
-        var conn = (r.connected||[]).map(function(x){ return '<div class="toolrow on"><span class="tdot"></span>'+esc2(x)+' <span class="pill rg">CONNECTED</span></div>'; }).join('');
+        var connected = r.connected||[];
+        var conn = connected.length
+          ? connected.map(function(x){ return '<div class="toolrow on"><span class="tdot"></span>'+esc2(x)+' <span class="pill rg">CONNECTED</span></div>'; }).join('')
+          : '<div class="toolrow"><span class="tdot"></span><span class="off">NOT CONNECTED</span></div>';
         var sugg = (r.suggested&&r.suggested.length)
           ? '<div class="toolrow"><span class="tdot"></span>Suggested: '+r.suggested.map(esc2).join(' · ')+' <button class="xref" type="button" onclick="flOpen(\'connections\')" title="Open Connections — pick one, it moves to connected">connect</button></div>' : '';
         return '<div class="role"><h5>'+(icons[k]||'🧰')+' '+esc2(r.employee)+' — '+esc2(r.role)+'</h5>'+conn+sugg+'</div>';
@@ -166,7 +267,7 @@
     })
     .catch(function(){ document.getElementById('role-tools').innerHTML='<div class="small dim">Tool record not reachable — roles render when Connections is back.</div>'; });
 
-  // send the budget the person typed (refuses an empty or non-positive figure; nothing is assumed)
+  // quick budget: send the budget the person typed (refuses an empty or non-positive figure; nothing is assumed)
   document.getElementById('br-send').addEventListener('click', function(){
     var n = Number(fieldVal('br-budget'));
     var msgEl = document.getElementById('budgetnote');
@@ -176,30 +277,444 @@
     flOpen('deal-analyzer');
   });
 
-  // material price compare — through the ONE ingestion layer. With no connected source there are
-  // no rows, and the tile says so instead of showing sample prices.
-  FLIngest.request('materials').then(function(res){
-    var rows = (res && res.rows) || [];
-    if(!rows.length){
-      document.getElementById('materials').innerHTML='<div class="small dim">Material prices are not connected yet. No prices are shown until a real source is connected.</div>';
+  // material prices — switched off until a source is chosen: nothing is fetched and the tile says so.
+  // With the switch on they come through the ONE ingestion layer, stamped with their source.
+  function renderMaterials(){
+    var box = document.getElementById('materials');
+    if(!RENO_SWITCHES.material_feed || !window.FLIngest){
+      box.innerHTML='<div class="small dim">Material prices are not connected yet. No prices are shown until a real source is connected.</div>';
       return;
     }
-    var cols = [];
-    rows.forEach(function(r){ Object.keys(r.prices||{}).forEach(function(k){ if(cols.indexOf(k)<0) cols.push(k); }); });
-    var html = '<table><tr><th>ITEM</th>'+cols.map(function(c){ return '<th>'+esc2(String(c).toUpperCase())+'</th>'; }).join('')+'</tr>'+
-      rows.map(function(r){
-        var p = r.prices||{};
-        var vals = cols.map(function(c){ return p[c]; }).filter(function(v){ return v!=null; });
-        var min = vals.length ? Math.min.apply(null, vals) : null;
-        return '<tr><td>'+esc2(r.item)+'</td>'+cols.map(function(c){
-          var v = p[c];
-          if(v==null) return '<td class="muted">—</td>';
-          var t = '$'+esc2(Number(v).toLocaleString());
-          return '<td>'+(v===min?'<b style="color:var(--green)">'+t+'</b>':t)+'</td>';
-        }).join('')+'</tr>';
-      }).join('')+'</table>'+FLIngest.stamp(res);
-    document.getElementById('materials').innerHTML = html;
-  }).catch(function(){ document.getElementById('materials').innerHTML='<div class="small dim">Material prices are not connected yet.</div>'; });
+    document.getElementById('materials-state').textContent = 'CONNECTED';
+    FLIngest.request('materials').then(function(res){
+      var rows = (res && res.rows) || [];
+      if(!rows.length){ box.innerHTML='<div class="small dim">No material prices came back from the connected source.</div>'; return; }
+      var cols = [];
+      rows.forEach(function(r){ Object.keys(r.prices||{}).forEach(function(k){ if(cols.indexOf(k)<0) cols.push(k); }); });
+      box.innerHTML = '<table><tr><th>ITEM</th>'+cols.map(function(c){ return '<th>'+esc2(String(c).toUpperCase())+'</th>'; }).join('')+'</tr>'+
+        rows.map(function(r){
+          var p = r.prices||{};
+          var vals = cols.map(function(c){ return p[c]; }).filter(function(v){ return v!=null; });
+          var min = vals.length ? Math.min.apply(null, vals) : null;
+          return '<tr><td>'+esc2(r.item)+'</td>'+cols.map(function(c){
+            var v = p[c];
+            if(v==null) return '<td class="muted">—</td>';
+            var t = '$'+esc2(Number(v).toLocaleString());
+            return '<td>'+(v===min?'<b style="color:var(--green)">'+t+'</b>':t)+'</td>';
+          }).join('')+'</tr>';
+        }).join('')+'</table>'+FLIngest.stamp(res);
+    }).catch(function(){ box.innerHTML='<div class="small dim">Material prices could not be read from the connected source.</div>'; });
+  }
+  renderMaterials();
+</script>
+<script>
+  /* ═══ Renovation projects (live): list, editor, estimate against actual, jobs, photos ═══
+     All calls go through fl-api-reno.js beside this page (flReno → the shared flApi.callX). Every value drawn into the
+     page goes through esc(); inputs are filled through .value, never through markup. */
+  (function(){
+    var R = window.flReno;
+    var PROJECTS = [], PROPS = [], ENTITIES = [], CUR = null, JOBS = [], ROLL = null, LINE_ROWS = [];
+    var STATUS_WORDS = { planned:'Planned', active:'In progress', on_hold:'On hold', complete:'Done' };
+    var JOB_WORDS = { open:'Open', in_progress:'In progress', awaiting_vendor:'Waiting on vendor', done:'Done' };
+
+    function $(id){ return document.getElementById(id); }
+    function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+    function money(n){ return R ? R.money(n) : '—'; }
+    function show(id, on){ var el=$(id); if(el) el.style.display = on ? '' : 'none'; }
+    function setMsg(id, html){ var el=$(id); if(el) el.innerHTML = html; }
+    function signedIn(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+    function propLabel(id){
+      if(!id) return '';
+      for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address || PROPS[i].name || 'property'; }
+      return 'a linked property';
+    }
+    function failWords(r, verb){
+      var s = r ? r.status : 0;
+      if(s===0) return signedIn() ? 'No answer came back from the server — check your connection and try again. Nothing was '+verb+'.' : 'Your session ended — sign in again. Nothing was '+verb+'.';
+      if(s===401) return 'Your session ended — sign in again. Nothing was '+verb+'.';
+      if(s===403) return 'You do not have permission to do that here (view-only access, or the owner has not given you this company). Nothing was '+verb+'.';
+      if(s===404) return 'That record is no longer there (it may have been deleted). Nothing was '+verb+'.';
+      if(s===422) return 'Some of the details were not accepted'+detailOf(r)+'. Nothing was '+verb+'.';
+      if(s===503) return 'This needs a database update that has not been applied yet. Nothing was '+verb+'.';
+      return 'The server answered with an error ('+s+'). Nothing was '+verb+'.';
+    }
+    function detailOf(r){
+      var d = r && r.data && r.data.detail;
+      if(typeof d==='string') return ': '+d;
+      if(Array.isArray(d) && d[0] && d[0].msg) return ': '+String(d[0].msg).replace(/^Value error, /,'');
+      return '';
+    }
+
+    function showAuth(kind){
+      show('rp-live', false); show('rp-auth', true);
+      var box=$('rp-auth');
+      if(kind==='no-access'){
+        box.innerHTML='<div class="section-label">NO ACCESS YET</div><div class="small">You don\'t have access to any companies yet.<br>Ask the owner of this account to give you access.</div>';
+        return;
+      }
+      var expired = window.flApi && flApi.authExpired && flApi.authExpired();
+      box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div><div class="small">'+
+        (expired?'Your session expired. <b>Sign in again</b> to see your renovation projects.':'<b>Sign in to the Command Center</b> to see and manage your renovation projects.')+'</div>';
+    }
+
+    // ── list ──
+    function estimateCell(p){
+      var e = R.estimateFor(p);
+      if(e.total===null) return '<span class="muted">not set</span>';
+      return esc(money(e.total))+' <span class="small muted">('+esc(e.basis)+')</span>';
+    }
+    function renderKpis(){
+      var n = function(s){ return PROJECTS.filter(function(p){ return p.status===s; }).length; };
+      var known = PROJECTS.map(function(p){ return R.estimateFor(p).total; }).filter(function(t){ return t!==null; });
+      var sum = known.reduce(function(a,b){ return a+b; }, 0);
+      $('rp-kpis').innerHTML =
+        '<div class="rule '+(n('active')?'ry':'rg')+'"><div class="rn">IN PROGRESS</div><div class="rv">'+n('active')+'</div><div class="rt">projects</div></div>'+
+        '<div class="rule rg"><div class="rn">PLANNED</div><div class="rv">'+n('planned')+'</div><div class="rt">projects</div></div>'+
+        '<div class="rule rg"><div class="rn">DONE</div><div class="rv">'+n('complete')+'</div><div class="rt">projects</div></div>'+
+        '<div class="rule rg"><div class="rn">ESTIMATES</div><div class="rv">'+(known.length?esc(money(sum)):'—')+'</div><div class="rt">'+
+          (known.length ? 'across '+known.length+' of '+PROJECTS.length+' project'+(PROJECTS.length===1?'':'s') : 'none entered yet')+'</div></div>';
+    }
+    function renderList(){
+      renderKpis();
+      if(!PROJECTS.length){
+        show('rp-table', false);
+        setMsg('rp-list-msg', 'No renovation projects yet. Start one with <b>+ New project</b>.');
+        show('rp-list-msg', true);
+        return;
+      }
+      show('rp-list-msg', false); show('rp-table', true);
+      $('rp-rows').innerHTML = PROJECTS.map(function(p){
+        var dates = [p.start_date, p.target_end_date].filter(Boolean).map(esc).join(' → ') || '<span class="muted">—</span>';
+        return '<tr><td style="font-weight:700">'+esc(p.name)+'</td>'+
+          '<td class="small">'+(p.property_id?esc(propLabel(p.property_id)):'<span class="muted">—</span>')+'</td>'+
+          '<td>'+esc(STATUS_WORDS[p.status]||p.status)+'</td>'+
+          '<td>'+estimateCell(p)+'</td>'+
+          '<td class="small">'+dates+'</td>'+
+          '<td><button class="xref" type="button" data-act="open" data-id="'+esc(p.id)+'">Open</button></td></tr>';
+      }).join('');
+    }
+
+    // ── editor ──
+    function fillSelects(){
+      $('rp_property').innerHTML = '<option value="">— no property yet —</option>'+PROPS.map(function(p){
+        return '<option value="'+esc(p.id)+'">'+esc(p.address||p.name||'property')+'</option>'; }).join('');
+      $('rp_entity').innerHTML = '<option value="">— not tied to a company (only you will see it) —</option>'+ENTITIES.map(function(e){
+        return '<option value="'+esc(e.code)+'">'+esc(e.name||e.code)+' ('+esc(e.code)+')</option>'; }).join('');
+    }
+    function actualsHidden(){ return !!(ROLL && ROLL.amounts_visible===false); }
+    function renderLines(){
+      var hidden = actualsHidden();
+      $('rp-lines').innerHTML = LINE_ROWS.map(function(r, i){
+        return '<tr><td><input data-line="label" data-i="'+i+'" maxlength="200" placeholder="e.g. Cabinets"></td>'+
+          '<td><input data-line="est" data-i="'+i+'" inputmode="decimal" placeholder="unknown"></td>'+
+          '<td><input data-line="actual" data-i="'+i+'" inputmode="decimal" placeholder="'+(hidden?'limited':'none')+'"'+(hidden?' disabled title="Actual costs are limited to people with access to financial figures"':'')+'></td>'+
+          '<td><button class="xref" type="button" data-act="drop-line" data-i="'+i+'" title="Remove this line">✕</button></td></tr>';
+      }).join('') || '<tr><td colspan="4" class="small muted">No lines yet.</td></tr>';
+      document.querySelectorAll('#rp-lines input[data-line]').forEach(function(inp){
+        var r = LINE_ROWS[+inp.getAttribute('data-i')] || {};
+        inp.value = r[inp.getAttribute('data-line')] || '';
+      });
+      linesTotal();
+    }
+    function readLineInputs(){
+      document.querySelectorAll('#rp-lines input[data-line]').forEach(function(inp){
+        var r = LINE_ROWS[+inp.getAttribute('data-i')];
+        if(r) r[inp.getAttribute('data-line')] = inp.value;
+      });
+    }
+    function linesTotal(){
+      var c = R.cleanLines(LINE_ROWS.map(function(r){ return { label:r.label, est:r.est }; }));
+      var t = R.lineEstTotal(c.lines);
+      setMsg('rp-lines-total', t===null ? '' : 'Line estimates total '+esc(money(t)));
+    }
+    function openEditor(p){
+      CUR = p || null; ROLL = null; JOBS = [];
+      $('rp-ed-title').textContent = p ? 'PROJECT — '+String(p.name||'').toUpperCase() : 'NEW PROJECT';
+      $('rp_name').value = p ? (p.name||'') : '';
+      $('rp_property').value = p && p.property_id ? p.property_id : '';
+      $('rp_entity').value = p && p.entity_code ? p.entity_code : '';
+      $('rp_status').value = p ? (p.status||'planned') : 'planned';
+      $('rp_tier').value = p && p.cost_tier ? p.cost_tier : '';
+      $('rp_budget').value = p && typeof p.budget==='number' ? String(p.budget) : '';
+      $('rp_start').value = p && p.start_date ? p.start_date : '';
+      $('rp_end').value = p && p.target_end_date ? p.target_end_date : '';
+      $('rp_notes').value = p && p.notes ? p.notes : '';
+      var lines = p && p.details && Array.isArray(p.details.lines) ? p.details.lines : [];
+      LINE_ROWS = lines.map(function(l){ return { id:l.id, label:l.label||'',
+        est: typeof l.est==='number' ? String(l.est) : '',
+        actual: typeof l.actual_override==='number' ? String(l.actual_override) : '' }; });
+      if(!LINE_ROWS.length) LINE_ROWS.push({ label:'', est:'', actual:'' });
+      renderLines();
+      setMsg('rp-msg', ''); setMsg('rp-send-msg', ''); setMsg('rj-msg', ''); setMsg('rp-photo-msg', '');
+      show('rp-del', !!p); show('rp-editor', true); show('rp-detail', !!p);
+      if(p) loadDetail();
+    }
+    function closeEditor(){ CUR = null; show('rp-editor', false); show('rp-detail', false); }
+
+    function payloadFromForm(){
+      readLineInputs();
+      var name = $('rp_name').value.trim();
+      if(!name) return { error:'A project name is required.' };
+      var budget = R.parseMoney($('rp_budget').value);
+      if(budget.error) return { error:'The overall budget must be an amount of 0 or more.' };
+      var start = $('rp_start').value || null, end = $('rp_end').value || null;
+      if(start && end && end < start) return { error:'The target finish cannot be before the start date.' };
+      var hidden = actualsHidden();
+      var cl = R.cleanLines(LINE_ROWS.map(function(r){
+        var row = { id:r.id, label:r.label, est:r.est };
+        if(!hidden) row.actual = r.actual;
+        return row;
+      }));
+      if(cl.errors.length) return { error: cl.errors.join(' ') };
+      var details = {};
+      if(CUR && CUR.details && typeof CUR.details==='object'){ for(var k in CUR.details){ if(Object.prototype.hasOwnProperty.call(CUR.details,k)) details[k]=CUR.details[k]; } }
+      details.lines = cl.lines;
+      var body = { name:name, status:$('rp_status').value||'planned', budget:budget.value,
+        cost_tier:$('rp_tier').value||null, start_date:start, target_end_date:end,
+        notes:$('rp_notes').value.trim()||null, details:details,
+        property_id:$('rp_property').value||null, entity_code:$('rp_entity').value||null };
+      if(!CUR){   // a new project: leave unset fields out instead of sending nulls
+        Object.keys(body).forEach(function(k){ if(body[k]===null) delete body[k]; });
+      } else {    // an edit: send only what changed, so a field the caller cannot touch is not re-sent
+        ['property_id','entity_code'].forEach(function(k){ if((CUR[k]||null)===(body[k]||null)) delete body[k]; });
+      }
+      return { body: body };
+    }
+    function save(){
+      var f = payloadFromForm();
+      if(f.error){ setMsg('rp-msg', '<span class="err">'+esc(f.error)+'</span>'); return; }
+      setMsg('rp-msg', 'Saving…');
+      var call = CUR ? R.update(CUR.id, f.body) : R.create(f.body);
+      call.then(function(r){
+        if(!r || !r.ok){ setMsg('rp-msg', '<span class="err">'+esc(failWords(r,'saved'))+'</span>'); return; }
+        var p = r.data, found = false;
+        PROJECTS = PROJECTS.map(function(x){ if(x.id===p.id){ found=true; return p; } return x; });
+        if(!found) PROJECTS.unshift(p);
+        renderList();
+        openEditor(p);
+        setMsg('rp-msg', '<span class="ok">✓ Saved.</span>');
+      });
+    }
+    function del(){
+      if(!CUR) return;
+      if(!window.confirm('Delete the project "'+CUR.name+'"? Its jobs stay on Maintenance, no longer tied to a project.')) return;
+      var id = CUR.id;
+      R.del(id).then(function(r){
+        if(!r || !r.ok){ setMsg('rp-msg', '<span class="err">'+esc(failWords(r,'deleted'))+'</span>'); return; }
+        PROJECTS = PROJECTS.filter(function(x){ return x.id!==id; });
+        closeEditor(); renderList();
+        setMsg('rp-list-msg', '<span class="ok">✓ Project deleted.</span>'); show('rp-list-msg', true);
+      });
+    }
+
+    // ── detail: roll-up, jobs, photos ──
+    function loadDetail(){
+      var p = CUR; if(!p) return;
+      setMsg('rp-rollup', 'Loading…'); setMsg('rp-jobs', 'Loading…');
+      var prop = p.property_id ? ' and linked to '+esc(propLabel(p.property_id)) : '';
+      setMsg('rp-drop-prop', prop);
+      Promise.all([R.rollup(p.id), R.jobs(p.id)]).then(function(out){
+        if(CUR!==p) return;                                  // another project was opened meanwhile
+        var roll = out[0], jobs = out[1];
+        ROLL = roll && roll.ok ? roll.data : null;
+        JOBS = jobs && jobs.ok && Array.isArray(jobs.data) ? jobs.data : [];
+        renderRollup(roll); renderJobs(jobs);
+        if(actualsHidden()){ readLineInputs(); renderLines(); }
+      });
+      loadPhotos();
+    }
+    function signed(n){ if(n===null||n===undefined) return '—'; var t=esc(money(Math.abs(n))); return n<0?'<span class="neg">'+t+' over</span>':'<span class="pos">'+t+' under</span>'; }
+    function renderRollup(r){
+      if(!r || !r.ok){
+        setMsg('rp-rollup', r && r.status===503
+          ? '<span class="err">The cost roll-up needs a database update that has not been applied yet.</span> Your project and its lines are saved; costs will show here once it is applied.'
+          : '<span class="err">'+esc(failWords(r,'changed').replace(' Nothing was changed.',''))+'</span>');
+        return;
+      }
+      var d = r.data, hidden = d.amounts_visible===false;
+      var est = d.estimate_total===null ? 'not set' : esc(money(d.estimate_total));
+      var basis = d.estimate_basis==='lines' ? 'from the line items' : d.estimate_basis==='budget' ? 'the overall budget' : 'add line items or a budget';
+      var html = '<div class="ruleg" style="margin-top:6px">'+
+        '<div class="rule rg"><div class="rn">ESTIMATE</div><div class="rv">'+est+'</div><div class="rt">'+esc(basis)+'</div></div>'+
+        '<div class="rule rg"><div class="rn">ACTUAL SO FAR</div><div class="rv">'+(hidden?'limited':esc(money(d.actual_total)))+'</div><div class="rt">'+
+          (hidden?'needs access to financial figures':(d.bill_count+' bill'+(d.bill_count===1?'':'s')+' on '+d.job_count+' job'+(d.job_count===1?'':'s')))+'</div></div>'+
+        '<div class="rule '+(hidden||d.variance===null?'rg':(d.variance<0?'rr':'rg'))+'"><div class="rn">DIFFERENCE</div><div class="rv">'+(hidden?'limited':(d.variance===null?'—':signed(d.variance)))+'</div><div class="rt">estimate minus actual</div></div>'+
+        '<div class="rule rg"><div class="rn">PAID / UNPAID</div><div class="rv" style="font-size:14px">'+(hidden?'limited':esc(money(d.paid_total))+' / '+esc(money(d.unpaid_total)))+'</div><div class="rt">bills only</div></div>'+
+        '</div>';
+      if(hidden) html += '<div class="small muted">Actual costs are limited to people with access to financial figures. Ask the owner if you need them. Estimates are shown.</div>';
+      if(d.bills_without_amount) html += '<div class="small muted">'+d.bills_without_amount+' bill'+(d.bills_without_amount===1?' has':'s have')+' no amount yet, so the actual is not complete.</div>';
+      if(d.lines && d.lines.length){
+        html += '<table style="margin-top:8px"><thead><tr><th>LINE</th><th>ESTIMATE</th><th>ACTUAL</th><th>DIFFERENCE</th><th>JOBS</th></tr></thead><tbody>'+
+          d.lines.map(function(l){
+            var act = hidden ? 'limited' : l.actual_source==='none' ? '<span class="muted">no job yet</span>'
+              : esc(money(l.actual))+(l.actual_source==='override'?' <span class="small muted">(entered)</span>':'');
+            return '<tr><td>'+esc(l.label)+'</td><td>'+(l.est===null?'<span class="muted">unknown</span>':esc(money(l.est)))+'</td><td>'+act+'</td>'+
+              '<td>'+(hidden?'limited':signed(l.variance))+'</td><td>'+l.job_count+'</td></tr>';
+          }).join('')+
+          (d.unlined_actual!==null||hidden&&d.jobs.some(function(j){ return !j.line_id; })
+            ? '<tr><td class="muted">Jobs not tied to a line</td><td>—</td><td>'+(hidden?'limited':esc(money(d.unlined_actual)))+'</td><td>—</td><td>'+d.jobs.filter(function(j){ return !j.line_id; }).length+'</td></tr>' : '')+
+          '</tbody></table>';
+      }
+      html += '<div class="small muted" style="margin-top:6px">Counts '+esc(d.covers||'the jobs and bills you can see')+'.</div>';
+      setMsg('rp-rollup', html);
+    }
+    function jobActual(id){
+      if(!ROLL || !ROLL.jobs) return null;
+      for(var i=0;i<ROLL.jobs.length;i++){ if(ROLL.jobs[i].id===id) return ROLL.jobs[i]; }
+      return null;
+    }
+    function renderJobs(r){
+      if(!r || !r.ok){ setMsg('rp-jobs', '<span class="err">'+esc(failWords(r,'changed').replace(' Nothing was changed.',''))+'</span>'); return; }
+      if(!JOBS.length){ setMsg('rp-jobs', 'No jobs on this project yet. Add one below, or use <b>Seed line items</b> to open one job per budget line.'); return; }
+      var hidden = actualsHidden();
+      setMsg('rp-jobs', '<table><thead><tr><th>JOB</th><th>STATUS</th><th>ESTIMATED</th><th>BILLED</th><th>DUE</th></tr></thead><tbody>'+
+        JOBS.map(function(j){
+          var a = jobActual(j.id);
+          var billed = !a ? '—' : hidden ? 'limited' : a.bill_count ? esc(money(a.actual))+' <span class="small muted">('+a.bill_count+')</span>' : '<span class="muted">no bills</span>';
+          return '<tr><td>'+esc((j.details&&j.details.summary)||'(no summary)')+'</td><td>'+esc(JOB_WORDS[j.status]||j.status||'Open')+'</td>'+
+            '<td>'+(typeof j.est_cost==='number'?esc(money(j.est_cost)):'<span class="muted">unknown</span>')+'</td><td>'+billed+'</td><td>'+esc(j.due||'—')+'</td></tr>';
+        }).join('')+'</tbody></table>');
+    }
+    function jobBase(){
+      var w = { reno_project_id: CUR.id, status:'open' };
+      if(CUR.property_id) w.property_id = CUR.property_id;
+      if(CUR.entity_code) w.entity_code = CUR.entity_code;
+      return w;
+    }
+    function addJob(){
+      if(!CUR) return;
+      var summary = $('rj_summary').value.trim();
+      if(!summary){ setMsg('rj-msg', '<span class="err">Say what needs doing first.</span>'); return; }
+      var cost = R.parseMoney($('rj_cost').value);
+      if(cost.error){ setMsg('rj-msg', '<span class="err">The estimated cost must be an amount of 0 or more.</span>'); return; }
+      var w = jobBase();
+      w.details = { summary: summary, source: 'build-renovate' };
+      if(cost.value!==null) w.est_cost = cost.value;
+      if($('rj_due').value) w.due = $('rj_due').value;
+      setMsg('rj-msg', 'Adding…');
+      R.addJob(w).then(function(r){
+        if(!r || !r.ok){ setMsg('rj-msg', '<span class="err">'+esc(failWords(r,'added'))+'</span>'); return; }
+        $('rj_summary').value=''; $('rj_cost').value=''; $('rj_due').value='';
+        setMsg('rj-msg', '<span class="ok">✓ Job added.</span>');
+        loadDetail();
+      });
+    }
+    function seed(){
+      if(!CUR) return;
+      var plan = R.seedPlan(CUR, JOBS);
+      if(!plan.length){
+        var hasLines = CUR.details && Array.isArray(CUR.details.lines) && CUR.details.lines.length;
+        setMsg('rj-msg', hasLines ? 'Every saved budget line already has a job. Nothing new was opened.' : 'This project has no saved budget lines yet. Add lines and save the project first.');
+        return;
+      }
+      setMsg('rj-msg', 'Opening '+plan.length+' job'+(plan.length===1?'':'s')+'…');
+      var made = 0, bad = null, i = 0;
+      (function next(){
+        if(i>=plan.length){
+          setMsg('rj-msg', bad ? '<span class="err">'+made+' of '+plan.length+' jobs opened. '+esc(failWords(bad,'opened for the rest'))+'</span>'
+                               : '<span class="ok">✓ '+made+' job'+(made===1?'':'s')+' opened from the budget lines</span> (estimates carried as estimated cost; no money moved).');
+          loadDetail(); return;
+        }
+        R.addJob(plan[i++]).then(function(r){ if(r && r.ok) made++; else if(!bad) bad = r || {status:0}; next(); });
+      })();
+    }
+    function sendToAnalyzer(){
+      if(!CUR) return;
+      var entry = R.estimateEntry(CUR, propLabel(CUR.property_id));
+      if(!entry){ setMsg('rp-send-msg', '<span class="err">Add line-item estimates or an overall budget and save first. Nothing was sent.</span>'); return; }
+      sendProjectEstimate(entry);
+      setMsg('rp-send-msg', '<span class="ok">✓ Sent '+esc(money(entry.total))+' ('+esc(entry.basis)+') — Deal Analyzer, Reserves &amp; Sell/Exit read it.</span>');
+      flOpen('deal-analyzer');
+    }
+    function loadPhotos(){
+      var p = CUR; if(!p) return;
+      R.photos(p).then(function(r){
+        if(CUR!==p) return;
+        if(!r || !r.ok){ setMsg('rp-photos', r && r.status===0 && !signedIn() ? '' : 'Photos could not be listed right now.'); return; }
+        setMsg('rp-photos', r.data.length
+          ? '<div class="dropq">'+r.data.map(function(d){ return '<span class="dqi">📷 '+esc(d.name)+' <i>'+esc(String(d.uploaded_at||'').slice(0,10))+'</i></span>'; }).join('')+'</div>'
+          : 'No photos on this project yet.');
+      });
+    }
+    function uploadPhotos(files){
+      var p = CUR, todo = Array.prototype.slice.call(files||[]).filter(Boolean);
+      if(!p || !todo.length) return;
+      setMsg('rp-photo-msg', 'Uploading…');
+      Promise.all(todo.map(function(f){ return R.uploadPhoto(f, p); })).then(function(res){
+        var okN = res.filter(function(x){ return x.ok; }).length;
+        var linkedN = res.filter(function(x){ return x.linked; }).length;
+        var badR = res.filter(function(x){ return !x.ok; })[0];
+        var words = okN===todo.length ? '<span class="ok">✓ '+okN+' file'+(okN===1?'':'s')+' stored</span>'
+          : badR && badR.status===413 ? '<span class="err">A file is over the 25 MB limit.</span> '+okN+' stored.'
+          : '<span class="err">'+(todo.length-okN)+' upload'+(todo.length-okN===1?'':'s')+' failed.</span> '+okN+' stored.';
+        if(okN && p.property_id && linkedN<okN) words += ' Some could not be linked to the property; they are still in Document Navigator.';
+        setMsg('rp-photo-msg', words);
+        loadPhotos();
+      });
+    }
+
+    // ── events (delegated; data attributes only, nothing in inline handlers) ──
+    document.addEventListener('click', function(ev){
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+      if(!b) return;
+      var act = b.getAttribute('data-act');
+      if(act==='new'){ openEditor(null); }
+      else if(act==='open'){ var id=b.getAttribute('data-id'); for(var i=0;i<PROJECTS.length;i++){ if(PROJECTS[i].id===id){ openEditor(PROJECTS[i]); break; } } }
+      else if(act==='close'){ closeEditor(); }
+      else if(act==='save'){ save(); }
+      else if(act==='delete'){ del(); }
+      else if(act==='add-line'){ readLineInputs(); LINE_ROWS.push({ label:'', est:'', actual:'' }); renderLines(); }
+      else if(act==='drop-line'){ readLineInputs(); LINE_ROWS.splice(+b.getAttribute('data-i'),1); renderLines(); }
+      else if(act==='add-job'){ addJob(); }
+      else if(act==='seed'){ seed(); }
+      else if(act==='send'){ sendToAnalyzer(); }
+      else if(act==='pick-photo'){ var fi=$('rp-file'); if(fi) fi.click(); }
+    });
+    document.addEventListener('input', function(ev){
+      var t = ev.target;
+      if(t && t.getAttribute && t.getAttribute('data-line')){ readLineInputs(); linesTotal(); }
+    });
+    document.addEventListener('change', function(ev){
+      var t = ev.target;
+      if(t && t.id==='rp-file'){ uploadPhotos(t.files); t.value=''; }
+    });
+    var dz = $('rp-drop');
+    if(dz && dz.addEventListener){
+      dz.addEventListener('dragover', function(e){ e.preventDefault(); dz.classList.add('hot'); });
+      dz.addEventListener('dragleave', function(){ dz.classList.remove('hot'); });
+      dz.addEventListener('drop', function(e){ e.preventDefault(); dz.classList.remove('hot'); uploadPhotos((e.dataTransfer&&e.dataTransfer.files)||[]); });
+    }
+
+    // ── start ──
+    function start(){
+      if(!R){ show('rp-live', false); return; }
+      if(!signedIn()){ showAuth('signed-out'); return; }
+      show('rp-auth', false); show('rp-live', true);
+      Promise.all([
+        R.list(),
+        window.flProperties ? flProperties.list() : Promise.resolve([]),
+        window.flEntities ? flEntities.list() : Promise.resolve([])
+      ]).then(function(out){
+        var list = out[0];
+        if(!list || !list.ok){
+          if(list && list.status===403){ showAuth('no-access'); return; }
+          if(!signedIn() || (list && list.status===401)){ showAuth('signed-out'); return; }
+          setMsg('rp-list-msg', '<span class="err">'+(list && list.status===503
+            ? 'Renovation projects need a database update that has not been applied yet.'
+            : esc(failWords(list,'changed').replace(' Nothing was changed.','')))+'</span>');
+          return;
+        }
+        PROJECTS = Array.isArray(list.data) ? list.data : [];
+        PROPS = Array.isArray(out[1]) ? out[1] : []; ENTITIES = Array.isArray(out[2]) ? out[2] : [];
+        fillSelects(); renderList();
+        var want = null;                                     // ?reno_project_id= opens that project
+        try{ want = new URLSearchParams(window.location.search).get('reno_project_id'); }catch(e){}
+        if(want){ for(var i=0;i<PROJECTS.length;i++){ if(PROJECTS[i].id===want){ openEditor(PROJECTS[i]); break; } } }
+      });
+    }
+    window.__flRenoTile = { start: start, state: function(){ return { PROJECTS:PROJECTS, CUR:CUR, JOBS:JOBS, ROLL:ROLL, LINE_ROWS:LINE_ROWS }; } };
+    start();
+  })();
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'build-renovate'});</script>
