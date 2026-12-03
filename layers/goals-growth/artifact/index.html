@@ -61,9 +61,9 @@
   </div>
 
   <div class="card" data-view-section="milestones">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">TARGET DATES ON YOUR CALENDAR</div>
+    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">TARGET DATES</div>
     <div id="gl-miles"></div>
-    <div class="small dim" style="margin-top:8px">A goal with a target date shows on the Calendar as a dated item. Marking it met or setting it aside takes it off; deleting the goal removes it. <button class="xref" type="button" data-open="calendar">Open Calendar</button></div>
+    <div class="small dim" style="margin-top:8px">A goal you add or change from now on shows its target date on the Calendar. A goal saved before this update shows there once you edit and save it. Marking a goal met or setting it aside takes it off; deleting the goal removes it. <button class="xref" type="button" data-open="calendar">Open Calendar</button></div>
   </div>
 
   <div class="small dim" style="margin-top:10px">Progress is worked out when you open this screen, from your bank activity and Portfolio facts, and is never stored. NOI and revenue count this year so far. Next-deal readiness compares the cash you hold above your liquidity reserve with 25% of the target price in your Deal Finder buy box, and checks that no capital rule is red (a working formula until the owner settles one). <button class="xref" type="button" data-open="capital-rules">Financial Health</button></div>
@@ -92,7 +92,7 @@
   // made up: signed out, refused, unreachable and "needs a database update" each say so.
   (function(){
     var G = window.flGoals, esc = G.esc;
-    var rows = [], byId = {}, progress = null, names = {}, editing = null, busy = false;
+    var rows = [], byId = {}, progress = null, names = {}, ents = [], editing = null, busy = false;
     function $(id){ return document.getElementById(id); }
     function signedIn(){ try{ return !!(window.flApi && flApi.authed()); }catch(e){ return false; } }
 
@@ -132,7 +132,7 @@
       return Promise.all([G.list(), G.progress(),
         (window.flEntities && flEntities.listX) ? flEntities.listX() : Promise.resolve({ok:false,status:0,data:null})])
         .then(function(res){
-          var list = res[0], prog = res[1], ents = res[2];
+          var list = res[0], prog = res[1], entsRes = res[2];
           if (!list.ok) {
             showState(esc(G.errorWords(list, signedIn())));
             rows = []; progress = null; $('gl-summary').innerHTML=''; render();
@@ -142,15 +142,9 @@
           byId = {}; rows.forEach(function(r){ byId[r.id] = r; });
           progress = prog.ok ? prog.data : null;
           names = {};
-          var opts = '<option value="">Whole portfolio (all my companies)</option>';
-          if (ents.ok && Array.isArray(ents.data)) {
-            ents.data.forEach(function(e){
-              if (!e || !e.code || e.active === false) return;
-              names[e.code] = e.name || e.code;
-              opts += '<option value="'+esc(e.code)+'">'+esc(e.name || e.code)+'</option>';
-            });
-          }
-          $('gl-entity').innerHTML = opts;
+          ents = (entsRes.ok && Array.isArray(entsRes.data)) ? entsRes.data : [];
+          ents.forEach(function(e){ if (e && e.code && e.active !== false) names[e.code] = e.name || e.code; });
+          $('gl-entity').innerHTML = G.entityOptionsHtml(ents, null);
           showState(prog.ok ? '' : 'Progress could not be worked out just now: ' + esc(G.errorWords(prog, true)));
           if (!prog.ok) $('gl-summary').innerHTML = '';
           render();
@@ -164,6 +158,8 @@
       $('gl-metric').value = row ? (row.metric || '') : 'doors';
       $('gl-target').value = row && row.target_value != null ? row.target_value : '';
       $('gl-date').value = row && row.target_date ? String(row.target_date).slice(0,10) : '';
+      // the goal's own company is always an option, even when the list no longer carries it (C-1)
+      $('gl-entity').innerHTML = G.entityOptionsHtml(ents, row && row.entity_code ? row.entity_code : null);
       $('gl-entity').value = row && row.entity_code ? row.entity_code : '';
       $('gl-notes').value = row ? (row.notes || '') : '';
       $('gl-form-msg').textContent = ''; $('gl-form-msg').className = 'gl-msg';
@@ -178,8 +174,11 @@
       var built = G.buildPayload({ title:$('gl-title').value, metric:$('gl-metric').value, target:$('gl-target').value,
         target_date:$('gl-date').value, entity_code:$('gl-entity').value, notes:$('gl-notes').value });
       if (!built.ok) { formMsg(built.error, true); return; }
+      // an edit sends only the fields the person changed (C-1/S-1); nothing changed = nothing sent
+      var patch = editing ? G.editPatch(byId[editing], built.payload) : null;
+      if (patch && !Object.keys(patch).length) { closeForm(); return; }
       busy = true; formMsg('Saving…');
-      var call = editing ? G.update(editing, built.payload) : G.create(built.payload);
+      var call = editing ? G.update(editing, patch) : G.create(built.payload);
       call.then(function(r){
         busy = false;
         if (!r.ok) { formMsg(G.errorWords(r, signedIn()), true); return; }

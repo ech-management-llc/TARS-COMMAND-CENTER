@@ -106,6 +106,43 @@
     } };
   }
 
+  // EDIT sends only what the person changed (fix round 1, C-1/S-1). Resending the whole form let a
+  // company missing from the "For" list (retired, access removed, or the list failed to load) go
+  // out as entity_code null and quietly move the goal to the whole portfolio. `row` = the goal as
+  // read from /api/goals, `payload` = buildPayload(...).payload. {} means nothing changed.
+  function editPatch(row, payload) {
+    row = row || {}; payload = payload || {};
+    var was = {
+      title: row.title == null ? '' : String(row.title),
+      metric: row.metric || null,
+      target_value: row.metric ? num(row.target_value) : null,
+      target_date: row.target_date ? String(row.target_date).slice(0, 10) : null,
+      entity_code: row.entity_code || null,
+      notes: row.notes == null || String(row.notes).trim() === '' ? null : String(row.notes).trim()
+    };
+    var out = {};
+    Object.keys(was).forEach(function (k) {
+      if (k in payload && payload[k] !== was[k]) out[k] = payload[k];
+    });
+    return out;
+  }
+
+  // the "For" options: the whole portfolio, then every listed active company. A goal's own company
+  // that is not in the list is kept as a selected option labelled "(no longer listed)", so opening
+  // Edit never shows a different company from the one the goal is on.
+  function entityOptionsHtml(ents, keepCode) {
+    var html = '<option value="">Whole portfolio (all my companies)</option>', seen = false;
+    (Array.isArray(ents) ? ents : []).forEach(function (e) {
+      if (!e || !e.code || e.active === false) return;
+      if (e.code === keepCode) seen = true;
+      html += '<option value="' + esc(e.code) + '"' + (e.code === keepCode ? ' selected' : '') + '>' + esc(e.name || e.code) + '</option>';
+    });
+    if (keepCode && !seen) {
+      html += '<option value="' + esc(keepCode) + '" selected>' + esc(keepCode) + ' (no longer listed)</option>';
+    }
+    return html;
+  }
+
   // a failed {ok:false,status,data} answer in plain words for the owner
   function detailText(data) {
     var d = data && data.detail;
@@ -140,7 +177,9 @@
     else if (kind === 'next_deal') {
       if (st === 'GREEN' || st === 'YELLOW' || st === 'RED') {
         cls = tone(st);
-        val = item.ready ? 'Ready' : (isNum(item.months_to_ready) ? '~' + item.months_to_ready + ' mo' : 'Not yet');
+        // a red capital rule does not clear by saving cash: never a "~N mo" headline then (C-3)
+        var ruleRed = Array.isArray(item.rules_red) && item.rules_red.length > 0;
+        val = item.ready ? 'Ready' : (isNum(item.months_to_ready) && !ruleRed ? '~' + item.months_to_ready + ' mo' : 'Not yet');
         sub = item.reason || '';
       } else { sub = item.reason || 'Not known yet'; }
     } else if (st === 'MEASURED' && isNum(item.value)) {
@@ -206,7 +245,8 @@
     del: function (id) { return callX('DELETE', '/api/goals/' + encodeURIComponent(id)); },
     METRICS: METRICS, esc: esc, num: num, money: money, metricLabel: metricLabel, fmtValue: fmtValue,
     fmtTarget: fmtTarget, statusWords: statusWords, tone: tone, niceDate: niceDate,
-    buildPayload: buildPayload, errorWords: errorWords, summaryHtml: summaryHtml, goalHtml: goalHtml
+    buildPayload: buildPayload, editPatch: editPatch, entityOptionsHtml: entityOptionsHtml,
+    errorWords: errorWords, summaryHtml: summaryHtml, goalHtml: goalHtml
   };
   if (!root.flGoals) root.flGoals = flGoals;
   if (typeof module !== 'undefined' && module.exports) module.exports = flGoals;

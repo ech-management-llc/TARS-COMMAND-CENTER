@@ -139,6 +139,24 @@ section('2. goals helpers');
   ok(/~13 mo/.test(sum) && /data-open="deal-finder"/.test(sum), 'next deal months and link');
   const hid = G.summaryHtml({ equity: { status: 'HIDDEN' }, monthly_cash_flow: { status: 'HIDDEN' }, next_deal: { status: 'HIDDEN' } });
   eq((hid.match(/Hidden: needs financial clearance/g) || []).length, 3, 'all three hidden');
+  // fix round 1, C-3: a red capital rule never gets a "~N mo" headline, even if months came back
+  const redRule = G.summaryHtml({ next_deal: { status: 'RED', ready: false, months_to_ready: 5, rules_red: ['Loan-to-value'], reason: 'Not ready: capital rule(s) red: Loan-to-value' } });
+  ok(!/~5 mo/.test(redRule) && /NEXT DEAL<\/div><div class="rv">Not yet/.test(redRule), 'a red rule reads Not yet, not ~N mo');
+
+  // fix round 1, C-1/S-1: an edit sends only what changed; the goal's own company stays an option
+  const stored = { id: 'g', title: 'Own 20 doors', metric: 'doors', target_value: 20, target_date: '2027-06-30', entity_code: 'RIVERGATE_HOLD', notes: null, status: 'active' };
+  const same = G.buildPayload({ title: 'Own 20 doors', metric: 'doors', target: '20', target_date: '2027-06-30', entity_code: 'RIVERGATE_HOLD', notes: '' }).payload;
+  eq(G.editPatch(stored, same), {}, 'an unchanged form sends nothing');
+  eq(G.editPatch(stored, Object.assign({}, same, { title: 'Own 24 doors' })), { title: 'Own 24 doors' }, 'a title change sends only the title');
+  eq(G.editPatch(stored, Object.assign({}, same, { entity_code: null })), { entity_code: null }, 'choosing Whole portfolio on purpose is sent');
+  eq(G.editPatch(Object.assign({}, stored, { target_date: '2027-06-30T00:00:00' }), same), {}, 'a stored date with a time part is the same date');
+  eq(G.editPatch(stored, Object.assign({}, same, { target_value: null })), { target_value: null }, 'clearing the target is sent');
+  let opts = G.entityOptionsHtml([{ code: 'RIVERGATE_WEST', name: 'Rivergate West', active: true }, { code: 'RIVERGATE_OLD', name: 'Old', active: false }], 'RIVERGATE_HOLD');
+  ok(/<option value="RIVERGATE_HOLD" selected>RIVERGATE_HOLD \(no longer listed\)<\/option>/.test(opts), 'a company missing from the list is kept, selected, and labelled');
+  ok(!/RIVERGATE_OLD/.test(opts), 'an inactive company is still not offered');
+  opts = G.entityOptionsHtml([{ code: 'RIVERGATE_HOLD', name: 'Rivergate <Holdings>', active: true }], 'RIVERGATE_HOLD');
+  ok(/<option value="RIVERGATE_HOLD" selected>Rivergate &lt;Holdings&gt;<\/option>/.test(opts) && !/no longer listed/.test(opts), 'a listed company is selected by name, escaped');
+  ok(/<option value="x&quot;y" selected>x&quot;y \(no longer listed\)/.test(G.entityOptionsHtml(null, 'x"y')), 'a kept code is escaped; a failed list still keeps it');
 }
 
 // ── a page in a small DOM ──────────────────────────────────────────────────────────────────
@@ -247,6 +265,26 @@ async function goalsScreen() {
   const post = p.calls.find((c) => c.method === 'POST');
   eq(post && post.body, { title: 'Grow', metric: 'doors', target_value: 30, target_date: null, entity_code: null, notes: null }, 'create payload');
   ok(/Not allowed: creating records requires edit access/.test(p.doc.getElementById('gl-form-msg').textContent), 'refusal shown in plain words');
+
+  // fix round 1, C-1/S-1: the company list fails to load; Edit on a company goal, change only the
+  // title, Save -> the PATCH carries the title alone, never entity_code null
+  const apiNoEnts = (m, pth, b) => (pth === '/api/entities' ? { ok: false, status: 503, data: null } : api(m, pth, b));
+  p = makePage(GOALS_HTML, { signedIn: true, files: [GOALS_JS], api: apiNoEnts });
+  await settle();
+  p.doc.querySelector('[data-act="edit"][data-id="' + GID + '"]').click();
+  ok(/RIVERGATE_HOLD \(no longer listed\)/.test(p.doc.getElementById('gl-entity').innerHTML), 'edit keeps the goal\'s company as an option');
+  eq(p.doc.getElementById('gl-entity').value, 'RIVERGATE_HOLD', 'edit shows the goal\'s own company');
+  p.doc.getElementById('gl-save').click();
+  await settle();
+  ok(!p.calls.some((c) => c.method === 'PATCH'), 'saving an unchanged edit sends nothing');
+  p.doc.querySelector('[data-act="edit"][data-id="' + GID + '"]').click();
+  p.doc.getElementById('gl-title').value = 'Own 24 doors';
+  p.doc.getElementById('gl-save').click();
+  await settle();
+  const editPatch = p.calls.find((c) => c.method === 'PATCH');
+  eq(editPatch && [editPatch.path, editPatch.body], ['/api/goals/' + GID, { title: 'Own 24 doors' }], 'a title-only edit sends only the title');
+  p.doc.getElementById('gl-add').click();
+  ok(!/no longer listed/.test(p.doc.getElementById('gl-entity').innerHTML), 'a new goal does not carry the edited goal\'s kept option');
 
   // progress unreachable: goals still listed, no figures invented
   const api2 = (m, pth) => (pth === '/api/goals/progress' ? { ok: false, status: 503, data: { error: 'database_update_needed' } } : api(m, pth));
