@@ -78,6 +78,7 @@
   var CUSTOM = N.normalizeCustom(null);
   var FILES = [], RECORDS = [], COMPANIES = [], NOTES = null;
   var AUTHED = false, openF = null, EDITING = null;
+  var ROLE = null;   // GET /api/me's role; null while it has not answered (drops stay as they were)
   var RECORD_NOTE = '', FILES_NOTE = '', SEARCH_SEQ = 0, SEARCH_T = null;
 
   function authed(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
@@ -237,7 +238,8 @@
     host.innerHTML = '';
     if(!AUTHED || !window.FLDocDrop) return;
     var f = folder || VOC.byId[VOC.fallback];
-    if (!f || f.custom || !f.upload_kind) return;
+    var plan = N.dropPlan(VOC, f, ROLE);
+    if (!plan.mount) { if (plan.note) host.innerHTML = '<div class="small dim">'+esc(plan.note)+'</div>'; return; }
     var protectedDrop = N.isSensitive(VOC, f.upload_kind);
     FLDocDrop.mount(host, {
       folder: f.upload_kind,
@@ -287,6 +289,12 @@
     if (!AUTHED || !window.flApi) return Promise.resolve();
     return flApi.callX('GET', '/api/documents/vocabulary').then(function(r){
       if (r && r.ok) VOC = N.normalizeVocab(r.data);
+    }).catch(function(){});
+  }
+  function loadMe(){
+    if (!AUTHED || !window.flMe || !flMe.read) return Promise.resolve();
+    return flMe.read().then(function(r){
+      if (r && r.ok && r.data && typeof r.data === 'object') ROLE = typeof r.data.role === 'string' ? r.data.role : '';
     }).catch(function(){});
   }
   function loadRecords(){
@@ -396,9 +404,20 @@
       else { rerender(); say('ok', '✓ Deleted. File removed from storage.'); }
     });
   }
-  function saveEdit(id){
+  // The file being edited: from the list loaded at the start, else from the search answer on
+  // screen (a file added since the page opened is found by search but is not in that list).
+  function docForEdit(id){
     var d = FILES.filter(function(x){ return String(x.id)===String(id); })[0];
-    if (!d) return;
+    if (!d && LAST) { var e = LAST.files.filter(function(x){ return x.id===String(id); })[0]; d = e && e.doc; }
+    return d || null;
+  }
+  function saveEdit(id){
+    var d = docForEdit(id);
+    if (!d) {
+      EDITING = null;
+      reloadReal().then(function(){ say('err', 'Nothing was saved: this file is not in the list on screen any more. The list has been reloaded; find the file and try again.'); });
+      return;
+    }
     var form = { name:document.getElementById('ed-name').value, kind:document.getElementById('ed-kind').value,
                  entity_code:document.getElementById('ed-entity').value, notes:document.getElementById('ed-notes').value };
     var bad = N.validateForm(form);
@@ -488,7 +507,7 @@
   AUTHED = authed();
   footer();
   if (AUTHED) document.getElementById('custom-bar').style.display = 'flex';
-  loadVocabulary().then(function(){
+  Promise.all([loadVocabulary(), loadMe()]).then(function(){
     return Promise.all([loadRecords(), loadCompanies(), loadFiles(), loadNotes(), loadCustom()]);
   }).then(function(out){
     RECORDS = out[0]||[]; COMPANIES = out[1]||[]; FILES = out[2]||[]; NOTES = out[3]; CUSTOM = out[4];

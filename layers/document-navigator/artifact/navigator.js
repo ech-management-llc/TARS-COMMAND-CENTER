@@ -62,13 +62,15 @@
       ['loan', 'loan_document', 'mortgage', 'lender_packet', 'loans', 'loans_lenders']],
     ['vendors-professionals', 'Vendors and professionals', 'vendors-professionals', 'vendor',
       ['vendor', 'vendors', 'vendors_professionals']],
-    ['inbox', 'Waiting to be sorted', 'document-navigator', 'quinn_intake', ['inbound_unclassified', 'quinn_intake']],
+    // no drop here: nothing sorts a dropped file, so only inbound mail attachments rest in it
+    ['inbox', 'Waiting to be sorted', 'document-navigator', null, ['inbound_unclassified']],
     ['records', 'Other records', null, null, []],
     ['general', 'General', null, 'general', ['general']]
   ];
   var FALLBACK_RECORD_FOLDERS = {
     personal_info: 'personal-info', bank_account: 'accounts', loan: 'loans-lenders',
-    vendor: 'vendors-professionals', tax_filing: 'tax', insurance: 'insurance'
+    vendor: 'vendors-professionals', lease: 'leases', entity_formation: 'entity',
+    tax_filing: 'tax', insurance: 'insurance'
   };
   // what the screen showed before GET /api/admin-records/kinds existed
   var FALLBACK_RECORD_KINDS = ['personal_info', 'bank_account', 'loan', 'vendor'];
@@ -97,7 +99,9 @@
     legal_notice: 'Legal notice', owner_pii: 'Owner ID or profile', ssn_tin_doc: 'SSN or TIN page',
     bank_statement: 'Bank statement', loan: 'Loan', loan_document: 'Loan document', mortgage: 'Mortgage',
     lender_packet: 'Lender packet', vendor: 'Vendor document', general: 'General',
-    inbound_unclassified: 'Waiting to be sorted', quinn_intake: 'Dropped for Quinn to sort'
+    inbound_unclassified: 'Waiting to be sorted',
+    // Quinn's own drop box (shared/quinn.js) stores under this type; it files under General
+    quinn_intake: 'Added through Quinn\'s drop box'
   };
   var NOT_A_CHOICE = { inbound_unclassified: true, quinn_intake: true };
   function typeLabel(kind) {
@@ -170,6 +174,23 @@
   }
   function isSensitive(voc, kind) { return !!voc.sensitive[String(kind || '')]; }
   function isCost(voc, kind) { return !!voc.cost[String(kind || '')]; }
+
+  // Whether a folder gets a drop box for this viewer. role is GET /api/me's role ('owner',
+  // 'genesis', 'user', '' for an account not set up) or null when /api/me did not answer. A drop
+  // that stores a protected (sensitive or cost) type is refused by the server for anyone not
+  // cleared; /api/me does not say who a member is cleared for, so only the owner and genesis
+  // (always cleared) get it, and everyone else gets a plain line instead of a drop that fails.
+  // With no answer from /api/me the drop stays as it was.
+  var PROTECTED_DROP_NOTE = 'Only people cleared for protected documents can add files here. ' +
+    'If the owner has cleared you, add the file under General, then use Edit to give it this type.';
+  function dropPlan(voc, folder, role) {
+    if (!folder || folder.custom || !folder.upload_kind) return { mount: false, note: null };
+    var prot = isSensitive(voc, folder.upload_kind) || isCost(voc, folder.upload_kind);
+    if (prot && typeof role === 'string' && role !== 'owner' && role !== 'genesis') {
+      return { mount: false, note: PROTECTED_DROP_NOTE };
+    }
+    return { mount: true, note: null };
+  }
 
   function recordFolder(voc, recordKind) {
     var f = voc.recordFolders[recordKind];
@@ -329,6 +350,7 @@
   var api = {
     esc: esc, slug: slug, tierOf: tierOf, fallbackVocab: fallbackVocab, normalizeVocab: normalizeVocab,
     folderForKind: folderForKind, isSensitive: isSensitive, isCost: isCost, recordFolder: recordFolder,
+    dropPlan: dropPlan,
     parseRecordKinds: parseRecordKinds, FALLBACK_RECORD_KINDS: FALLBACK_RECORD_KINDS.slice(),
     resolveNoteFolder: resolveNoteFolder, countEntries: countEntries, countLabel: countLabel,
     normalizeCustom: normalizeCustom, addCustomFolder: addCustomFolder,

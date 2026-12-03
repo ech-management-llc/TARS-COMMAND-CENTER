@@ -98,6 +98,24 @@ ok(/account owner/.test(N.editAnswerText({ ok: false, status: 403, data: { detai
 ok(/not cleared/.test(N.editAnswerText({ ok: false, status: 403, data: { detail: "that document type is protected (cost or sensitive) — it requires the 'financials_sensitive' clearance" } })), 'the clearance refusal is said in plain words');
 ok(!/financials_sensitive/.test(N.editAnswerText({ ok: false, status: 403, data: { detail: "requires the 'financials_sensitive' clearance" } })), 'no internal capability name reaches the screen');
 
+section('7b. fix round 1: record shelves, the unsorted folder, protected drops');
+eq(N.recordFolder(V, 'lease'), 'leases', 'lease records shelve under Leases (C-3)');
+eq(N.recordFolder(V, 'entity_formation'), 'entity', 'company formation records shelve under Company formation (C-3)');
+const INBOX = V.byId.inbox;
+eq(INBOX.upload_kind, null, 'Waiting to be sorted takes no drops: nothing would ever sort them (C-4)');
+eq(INBOX.kinds, ['inbound_unclassified'], 'only inbound mail rests in Waiting to be sorted');
+eq(N.typeLabel('quinn_intake'), 'Added through Quinn\'s drop box', 'Quinn drop-box files are named plainly, with no promise of sorting');
+eq(N.folderForKind(V, 'quinn_intake'), 'general', 'Quinn drop-box files show under General, not Waiting to be sorted');
+ok(!N.kindChoices(V, 'general').some(g => g.options.some(o => o.kind === 'quinn_intake')), 'the drop-box type is not offered as a choice');
+eq(N.dropPlan(V, V.byId.tax, 'owner'), { mount: true, note: null }, 'the owner gets the Tax drop (C-5)');
+eq(N.dropPlan(V, V.byId.tax, 'genesis'), { mount: true, note: null }, 'genesis gets the Tax drop');
+let plan = N.dropPlan(V, V.byId.tax, 'user');
+ok(!plan.mount && /Only people cleared for protected documents can add files here/.test(plan.note), 'a member gets a plain line, not a drop that fails');
+ok(!N.dropPlan(V, V.byId['personal-info'], 'user').mount, 'the same in Personal information');
+eq(N.dropPlan(V, V.byId.leases, 'user'), { mount: true, note: null }, 'a member keeps the drop in an open folder');
+eq(N.dropPlan(V, V.byId.tax, null), { mount: true, note: null }, 'role unknown (no /api/me yet): the old behaviour stays');
+eq(N.dropPlan(V, INBOX, 'owner'), { mount: false, note: null }, 'no drop in Waiting to be sorted, for anyone');
+
 // ── Part 2: the tile, booted ───────────────────────────────────────────────────────────────────
 const HTML = read('layers/document-navigator/artifact/index.html');
 section('8. the page text');
@@ -161,6 +179,7 @@ function boot(opts) {
       local: () => null,
     },
     FLDocDrop: { mount: (host, o) => { drops.push(o); } },
+    flMe: opts.me ? { read: () => Promise.resolve(opts.me) } : undefined,
   };
   win.window = win; win.parent = win;
   const ctx = vm.createContext(win);
@@ -271,6 +290,51 @@ const FILES = [
   card(t.doc, 'Loans and lenders').click();
   await settle();
   ok(/four main record types/.test(t.doc.getElementById('fview').textContent), 'without the kinds route the folder says only four types are shown');
+
+  section('17. editing a file found by search that the opening list does not hold (C-2)');
+  const LATE = { id: 'f-late', name: 'Filed by Quinn later (SAMPLE).pdf', kind: 'general', entity_code: 'ENT_A', size_bytes: 10, notes: null };
+  t = boot({ files: FILES, answers: { 'GET /api/documents/search': () => ({ ok: true, status: 200,
+    data: { results: [LATE], total: 1, truncated: false } }),
+    'PATCH /api/documents/f-late': (p, body) => ({ ok: true, status: 200, data: Object.assign({}, LATE, body, { notice: null }) }) } });
+  await settle();
+  t.doc.getElementById('docsearch').value = 'quinn';
+  t.doc.getElementById('docsearch').dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  t.doc.querySelector('[data-edit-doc="f-late"]').click();
+  t.doc.getElementById('ed-name').value = 'Roof warranty (SAMPLE).pdf';
+  t.doc.querySelector('[data-edit-save="f-late"]').click();
+  await settle();
+  const latePatch = t.calls.filter(c => c.method === 'PATCH');
+  eq(latePatch.length, 1, 'the PATCH is sent for a file that came from search');
+  eq(latePatch[0] && latePatch[0].body, { name: 'Roof warranty (SAMPLE).pdf' }, 'only the name');
+  ok(/Saved/.test(t.doc.getElementById('nav-msg').textContent), 'it says Saved');
+  ok(t.doc.getElementById('fview').textContent.indexOf('Roof warranty (SAMPLE).pdf') >= 0, 'the search list shows the new name');
+
+  section('18. a protected folder for a member who may not be cleared (C-5)');
+  t = boot({ files: FILES, me: { ok: true, status: 200, data: { role: 'user' } } });
+  await settle();
+  card(t.doc, 'Tax returns').click();
+  await settle();
+  ok(!t.drops.some(d => d.folder === 'tax_return'), 'no Tax drop is mounted for a member');
+  ok(/Only people cleared for protected documents can add files here/.test(t.doc.getElementById('navdrop').textContent), 'a plain line says who can add files here');
+  t.doc.querySelector('[data-back]').click();
+  card(t.doc, 'Leases').click();
+  await settle();
+  eq(t.drops[t.drops.length - 1].folder, 'lease', 'the member still gets the drop in an open folder');
+  t = boot({ files: FILES, me: { ok: true, status: 200, data: { role: 'owner' } } });
+  await settle();
+  card(t.doc, 'Tax returns').click();
+  await settle();
+  eq(t.drops[t.drops.length - 1].folder, 'tax_return', 'the owner gets the Tax drop');
+
+  section('19. Waiting to be sorted takes no drops (C-4)');
+  t = boot({ files: FILES.concat([{ id: 'f-in', name: 'mail attachment.pdf', kind: 'inbound_unclassified', entity_code: null, size_bytes: 5 }]),
+    me: { ok: true, status: 200, data: { role: 'owner' } } });
+  await settle();
+  const before = t.drops.length;
+  card(t.doc, 'Waiting to be sorted').click();
+  await settle();
+  eq(t.drops.length, before, 'opening the folder mounts no drop');
 
   section('16. signed out');
   t = boot({ signedOut: true });
