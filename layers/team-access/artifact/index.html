@@ -122,7 +122,51 @@
     return '['+attr+'="'+x+'"]';
   }
   function $(id){ return document.getElementById(id); }
-  function serverSays(r){ var d = detail422(r && r.data); return d ? ' The server said: “'+esc(d)+'”' : ''; }
+  // The server's known refusals, in words an owner uses (W2-31 fix round 1, C-2): its details name tables,
+  // fields and roles ("user not found in your tenant", "full_name: Value error, …", "cannot modify the genesis
+  // account"). Each pattern is one sentence routes/team.py actually sends; only a detail matching none of them is
+  // shown as the server's own words (minus pydantic's "Value error, " prefix).
+  var PLAIN = [
+    [/user not found in your tenant/i, 'That person is not on this account any more (someone may have just removed them). Use Refresh.'],
+    [/entity_codes outside your tenant/i, 'That company is not on this account.'],
+    [/your account has no tenant yet/i, 'Your sign-in isn’t linked to an account yet.'],
+    [/that account has no tenant yet/i, 'That person’s sign-in isn’t linked to an account yet.'],
+    [/cannot modify the genesis account/i, 'That person is platform support; their access cannot be changed here.'],
+    [/cannot revoke an owner or genesis/i, 'An owner or platform support cannot be removed here.'],
+    [/cannot revoke your own entity access/i, 'You cannot take away your own access to a company — another owner must do it.'],
+    [/cannot revoke yourself/i, 'You cannot remove yourself.'],
+    [/account is disabled/i, 'That person has been removed from this account.'],
+    [/entity is inactive/i, 'That company is turned off — turn it back on in Entities first.'],
+    [/hold their capabilities implicitly/i, 'Owners and platform support already hold every clearance — nothing to give.'],
+    [/unknown capability/i, 'This server does not know that clearance.'],
+    [/tenant-owner —|is a tenant-owner/i, 'That person is an owner of this account.'],
+    [/only a tenant-owner or genesis/i, 'Only an owner of this account can do that.'],
+    [/genesis must specify tenant_id|tenant_id must be a UUID/i, 'Pick which account first.'],
+    [/already belongs to another account/i, 'That email belongs to someone on a different account.'],
+    [/email is already registered/i, 'That email is already registered.'],
+    [/could not create the invited account/i, 'The account could not be created.'],
+    [/full_name[\s\S]*control characters/i, 'The name has characters that are not allowed.'],
+    [/full_name[\s\S]*at most \d+ characters/i, 'The name is too long.'],
+    [/full_name must be text/i, 'The name could not be read.'],
+    [/valid email is required/i, 'Type a valid email address.'],
+    [/level must be one of/i, 'Pick view or edit.'],
+    [/entity_codes: at most/i, 'Too many companies at once.'],
+    [/blank code/i, 'One of the company codes was blank.'],
+    [/name at least one entity/i, 'Pick at least one company.'],
+    [/before: not a valid cursor|limit must be between/i, 'The page of history asked for was not valid.']
+  ];
+  function plainDetail(d){
+    if(!d) return '';
+    for(var i=0;i<PLAIN.length;i++){ if(PLAIN[i][0].test(d)) return PLAIN[i][1]; }
+    return '';
+  }
+  // one line for the server's detail, already escaped: the plain sentence, or the server's own words for an unknown one
+  function saidHtml(d){
+    if(!d) return '';
+    var p = plainDetail(d);
+    return p ? esc(p) : 'The server said: “'+esc(String(d).replace(/\bValue error, /g, ''))+'”';
+  }
+  function serverSays(r){ var s = saidHtml(detail422(r && r.data)); return s ? ' '+s : ''; }
   function notSignedIn(){ return !(window.flApi && flApi.authed && flApi.authed()); }
   function expired(){ return !!(window.flApi && flApi.authExpired && flApi.authExpired()); }
   // ONE classifier for a failed call, each cause its own sentence (TD-244 lesson). verb: 'read' | 'write'.
@@ -331,8 +375,13 @@
     else if(!ents.length) html += big('You don’t have access to any companies yet.', 'Ask the owner of this account to give you access.');
     else {
       html += '<div class="section-label" style="margin-top:4px">COMPANIES</div><ul class="ta-mine">'+ents.map(function(e){
+        var how = e.level === 'edit' ? 'see and change' : 'see';
+        // no company row was found for this code (active is null): its details are unknown, so access to a working
+        // company is not claimed (W2-31 fix round 1, C-3)
+        if(e.active == null) return '<li><b>'+esc(e.name || e.code)+'</b>'+(e.name ? ' <span class="small muted">'+esc(e.code)+'</span>' : '')+
+          ' — <span class="ta-warn">company details could not be found</span> <span class="small muted">(your access is listed as: '+how+')</span></li>';
         return '<li><b>'+esc(e.name || e.code)+'</b>'+(e.name ? ' <span class="small muted">'+esc(e.code)+'</span>' : '')+' — '+
-          (e.level === 'edit' ? 'you can see and change its records' : 'you can see its records')+
+          'you can '+how+' its records'+
           (e.active === false ? ' <span class="tag b-gray">no longer active</span>' : '')+'</li>';
       }).join('')+'</ul>';
     }
@@ -795,7 +844,7 @@
           HIST.next_before = r.data.next_before || null; HIST.older_err = '';
         } else {
           HIST.older_err = 'Older entries could not be loaded ('+(r.ok ? 'unexpected answer' : stLabel(r.status))+
-            (detail422(r.data) ? ' — '+detail422(r.data) : '')+') — the list above is complete only down to its last row. Load older tries again.';
+            (detail422(r.data) ? ' — '+(plainDetail(detail422(r.data)) || detail422(r.data)) : '')+') — the list above is complete only down to its last row. Load older tries again.';
         }
         renderHistory(); return;
       }
@@ -887,13 +936,17 @@
     } else if(HIST.status === 0){
       box.innerHTML = '<div class="small ta-err">History could not be loaded (no answer) — this is not a complete record.'+histRetry()+'</div>';
     } else if(HIST.status !== null){
-      box.innerHTML = '<div class="small ta-err">History could not be loaded ('+stLabel(HIST.status)+(HIST.detail?' — '+esc(HIST.detail):'')+') — this is not a complete record.'+histRetry()+'</div>';
+      box.innerHTML = '<div class="small ta-err">History could not be loaded ('+stLabel(HIST.status)+(HIST.detail?' — '+esc(plainDetail(HIST.detail) || HIST.detail):'')+') — this is not a complete record.'+histRetry()+'</div>';
     }
     var hr = $('ta-hist-retry'); if(hr) hr.addEventListener('click', function(){ hr.disabled = true; loadHistory(null); });
   }
   function renderBanner(){
     var el = $('ta-banner-rec'); if(!el) return;
-    if(HIST.status === 200) el.innerHTML = 'Changes made here are <b>recorded in the history below</b>, with who made them.';
+    // the full sentence only once the history carries name changes (`covers` lists TEAM_RENAME); until then a rename
+    // made on this page is not in that card, and the banner says so (W2-31 fix round 1, C-1)
+    if(HIST.status === 200) el.innerHTML = HIST.covers.indexOf('TEAM_RENAME') >= 0
+      ? 'Changes made here are <b>recorded in the history below</b>, with who made them.'
+      : 'Changes to companies, clearances and who is on the account are <b>recorded in the history below</b>, with who made them. Name changes are recorded too, but are not shown there yet.';
     else if(HIST.status === 405 || HIST.status === 404) el.innerHTML = 'This server records changes to companies and clearances but <b>not yet who was added or removed</b> — see the history card.';
     else el.innerHTML = '';
   }

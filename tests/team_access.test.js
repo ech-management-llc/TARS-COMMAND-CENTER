@@ -26,7 +26,13 @@
         with no companies, the frozen no-access wording exactly; an older server (405) said plainly.
      7. Rename from the Manage card: PATCH with the cleaned name, roster re-read, the name shown — escaped.
      8. Add person with a name: the name rides the invite; the link to send is shown (no invitation email yet).
-     9. Plain words: no "HTTP 4xx", no API paths, no "genesis"/"tenant" on the screen. */
+     9. Plain words: no "HTTP 4xx", no API paths, no "genesis"/"tenant" on the screen.
+   Fix round 1 (review findings):
+    10. C-2: the server's refusals reach the page as plain sentences — a rename answered 404, an invite answered
+        422 (pydantic), a grant answered 403/409 — never "tenant", "genesis", "Value error" or field names. A
+        MUTANT with the mapping emptied must leak them (the test can fail).
+    11. C-1: the banner claims every change is in the history only when the history covers TEAM_RENAME.
+    12. C-3: a granted code whose company could not be found (active null) is not shown as accessible. */
 'use strict';
 
 const fs = require('fs');
@@ -69,6 +75,7 @@ function mount(opts) {
     },
     companies: [{ code: 'RIV_A', name: 'Rivergate Holdings LLC' }, { code: 'RIV_B', name: 'Rivergate Rentals LLC' }],
     rosterStatus: 200, rosterHeld5xx: false, revokeRefuse: false,
+    grantRefuse: null, patchRefuse: null, inviteRefuse: null, covers: [],
     me: null, meStatus: 200,
     calls: [], hold: new Set(), held: [],
   };
@@ -97,6 +104,7 @@ function mount(opts) {
     entities: (id) => answer('entities', [id], () => okr({ user_id: id, entities: clone(access(id).entities), sees_all: false })),
     capabilities: (id) => answer('capabilities', [id], () => okr({ user_id: id, capabilities: clone(access(id).caps), implicit_all: access(id).implicit })),
     grant: (id, codes, level) => answer('grant', [id, codes, level], () => {
+      if (S.grantRefuse) return { ok: false, status: S.grantRefuse.status, data: { detail: S.grantRefuse.detail } };
       const a = access(id);
       codes.forEach((c) => { a.entities = a.entities.filter((e) => e.code !== c).concat([{ code: c, level }]); });
       return okr({ status: 'granted', user_id: id, granted: codes.map((c) => ({ code: c, level, result: 'granted' })) }, 201);
@@ -118,7 +126,7 @@ function mount(opts) {
       access(id).entities = [];
       return okr({ status: 'revoked', user_id: id, dropped: 1, disabled: true });
     }),
-    history: () => answer('history', [], () => okr({ events: [], has_more: false, next_before: null, covers: [],
+    history: () => answer('history', [], () => okr({ events: [], has_more: false, next_before: null, covers: clone(S.covers),
       not_covered: ['Name changes are recorded, but are not shown here yet.'] })),
   };
   const flApi = {
@@ -129,12 +137,14 @@ function mount(opts) {
         return S.meStatus === 200 ? okr(clone(S.me)) : { ok: false, status: S.meStatus, data: { detail: 'Method Not Allowed' } };
       }
       if (method === 'PATCH' && p.indexOf('/api/team/') === 0) {
+        if (S.patchRefuse) return { ok: false, status: S.patchRefuse.status, data: { detail: S.patchRefuse.detail } };
         const id = decodeURIComponent(p.slice('/api/team/'.length));
         const person = S.roster.find((x) => x.id === id);
         const prev = person.full_name; person.full_name = body.full_name;
         return okr({ status: 'renamed', user_id: id, full_name: body.full_name, previous_full_name: prev, renamed: prev !== body.full_name });
       }
       if (method === 'POST' && p === '/api/team/invite') {
+        if (S.inviteRefuse) return { ok: false, status: S.inviteRefuse.status, data: { detail: S.inviteRefuse.detail } };
         const id = '00000000-0000-4000-8000-0000000000c' + (S.roster.length + 1);
         S.roster.push({ id, email: body.email, full_name: body.full_name || null, role: 'user', status: 'invited', active: true });
         return okr({ status: 'invited', user_id: id, account: 'created', results: [], full_name_set: !!body.full_name }, 201);
@@ -425,6 +435,101 @@ async function doubleClickRevoke(script) {
     actionAt(t.doc, 'RIV_A', 1).click(); await flush();
     const line = t.doc.getElementById('ta-mg-msg').textContent;
     ok(line.indexOf('Not applied.') >= 0 && line.indexOf('HTTP') < 0, 'a refusal in words: ' + line.slice(0, 80));
+  }
+
+  section('10. Fix round 1, C-2 — the server\'s refusals in plain words, never its field and role names');
+  const LEAK = /tenant|genesis|Value error|full_name|entity_codes|The server said/i;
+  async function refusals(script) {
+    const out = {};
+    // (a) rename: another owner removed the person first — PATCH answers 404
+    {
+      const t = mount({ script, setup(S) { S.patchRefuse = { status: 404, detail: 'user not found in your tenant' }; } });
+      await flush();
+      await openManage(t, MEMBER);
+      t.doc.getElementById('ta-mg-name').value = 'Mo Rivers';
+      t.doc.getElementById('ta-mg-rename').click(); await flush();
+      out.rename = t.doc.getElementById('ta-mg-msg').textContent;
+      out.renameBody = t.doc.body.textContent;
+    }
+    // (b) add person with a control character in the name — invite answers 422 in pydantic's shape
+    {
+      const t = mount({ script, setup(S) { S.inviteRefuse = { status: 422, detail: [{ loc: ['body', 'full_name'],
+        msg: 'Value error, full_name must not contain control characters', type: 'value_error' }] }; } });
+      await flush();
+      t.doc.getElementById('ta-add-name').value = 'Sam Rivers';
+      t.doc.getElementById('ta-add-email').value = 'sam@rivergate.test';
+      t.doc.getElementById('ta-add').click(); await flush();
+      out.invite = t.doc.getElementById('ta-add-msg').textContent;
+      out.inviteBody = t.doc.body.textContent;
+    }
+    // (c) grant by a typed code that belongs to another account (403), (d) to an account not linked yet (409),
+    // (e) to platform support (403)
+    for (const [k, st, detail] of [['outside', 403, "entity_codes outside your tenant: ['ELSEWHERE_1']"],
+                                   ['notenant', 409, 'that account has no tenant yet'],
+                                   ['genesis', 403, 'cannot modify the genesis account']]) {
+      const t = mount({ script, setup(S) { S.grantRefuse = { status: st, detail }; } });
+      await flush();
+      await openManage(t, MEMBER);
+      t.doc.getElementById('ta-mg-code').value = 'ELSEWHERE_1';
+      t.doc.getElementById('ta-mg-grant-typed').click(); await flush();
+      out[k] = t.doc.getElementById('ta-mg-msg').textContent;
+    }
+    return out;
+  }
+  {
+    const r = await refusals();
+    ok(r.rename.indexOf('Not found.') >= 0 && r.rename.indexOf('not on this account any more') >= 0, 'rename 404 in words: ' + r.rename);
+    ok(!LEAK.test(r.renameBody), 'rename 404: no "tenant"/"genesis"/field names anywhere on the page');
+    ok(r.invite.indexOf('Not accepted.') >= 0 && r.invite.indexOf('The name has characters that are not allowed.') >= 0, 'invite 422 in words: ' + r.invite);
+    ok(!LEAK.test(r.inviteBody), 'invite 422: no "Value error", no "full_name" anywhere on the page');
+    ok(r.outside.indexOf('That company is not on this account.') >= 0 && !LEAK.test(r.outside), 'grant 403 (another account) in words: ' + r.outside);
+    ok(r.notenant.indexOf('isn’t linked to an account yet') >= 0 && !LEAK.test(r.notenant), 'grant 409 (no account) in words: ' + r.notenant);
+    ok(r.genesis.indexOf('platform support') >= 0 && !LEAK.test(r.genesis), 'grant 403 (platform support) in words: ' + r.genesis);
+    const m = await refusals(mutant('for(var i=0;i<PLAIN.length;i++){', 'for(var i=0;i<0;i++){'));
+    ok(LEAK.test(m.renameBody) && LEAK.test(m.inviteBody), 'MUTANT (no mapping): the raw details reach the page — the test can fail');
+  }
+  {
+    // an unknown detail is still shown — as the server's words, never swallowed
+    const t = mount({ setup(S) { S.patchRefuse = { status: 409, detail: 'something new went wrong' }; } });
+    await flush();
+    await openManage(t, MEMBER);
+    t.doc.getElementById('ta-mg-name').value = 'Mo Rivers';
+    t.doc.getElementById('ta-mg-rename').click(); await flush();
+    const line = t.doc.getElementById('ta-mg-msg').textContent;
+    ok(line.indexOf('The server said: “something new went wrong”') >= 0, 'an unknown detail falls back to the server\'s words: ' + line);
+  }
+
+  section('11. Fix round 1, C-1 — the banner promises the history only for what the history shows');
+  {
+    const t = mount();
+    await flush();
+    const b = t.doc.getElementById('ta-banner-rec').textContent;
+    ok(b.indexOf('Name changes are recorded too, but are not shown there yet.') >= 0, 'without TEAM_RENAME in covers: name changes are said to be missing from the history');
+    ok(b.indexOf('Changes made here are recorded in the history below') < 0, 'and the banner does not claim every change made here is in the history');
+  }
+  {
+    const t = mount({ setup(S) { S.covers = ['ENTITY_GRANT', 'TEAM_INVITE', 'TEAM_RENAME']; } });
+    await flush();
+    const b = t.doc.getElementById('ta-banner-rec').textContent;
+    ok(b.indexOf('Changes made here are recorded in the history below') >= 0, 'once the history covers TEAM_RENAME: the full sentence');
+  }
+
+  section('12. Fix round 1, C-3 — a granted code with no company found is not shown as accessible');
+  {
+    const t = mount({ setup(S) {
+      S.rosterStatus = 403;
+      S.me = { user_id: MEMBER, email: 'member@rivergate.test', role: 'user',
+        entities: [{ code: 'RIV_A', name: 'Rivergate Holdings LLC', level: 'view', active: true },
+                   { code: 'RIV_GONE', name: null, level: 'view', active: null }],
+        sees_all: false, capabilities: [], cleared_for: [], implicit_all: false };
+    } });
+    await flush();
+    const items = Array.from(t.doc.querySelectorAll('#ta-state li')).map((li) => li.textContent);
+    const gone = items.find((x) => x.indexOf('RIV_GONE') >= 0) || '';
+    ok(gone.indexOf('company details could not be found') >= 0, 'the missing company is said: ' + gone);
+    ok(gone.indexOf('you can see its records') < 0, 'and is not claimed as a company whose records you can see');
+    const a = items.find((x) => x.indexOf('Rivergate Holdings LLC') >= 0) || '';
+    ok(a.indexOf('you can see its records') >= 0, 'a found company is still said as before');
   }
 
   console.log(`team_access: ${passed} passed, ${failed} failed`);
