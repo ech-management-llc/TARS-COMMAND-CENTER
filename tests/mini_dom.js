@@ -164,7 +164,7 @@ class Element extends Node {
       deleteProperty(t, k) { el.removeAttribute(attr(k)); return true; },
     });
   }
-  get children() { return this.childNodes.filter((c) => c.nodeType === 1); }
+  get children() { return new HTMLCollection(this.childNodes.filter((c) => c.nodeType === 1)); }
   get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { const c = this.children; return c[c.length - 1] || null; }
   get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; }
@@ -214,7 +214,7 @@ class Element extends Node {
   get scrollHeight() { return 0; }
   get offsetHeight() { return 0; }
   get contentWindow() { return null; }
-  focus() { this.ownerDocument.activeElement = this; }
+  focus() { if (focusable(this)) this.ownerDocument.activeElement = this; }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
   select() {}
   scrollIntoView() {}
@@ -222,13 +222,51 @@ class Element extends Node {
   click() { if (this.disabled) return; this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true })); }
   matches(sel) { return parseSelectorList(sel).some((s) => matchComplex(this, s)); }
   closest(sel) { const list = parseSelectorList(sel); for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (list.some((s) => matchComplex(n, s))) return n; return null; }
-  querySelectorAll(sel) { const list = parseSelectorList(sel); const out = []; walk(this, (n) => { if (list.some((s) => matchComplex(n, s))) out.push(n); }); return out; }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  getElementsByTagName(t) { return this.querySelectorAll(String(t).toLowerCase()); }
-  getElementsByClassName(c) { return this.querySelectorAll(String(c).trim().split(/\s+/).map((x) => '.' + x).join('')); }
+  querySelectorAll(sel) { return new NodeList(matchAll(this, sel)); }
+  querySelector(sel) { return matchAll(this, sel)[0] || null; }
+  getElementsByTagName(t) { return new HTMLCollection(matchAll(this, String(t).toLowerCase())); }
+  getElementsByClassName(c) { return new HTMLCollection(matchAll(this, String(c).trim().split(/\s+/).map((x) => '.' + x).join(''))); }
+}
+
+/* ── the collections a real browser hands back (review C-5) ──
+   querySelectorAll gives a static NodeList: index, length, item(), forEach, iteration — and NO
+   map / filter / some / every. children and getElementsBy* give an HTMLCollection: index, length,
+   item(), namedItem(), iteration — and not even forEach. Returning plain Arrays let code that
+   would throw in the browser pass here. */
+class NodeList {
+  constructor(items) { items.forEach((n, i) => { this[i] = n; }); Object.defineProperty(this, 'length', { value: items.length }); }
+  item(i) { return this[i] || null; }
+  forEach(fn, thisArg) { for (let i = 0; i < this.length; i++) fn.call(thisArg, this[i], i, this); }
+  entries() { return Array.prototype.entries.call(this); }
+  keys() { return Array.prototype.keys.call(this); }
+  values() { return Array.prototype.values.call(this); }
+  [Symbol.iterator]() { return Array.prototype.values.call(this); }
+}
+class HTMLCollection {
+  constructor(items) { items.forEach((n, i) => { this[i] = n; }); Object.defineProperty(this, 'length', { value: items.length }); }
+  item(i) { return this[i] || null; }
+  namedItem(name) { for (let i = 0; i < this.length; i++) if (this[i].id === name || this[i].getAttribute('name') === name) return this[i]; return null; }
+  [Symbol.iterator]() { return Array.prototype.values.call(this); }
+}
+
+/* What a browser lets focus() land on: not inside an [inert] or [hidden] subtree, not under an
+   inline display:none, and focusable at all (a form control that is not disabled, a link with an
+   href, or anything with a tabindex / contenteditable). Anything else: focus() does nothing. */
+function focusable(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentNode) {
+    if (n.hasAttribute('inert') || n.hasAttribute('hidden') || n.style.display === 'none') return false;
+  }
+  if (!el.ownerDocument.documentElement.contains(el)) return false;
+  if (el.hasAttribute('tabindex') || el.hasAttribute('contenteditable')) return true;
+  const t = el.localName;
+  if (t === 'input') return !el.disabled && el.type !== 'hidden';
+  if (t === 'button' || t === 'select' || t === 'textarea') return !el.disabled;
+  if (t === 'a' || t === 'area') return el.hasAttribute('href');
+  return false;
 }
 
 function walk(root, fn) { for (const c of root.childNodes) if (c.nodeType === 1) { fn(c); walk(c, fn); } }
+function matchAll(root, sel) { const list = parseSelectorList(sel); const out = []; walk(root, (n) => { if (list.some((s) => matchComplex(n, s))) out.push(n); }); return out; }
 
 /* ── HTML parsing (enough for markup the shell writes) ── */
 function parseInto(parent, html) {
@@ -357,9 +395,9 @@ class Document extends Node {
   createTextNode(s) { return new Text(this, s); }
   createDocumentFragment() { return new Fragment(this); }
   getElementById(id) { let hit = null; walk(this, (n) => { if (!hit && n.id === String(id)) hit = n; }); return hit; }
-  querySelectorAll(sel) { return Element.prototype.querySelectorAll.call(this, sel); }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  getElementsByTagName(t) { return this.querySelectorAll(String(t).toLowerCase()); }
+  querySelectorAll(sel) { return new NodeList(matchAll(this, sel)); }
+  querySelector(sel) { return matchAll(this, sel)[0] || null; }
+  getElementsByTagName(t) { return new HTMLCollection(matchAll(this, String(t).toLowerCase())); }
 }
 
 function createDocument(bodyHtml) {
@@ -368,7 +406,7 @@ function createDocument(bodyHtml) {
   return doc;
 }
 
-module.exports = { createDocument, Event, CustomEvent, EventTarget, Document, Element };
+module.exports = { createDocument, Event, CustomEvent, EventTarget, Document, Element, NodeList, HTMLCollection };
 
 /* ── self-test ── */
 if (require.main === module) {
@@ -415,6 +453,26 @@ if (require.main === module) {
   btn.focus();
   ok(doc.activeElement === btn, 'focus');
   ok(Array.from(doc.body.children).length === 1 && doc.body.children[0].className === 'wrap', 'children');
+  // review C-5: the collections are a browser's, not Arrays — code that would throw there throws here
+  const nl = doc.querySelectorAll('section.grp');
+  ok(nl instanceof NodeList && typeof nl.forEach === 'function' && nl.item(1) === nl[1], 'querySelectorAll is a NodeList with forEach and item()');
+  ok(['map', 'filter', 'some', 'every', 'indexOf'].every((m) => nl[m] === undefined), 'a NodeList has no Array methods');
+  ok(Array.from(nl).length === 2 && [...nl].length === 2, 'a NodeList is iterable');
+  const hc = doc.body.children;
+  ok(hc instanceof HTMLCollection && hc.forEach === undefined && hc.map === undefined, 'children is an HTMLCollection with no forEach or map');
+  ok(doc.getElementsByTagName('section') instanceof HTMLCollection && doc.getElementsByTagName('section').length === 2, 'getElementsByTagName is an HTMLCollection');
+  let threw = false; try { doc.querySelectorAll('section').map((x) => x); } catch (e) { threw = true; }
+  ok(threw, 'querySelectorAll(...).map throws, as in a browser');
+  threw = false; try { doc.body.children.forEach(() => {}); } catch (e) { threw = true; }
+  ok(threw, 'children.forEach throws, as in a browser');
+  // review C-5: focus() refuses what a browser would not focus
+  doc.body.insertAdjacentHTML('beforeend', '<div id="inr" inert><input id="f-inert"></div><div id="hid" hidden><input id="f-hidden"></div>' +
+    '<div style="display:none"><input id="f-none"></div><div id="plain">x</div><input id="f-dis" disabled><input id="f-ok"><div id="f-tab" tabindex="0"></div>');
+  btn.focus();
+  ['f-inert', 'f-hidden', 'f-none', 'plain', 'f-dis'].forEach((id) => { doc.getElementById(id).focus(); ok(doc.activeElement === btn, 'focus() refuses #' + id); });
+  const loose = doc.createElement('input'); loose.focus(); ok(doc.activeElement === btn, 'focus() refuses a detached element');
+  doc.getElementById('f-ok').focus(); ok(doc.activeElement.id === 'f-ok', 'focus() lands on a plain input');
+  doc.getElementById('f-tab').focus(); ok(doc.activeElement.id === 'f-tab', 'focus() lands on a tabindex element');
   console.log(`mini_dom self-test: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

@@ -119,10 +119,12 @@ async function makeBoard(opts) {
 }
 
 /* helpers over the drawn board */
-const lassos = (b) => b.home.querySelectorAll('section.grp[data-group]');
+// querySelectorAll hands back a NodeList (no map / filter / every), as a browser does: take an Array explicitly
+const all = (root, sel) => Array.from(root.querySelectorAll(sel));
+const lassos = (b) => all(b.home, 'section.grp[data-group]');
 const groupIds = (b) => lassos(b).map((s) => s.getAttribute('data-group'));
 function tileIds(root) {
-  const ids = new Set(root.querySelectorAll('[data-tile]').map((e) => e.getAttribute('data-tile')));
+  const ids = new Set(all(root, '[data-tile]').map((e) => e.getAttribute('data-tile')));
   root.querySelectorAll('.tile-shell').forEach((e) => ids.add(e.id.replace(/^tile-/, '')));
   return Array.from(ids).sort();
 }
@@ -149,7 +151,7 @@ const ME = 'owner.rivergate@example.test';
     ok(!b.doc.getElementById('login-gate'), 'no sign-in form');
     eq(groupsWithLayers.length, 9, 'the registry defines 9 areas with tiles');
     eq(groupIds(b), groupsWithLayers, 'every area is drawn, in registry order');
-    const locked = b.home.querySelectorAll('section.grp.grp-locked');
+    const locked = all(b.home, 'section.grp.grp-locked');
     eq(locked.map((s) => s.getAttribute('data-group')), groupsWithLayers.filter((g) => g !== 'admin'),
       'every area except Administration is locked');
     ok(locked.every((s) => s.querySelector('[data-setup-area="' + s.getAttribute('data-group') + '"]')),
@@ -244,7 +246,7 @@ const ME = 'owner.rivergate@example.test';
 
     const on = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' },
       tenant: { ai_summary: Object.assign({}, TENANT.ai_summary, lines, { live: true }) } });
-    const items = on.home.querySelectorAll('section.grp[data-group="brief"] .brief-item');
+    const items = all(on.home, 'section.grp[data-group="brief"] .brief-item');
     eq(items.map((i) => i.querySelector('.bi-t').textContent), ['Sample attention line', 'Sample brief line'],
       'positive control: with live on, the configured lines render (the empty brief above is the gate, not a broken render)');
     ok(!on.home.querySelector('#brief-gate-note'), 'and the gate note goes');
