@@ -124,20 +124,41 @@ const BILL3 = '55555555-eeee-4eee-8eee-555555555555';
       'an edit sends a cleared field as null');
     ok(!('amount' in P.buildBill({ item: 'Old', amount: '', keepAmount: true }, old).body),
       'an edit by someone who cannot see amounts never sends one');
+    // fix round 1, C-1: a picker that cannot list the stored record reads blank; that is not a change
+    const stored = { item: 'Roof', vendor_id: '11111111-1111-4111-8111-111111111111', work_order_id: '22222222-2222-4222-8222-222222222222',
+      property_id: '33333333-3333-4333-8333-333333333333', entity_code: 'RIVERGATE_A', notes: 'n' };
+    const blankPickers = { item: 'Roof', vendor_id: '', work_order_id: '', property_id: '', entity_code: '', notes: 'n', keepAmount: true };
+    eq(P.buildBill(blankPickers, stored, Object.assign({}, blankPickers)).body, { item: 'Roof' },
+      'an edit opened with blank pickers sends no link it did not change (the review probe)');
+    eq(P.buildBill(Object.assign({}, blankPickers, { notes: 'net 30' }), stored, Object.assign({}, blankPickers)).body,
+      { item: 'Roof', notes: 'net 30' }, 'a notes-only edit sends only the note');
+    eq(P.buildBill(Object.assign({}, blankPickers, { vendor_id: B }), stored, Object.assign({}, blankPickers)).body,
+      { item: 'Roof', vendor_id: B }, 'a picker the person changed is sent');
+    const openedFull = { item: 'Roof', vendor_id: B, entity_code: 'RIVERGATE_A', notes: 'n', keepAmount: true };
+    eq(P.buildBill(Object.assign({}, openedFull, { vendor_id: '' }), stored, openedFull).body, { item: 'Roof', vendor_id: null },
+      'a link the person blanked is cleared on purpose');
 
     // mark paid / void / reopen
     eq(P.markPaidPatch({ details: null }, '', null).ok, false, 'mark paid needs a date');
     eq(P.markPaidPatch({ details: null }, '2027-03-10', 'x').ok, false, 'a bad account id is refused');
     eq(P.markPaidPatch({ details: { invoice: 'RG-7' } }, '2027-03-10', A).body,
-      { status: 'paid', paid_date: '2027-03-10', paid_from_account_id: A, details: { invoice: 'RG-7', paid_from_account_id: A } },
-      'mark paid records the date and the account (top level and staged in details, other details kept)');
+      { status: 'paid', paid_date: '2027-03-10', paid_from_account_id: A },
+      'mark paid records the date and the account (the gated top-level field only; details are never sent)');
     eq(P.markPaidPatch({ details: { invoice: 'RG-7' } }, '2027-03-10', '').body, { status: 'paid', paid_date: '2027-03-10' },
       'no account: only the date');
-    eq(P.markPaidPatch({ details: { paid_from_account_id: A } }, '2027-03-10', '').body,
-      { status: 'paid', paid_date: '2027-03-10', paid_from_account_id: null, details: {} },
+    eq(P.markPaidPatch({ paid_from_account_id: A }, '2027-03-10', '').body,
+      { status: 'paid', paid_date: '2027-03-10', paid_from_account_id: null },
       'choosing "not recorded" clears an account recorded before');
+    eq(P.markPaidPatch({ paid_from_account_id: A }, '2027-03-10', '', '').body, { status: 'paid', paid_date: '2027-03-10' },
+      'fix round 1, C-1: an account the picker could not list (it opened blank) is left as recorded');
+    eq(P.markPaidPatch({ paid_from_account_id: A }, '2027-03-10', A, A).body, { status: 'paid', paid_date: '2027-03-10' },
+      'an unchanged account is not re-sent');
+    eq(P.markPaidPatch({ paid_from_account_id: null }, '2027-03-10', A, '').body,
+      { status: 'paid', paid_date: '2027-03-10', paid_from_account_id: A }, 'a newly picked account is sent');
     eq(P.voidPatch(), { status: 'void' }, 'void');
     eq(P.reopenPatch(), { status: 'unpaid', paid_date: null }, 'reopen clears the paid date (the server requires it)');
+    eq(P.reopenPatch({ status: 'paid', paid_from_account_id: A }), { status: 'unpaid', paid_date: null, paid_from_account_id: null },
+      'fix round 1, C-5: reopen also clears the account an unpaid bill was never paid from');
 
     // filters
     const rows = [
@@ -219,6 +240,18 @@ const BILL3 = '55555555-eeee-4eee-8eee-555555555555';
     vm.runInContext(tileScript, ctx);
     return { doc, api, confirms, win, $: (id) => doc.getElementById(id) };
   }
+  // tests/mini_dom.js keeps any value set on a <select>; a browser reads '' when no <option> holds
+  // it. This makes a tile's selects behave like the browser's, so the C-1 case is real here.
+  function browserSelects(t) {
+    Array.from(t.doc.querySelectorAll('select')).forEach(function (sel) {
+      let chosen = null;
+      const has = (v) => Array.from(sel.querySelectorAll('option')).some(o => o.getAttribute('value') === v);
+      const first = () => { const o = sel.querySelector('option'); return o ? (o.getAttribute('value') || '') : ''; };
+      Object.defineProperty(sel, 'value', { configurable: true,
+        get() { return chosen !== null && has(chosen) ? chosen : first(); },
+        set(v) { const sv = String(v); chosen = has(sv) ? sv : null; } });
+    });
+  }
   function rowText(t, id) { const r = t.doc.querySelector('tr[data-row="' + id + '"]'); return r ? r.textContent : null; }
   function click(t, act, id) { const b = t.doc.querySelector('[data-act="' + act + '"][data-id="' + id + '"]'); if (!b) return false; b.click(); return true; }
   function last(t, method) { const c = t.api.calls.filter(x => x.method === method); return c[c.length - 1]; }
@@ -254,15 +287,16 @@ const BILL3 = '55555555-eeee-4eee-8eee-555555555555';
     await settle();
     const pay = last(t, 'PATCH');
     eq(pay && pay.path, '/api/payables/' + BILL1, 'mark paid patches that bill');
-    eq(pay && pay.body, { status: 'paid', paid_date: '2027-03-09', paid_from_account_id: A,
-      details: { invoice: 'RG-7', paid_from_account_id: A } }, 'mark paid sends status, date and account — nothing else');
+    eq(pay && pay.body, { status: 'paid', paid_date: '2027-03-09', paid_from_account_id: A },
+      'mark paid sends status, date and account — nothing else');
     ok(/No money was moved/.test(t.$('pv-msg').textContent), 'the confirmation says no money moved');
-    ok(t.api.calls.filter(c => c.path === '/api/payables/summary').length >= 2, 'the totals are re-read after a change');
+    ok(t.api.calls.filter(c => c.path.split('?')[0] === '/api/payables/summary').length >= 2, 'the totals are re-read after a change');
 
     // reopen the paid one, then void it
     ok(click(t, 'reopen', BILL3), 'a paid bill has Reopen');
     await settle();
-    eq(last(t, 'PATCH').body, { status: 'unpaid', paid_date: null }, 'reopen sends unpaid and clears the date');
+    eq(last(t, 'PATCH').body, { status: 'unpaid', paid_date: null, paid_from_account_id: null },
+      'reopen sends unpaid and clears the date and the recorded account');
     ok(click(t, 'void', BILL3), 'void is offered');
     await settle();
     eq(last(t, 'PATCH').body, { status: 'void' }, 'void sends status void');
@@ -310,6 +344,64 @@ const BILL3 = '55555555-eeee-4eee-8eee-555555555555';
     const p = last(t, 'PATCH');
     ok(p && !('amount' in p.body), 'saving an edit never sends (and so never wipes) the hidden amount');
     eq(p && p.body.notes, 'net 30', 'the edit sends the changed note');
+  }
+
+  {
+    // fix round 1, C-1: a bill pointing at records this person's pickers cannot list
+    const HIDDEN_V = '77777777-aaaa-4aaa-8aaa-777777777777', HIDDEN_A = '88888888-bbbb-4bbb-8bbb-888888888888';
+    const WO = '99999999-cccc-4ccc-8ccc-999999999999';
+    const bills = [
+      { id: BILL1, item: 'Roof', status: 'unpaid', due_date: '2027-04-01', amount: 900, entity_code: 'RIVERGATE_GONE',
+        vendor_id: HIDDEN_V, property_id: null, work_order_id: WO, paid_from_account_id: HIDDEN_A, details: null },
+    ];
+    const t = makeTile({ bills: bills, routes: { ['PATCH /api/payables/' + BILL1]: (body) => ({ status: 200, data: Object.assign({}, bills[0], body) }) } });
+    browserSelects(t);
+    await settle();
+    ok((rowText(t, BILL1) || '').indexOf('a vendor you cannot see') >= 0, 'the row says the vendor is one this person cannot see');
+    click(t, 'edit', BILL1);
+    eq(t.$('pv-vendor').value, HIDDEN_V, 'the edit form keeps the stored vendor as a "current" choice');
+    ok(/current — not in your list/.test(t.$('pv-vendor').textContent), 'and says it is not in their list');
+    eq(t.$('pv-entity').value, 'RIVERGATE_GONE', 'the same for a company not in the list');
+    eq(t.$('pv-wo').value, WO, 'and for a work order not in the list');
+    t.$('pv-notes').value = 'net 30';
+    t.$('pv-save').click();
+    await settle();
+    eq(last(t, 'PATCH').body, { item: 'Roof', amount: 900, notes: 'net 30' },
+      'a notes-only edit sends only the note (and the unchanged amount) — no vendor, work order or company is unlinked');
+    eq(t.doc.querySelectorAll('#pv-vendor option[data-kept]').length, 0, 'the kept choice leaves with the form');
+
+    // mark paid on a bill whose recorded account is not in this person's list
+    click(t, 'pay', BILL1);
+    eq(t.$('pv-pay-account').value, HIDDEN_A, 'the pay panel keeps the recorded account as a "current" choice');
+    t.$('pv-pay-date').value = '2027-03-09';
+    t.$('pv-pay-save').click();
+    await settle();
+    eq(last(t, 'PATCH').body, { status: 'paid', paid_date: '2027-03-09' },
+      'mark paid leaves an account it cannot list exactly as recorded (never sends null for it)');
+
+    // fix round 1, C-4: the totals are asked for the browser's day, the same day the rows use
+    const sums = t.api.calls.filter(c => c.path.split('?')[0] === '/api/payables/summary');
+    const day = t.win.flPayables.isoDay(new Date());
+    ok(sums.length >= 2 && sums.every(c => c.path === '/api/payables/summary?as_of=' + day),
+      'every summary call carries as_of = the browser day (' + day + ')');
+  }
+
+  {
+    // fix round 1, C-6: the totals did not load — a figure on the row is still editable
+    const t = makeTile({ summaryStatus: 503 });
+    browserSelects(t);
+    await settle();
+    click(t, 'edit', BILL1);
+    ok(!t.$('pv-amount').disabled, 'a bill with a shown amount stays editable when the totals failed');
+    eq(t.$('pv-amount').value, '1250.5', 'with its amount in the box');
+    t.$('pv-amount').value = '1300';
+    t.$('pv-save').click();
+    await settle();
+    eq(last(t, 'PATCH').body, { item: 'Roof <img src=x onerror=alert(1)>', amount: 1300 }, 'and the corrected amount is sent (nothing else)');
+    click(t, 'edit', BILL2);
+    ok(t.$('pv-amount').disabled, 'a blank amount is locked when the screen cannot tell hidden from unknown');
+    ok(/could not be loaded/.test(t.$('pv-amount').getAttribute('placeholder')), 'and says why, not "withheld"');
+    ok(!/financial access/.test(t.$('pv-amount').getAttribute('placeholder')), 'never claims the person lacks financial access');
   }
 
   {

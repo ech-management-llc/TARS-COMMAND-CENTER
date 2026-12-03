@@ -11,12 +11,20 @@
      flPayables.create(bill)                                  POST   /api/payables
      flPayables.update(id, patch)                             PATCH  /api/payables/{id}
      flPayables.del(id)                                       DELETE /api/payables/{id}
-     flPayables.summary({entity_code, property_id})           GET    /api/payables/summary
+     flPayables.summary({entity_code, property_id, as_of})    GET    /api/payables/summary
 
    Plus the screen's pure rules, here so they are tested without a browser (tests/w2_20_payables.test.js):
-   the amount words ("withheld" is never "$0"), the due state, the paid-from account (column or the
-   value staged in details before patch 057), the payloads for add / edit / mark paid / void / reopen,
-   the filters, and the plain words for a refused call.
+   the amount words ("withheld" is never "$0"), the due state, the paid-from account, the payloads for
+   add / edit / mark paid / void / reopen, the filters, and the plain words for a refused call.
+
+   EDITS SEND ONLY WHAT CHANGED (fix round 1, C-1). A picker cannot show a record the person cannot
+   see (another member's private vendor, a company not granted to them, a list that failed to load),
+   so its value reads blank even though the bill points somewhere. buildBill and markPaidPatch
+   therefore compare the form with the values it was OPENED with, never with the stored bill, and
+   leave out every field the person did not touch — a notes-only edit can never unlink a vendor.
+
+   The paid-from account is set only through the top-level paid_from_account_id, which the server
+   checks (a bank account the caller can see). The server owns any copy inside details.
 
    ★ MARK PAID IS A RECORD. It writes status 'paid', the date, and (optionally) the account the owner
    says it came from. Nothing here pays anyone, moves money or talks to a bank.
@@ -107,7 +115,8 @@
     return 'upcoming';
   }
 
-  // The account a bill was paid from: the column (patch 057), else the id staged in details.
+  // The account a bill was paid from (the server's top-level field; the details fallback only
+  // reads an older answer and is never written from here).
   function paidFromOf(row) {
     if (!row) return null;
     if (isUuid(row[PAID_FROM])) return row[PAID_FROM];
@@ -126,23 +135,13 @@
     return last4 ? name + ' ··' + last4 : name;
   }
 
-  function copy(obj) {
-    var out = {};
-    if (obj && typeof obj === 'object') for (var k in obj) if (Object.prototype.hasOwnProperty.call(obj, k)) out[k] = obj[k];
-    return out;
-  }
-
-  // details with the paid-from id set (or removed when `account` is empty). Sent beside the
-  // top-level field so the record lands whether or not the server knows the field yet.
-  function withPaidFrom(details, account) {
-    var d = copy(details);
-    if (account) d[PAID_FROM] = account; else delete d[PAID_FROM];
-    return d;
-  }
+  function text(v) { return String(v === undefined || v === null ? '' : v).trim(); }
 
   // Turn the add/edit form into a request body. `form` holds strings as typed; `existing` is the
-  // bill being edited (null for a new one). Returns {ok, body} or {ok:false, error}.
-  function buildBill(form, existing) {
+  // bill being edited (null for a new one); `opened` is the form as it read when the edit opened.
+  // With `opened`, a field is sent only when the person changed it (blanked = null). Without it,
+  // a field is compared with the stored bill. Returns {ok, body} or {ok:false, error}.
+  function buildBill(form, existing, opened) {
     form = form || {};
     var item = String(form.item || '').trim();
     if (!item) return { ok: false, error: 'Say what the bill is for.' };
@@ -161,28 +160,38 @@
     }
     var fields = ['due_date', 'entity_code', 'property_id', 'vendor_id', 'work_order_id', 'notes'];
     fields.forEach(function (k) {
-      var v = String(form[k] === undefined || form[k] === null ? '' : form[k]).trim();
-      if (v) body[k] = v;
+      var v = text(form[k]);
+      if (existing && opened) {
+        if (v === text(opened[k])) return;          // untouched: the stored value stays as it is
+        body[k] = v || null;
+      } else if (v) body[k] = v;
       else if (existing && existing[k] !== null && existing[k] !== undefined && existing[k] !== '') body[k] = null;
     });
     return { ok: true, body: body };
   }
 
-  // Mark paid: a record of the date (and, if given, the account). Never a payment.
-  function markPaidPatch(row, paidDate, account) {
+  // Mark paid: a record of the date (and, if given, the account). Never a payment. `opened` is the
+  // account picker's value when the panel opened: the account is sent only when it changed from
+  // that (so an account the picker cannot list is never erased). Without `opened`, it is compared
+  // with the bill's recorded account.
+  function markPaidPatch(row, paidDate, account, opened) {
     var day = String(paidDate || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: 'Pick the date it was paid.' };
+    account = text(account);
     if (account && !isUuid(account)) return { ok: false, error: 'Pick an account from the list.' };
     var body = { status: 'paid', paid_date: day };
-    var had = paidFromOf(row);
-    if (account || had) {
-      body[PAID_FROM] = account || null;
-      body.details = withPaidFrom(row && row.details, account || null);
-    }
+    var before = opened === undefined || opened === null ? (paidFromOf(row) || '') : text(opened);
+    if (account !== before) body[PAID_FROM] = account || null;
     return { ok: true, body: body };
   }
   function voidPatch() { return { status: 'void' }; }
-  function reopenPatch() { return { status: 'unpaid', paid_date: null }; }
+  // Reopen: back to unpaid, so the paid date and the account it was paid from are cleared (the
+  // server clears the account on 'unpaid' too, for a reader who cannot see it).
+  function reopenPatch(row) {
+    var body = { status: 'unpaid', paid_date: null };
+    if (paidFromOf(row)) body[PAID_FROM] = null;
+    return body;
+  }
 
   // filters: {status: 'unpaid'|'paid'|'void'|'all', due: ''|'overdue'|'due-soon', entity: code or
   // '(none)', vendor: id, q: text}. `names` maps vendor ids to names for the text search.
@@ -223,7 +232,7 @@
     STATUSES: STATUSES, PAID_FROM: PAID_FROM,
     isUuid: isUuid, money: money, amountText: amountText, bucketText: bucketText,
     isoDay: isoDay, addDays: addDays, dueState: dueState, paidFromOf: paidFromOf,
-    accountLabel: accountLabel, withPaidFrom: withPaidFrom, buildBill: buildBill,
+    accountLabel: accountLabel, buildBill: buildBill,
     markPaidPatch: markPaidPatch, voidPatch: voidPatch, reopenPatch: reopenPatch,
     filterRows: filterRows, problemText: problemText,
   };

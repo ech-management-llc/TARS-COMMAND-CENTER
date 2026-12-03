@@ -116,7 +116,8 @@
     var P = window.flPayables;
     var S = { bills: [], summary: null, summaryStatus: null, visible: null, vendors: [], vendorNames: {},
               accounts: [], accountById: {}, accountsStatus: null, wos: [], woById: {}, props: [], propById: {},
-              entities: [], entitiesStatus: null, editing: null, paying: null, today: P ? P.isoDay(new Date()) : '' };
+              entities: [], entitiesStatus: null, editing: null, opened: null, amountLocked: false,
+              paying: null, payOpened: '', today: P ? P.isoDay(new Date()) : '' };
 
     function $(id){ return document.getElementById(id); }
     function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -124,6 +125,21 @@
     function authed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
     function val(id){ var el=$(id); return el ? String(el.value==null?'':el.value) : ''; }
     function setVal(id, v){ var el=$(id); if(el) el.value = v==null ? '' : String(v); }
+    // A picker cannot list a record this person cannot see (or a list that failed to load). When the
+    // bill points at one, keep it as a "current" choice so the form shows the truth and leaves it be.
+    function dropKept(id){ var el=$(id); if(!el) return; Array.prototype.slice.call(el.querySelectorAll('option[data-kept]')).forEach(function(o){ o.remove(); }); }
+    function keepCurrent(id, v){
+      var el=$(id); if(!el) return;
+      dropKept(id);
+      var want = v==null ? '' : String(v);
+      if(!want) return;
+      var opts=el.querySelectorAll('option');
+      for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===want) return; }
+      var o=document.createElement('option');
+      o.setAttribute('value', want); o.setAttribute('data-kept', '1');
+      o.textContent='(current — not in your list)';
+      el.appendChild(o);
+    }
     function findBill(id){ for(var i=0;i<S.bills.length;i++){ if(String(S.bills[i].id)===String(id)) return S.bills[i]; } return null; }
     function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
 
@@ -236,8 +252,10 @@
     // ── add / edit ───────────────────────────────────────────────────────────────────────────
     var FORM = { item:'pv-item', amount:'pv-amount', due_date:'pv-due', entity_code:'pv-entity', property_id:'pv-property', vendor_id:'pv-vendor', work_order_id:'pv-wo', notes:'pv-notes' };
     function readForm(){ var f={}; Object.keys(FORM).forEach(function(k){ f[k]=val(FORM[k]); }); return f; }
+    var PICKERS = ['entity_code','property_id','vendor_id','work_order_id'];
     function resetForm(){
-      S.editing=null;
+      S.editing=null; S.opened=null; S.amountLocked=false;
+      PICKERS.forEach(function(k){ dropKept(FORM[k]); });
       Object.keys(FORM).forEach(function(k){ setVal(FORM[k], ''); });
       var amt=$('pv-amount'); amt.disabled=false; amt.setAttribute('placeholder','leave blank if not known yet');
       $('pv-form-title').textContent='ADD A BILL'; $('pv-save').textContent='Save bill'; $('pv-cancel').style.display='none';
@@ -245,11 +263,19 @@
     function openEdit(id){
       var r=findBill(id); if(!r) return;
       S.editing=r;
+      PICKERS.forEach(function(k){ keepCurrent(FORM[k], r[k]); });
       Object.keys(FORM).forEach(function(k){ setVal(FORM[k], k==='due_date' && r[k] ? String(r[k]).slice(0,10) : r[k]); });
+      // what the form reads now is the baseline: only fields changed from it are sent (C-1)
+      S.opened=readForm();
       var amt=$('pv-amount');
-      if(S.visible!==true){
-        // the amount is hidden from this caller: it is left exactly as stored, never sent as blank
+      // The server sends an amount only to someone cleared to see it. So a figure on the row means
+      // the person may edit it, whether or not the totals loaded; a blank is "withheld" only when the
+      // totals said so, and "cannot tell" when they did not load.
+      S.amountLocked = S.visible===false || (S.visible!==true && r.amount==null);
+      if(S.visible===false){
         amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','withheld — only someone with financial access can change it');
+      } else if(S.amountLocked){
+        amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','the totals could not be loaded — reload to edit the amount');
       } else { amt.disabled=false; amt.value = r.amount==null ? '' : String(r.amount); }
       $('pv-form-title').textContent='EDIT BILL'; $('pv-save').textContent='Save changes'; $('pv-cancel').style.display='';
       say('pv-form-msg','Editing "'+(r.item||'bill')+'".');
@@ -257,8 +283,8 @@
     function saveForm(){
       if(!authed()){ say('pv-form-msg','Please sign in first.','err'); return; }
       var form=readForm();
-      if(S.editing && S.visible!==true) form.keepAmount=true;
-      var built=P.buildBill(form, S.editing);
+      if(S.editing && S.amountLocked) form.keepAmount=true;
+      var built=P.buildBill(form, S.editing, S.opened);
       if(!built.ok){ say('pv-form-msg', built.error, 'err'); return; }
       var editing=S.editing, btn=$('pv-save'); btn.disabled=true; say('pv-form-msg','Saving…');
       var call = editing ? P.update(editing.id, built.body) : P.create(built.body);
@@ -286,13 +312,15 @@
       $('pv-pay').style.display='';
       $('pv-pay-what').textContent='"'+(r.item||'bill')+'" — '+P.amountText(r.amount, S.visible)+'.';
       setVal('pv-pay-date', S.today);
+      keepCurrent('pv-pay-account', P.paidFromOf(r));
       setVal('pv-pay-account', P.paidFromOf(r)||'');
+      S.payOpened=val('pv-pay-account');
       say('pv-pay-msg','');
     }
-    function closePay(){ S.paying=null; $('pv-pay').style.display='none'; }
+    function closePay(){ S.paying=null; S.payOpened=''; dropKept('pv-pay-account'); $('pv-pay').style.display='none'; }
     function savePay(){
       var r=S.paying; if(!r) return;
-      var built=P.markPaidPatch(r, val('pv-pay-date'), val('pv-pay-account'));
+      var built=P.markPaidPatch(r, val('pv-pay-date'), val('pv-pay-account'), S.payOpened);
       if(!built.ok){ say('pv-pay-msg', built.error, 'err'); return; }
       var btn=$('pv-pay-save'); btn.disabled=true; say('pv-pay-msg','Saving…');
       P.update(r.id, built.body).then(function(res){
@@ -315,7 +343,7 @@
       if(!window.confirm('Void "'+(r.item||'this bill')+'"? It stays on record but is no longer owed.')) return;
       setStatus(id, P.voidPatch(), 'void this bill', 'Bill voided.');
     }
-    function reopen(id){ setStatus(id, P.reopenPatch(), 'reopen this bill', 'Bill reopened as unpaid.'); }
+    function reopen(id){ setStatus(id, P.reopenPatch(findBill(id)), 'reopen this bill', 'Bill reopened as unpaid.'); }
     function del(id){
       var r=findBill(id); if(!r) return;
       if(!window.confirm('Delete "'+(r.item||'this bill')+'"? This removes it from your account.')) return;
@@ -345,7 +373,8 @@
 
     // ── loading ──────────────────────────────────────────────────────────────────────────────
     function refreshSummary(){
-      return P.summary().then(function(r){
+      // the same day the rows' due tags use (the browser's), not the server's clock (C-4)
+      return P.summary({ as_of: S.today }).then(function(r){
         S.summaryStatus = r ? r.status : 0;
         S.summary = r && r.ok ? r.data : null;
         S.visible = S.summary ? !!S.summary.amounts_visible : null;
@@ -364,7 +393,7 @@
       var api=window.flApi;
       Promise.all([
         P.list(),
-        P.summary(),
+        P.summary({ as_of: S.today }),
         window.flRecords ? flRecords.listX('vendor') : Promise.resolve(null),
         window.flRecords ? flRecords.listX('bank_account') : Promise.resolve(null),
         api.callX('GET','/api/work-orders'),
