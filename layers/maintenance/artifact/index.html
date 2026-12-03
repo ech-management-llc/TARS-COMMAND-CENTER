@@ -10,13 +10,30 @@
   .wo-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
   .wo-field{display:flex;flex-direction:column}.wo-field.full{grid-column:1/-1}
   .wo-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .wo-hint{font-size:10.5px;color:var(--dim,#8a8a93);margin-top:3px}
   .wo-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}
   .wo-in:focus{outline:none;border-color:#6366f1}
+  .wo-in:disabled{opacity:.6}
   .wo-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .wo-save:hover{filter:brightness(1.06)}.wo-save:disabled{opacity:.6;cursor:default}
+  .wo-ghost{margin-top:12px;background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
   .wo-msg{font-size:12px;margin-top:8px;min-height:16px}
   .wo-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .wo-del:hover{background:#fee2e2;border-color:#f87171}
+  .wo-edit{background:#eef2ff;border:1.5px solid #a5b4fc;color:#3730a3;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
+  .wo-edit:hover{background:#e0e7ff}
+  tr.wo-red td{background:var(--redbg)}
+  .wo-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .wo-rules{font-size:12px;color:var(--mut);margin:0 2px 10px}
+  #wo-kpis.ruleg{grid-template-columns:repeat(3,1fr)}
+  @media(max-width:560px){ #wo-kpis.ruleg{grid-template-columns:1fr 1fr} .wo-grid{grid-template-columns:1fr} }
+  .wo-drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--bg);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.45);overflow:auto;padding:16px;z-index:50}
+  .wo-drawer[hidden]{display:none}
+  .wo-dhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .wo-dhead h2{font-size:15px;margin:0;flex:1}
+  .wo-x{background:none;border:0;color:var(--mut);font-size:22px;line-height:1;cursor:pointer}
+  .wo-li{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+  .wo-li .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
@@ -25,23 +42,24 @@
   <div class="art-head">🔧 Maintenance — Work Orders</div>
 
   <div class="preview-banner">
-    <b>Your work orders — real.</b> Every row is a <b>live read</b> from your account
-    (<code>/api/work-orders</code>, RLS-scoped). <b>SMS/email dispatch to vendors connects with the
-    SMS provider in the connector phase</b> (Phase 4) — until then dispatch is shown as an honest
-    "not connected" action, never a fake send.
+    <b>Your work orders — real.</b> Every row is read live from your account. Open any job to edit it,
+    link the vendor and the renovation project, attach photos, and record its bill once it is done.
+    <b>Texting or emailing the vendor from here is not built yet</b> — nothing is sent to anyone from this screen.
   </div>
 
   <div class="card" id="wo-auth" style="display:none"></div>
 
   <div id="wo-live" style="display:none">
+    <div class="wo-rules" id="wo-rules"></div>
     <div class="ruleg" id="wo-kpis"></div>
 
     <div class="card">
       <div class="section-label">WORK ORDERS</div>
       <div id="wo-loading" class="small muted" style="padding:6px 2px">Loading…</div>
-      <table><thead><tr><th>SUMMARY</th><th>PROPERTY</th><th>PRIORITY</th><th>STATUS</th><th>DUE</th><th></th></tr></thead>
+      <table><thead><tr><th>JOB</th><th>PROPERTY</th><th>VENDOR</th><th>PRIORITY</th><th>STATUS</th><th>DUE</th><th></th></tr></thead>
         <tbody id="wo-rows"></tbody>
       </table>
+      <div class="wo-msg" id="wo-listmsg"></div>
     </div>
 
     <div class="card wo-form">
@@ -49,11 +67,12 @@
       <div class="wo-grid">
         <div class="wo-field full"><span class="wo-lab">Summary *</span><input class="wo-in" id="wo_summary" placeholder="e.g. AC not cooling — replace capacitor"></div>
         <div class="wo-field"><span class="wo-lab">Property</span><select class="wo-in" id="wo_property"><option value="">— unassigned —</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Owning entity</span><select class="wo-in" id="wo_entity"><option value="">— not entity-specific —</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Status</span><select class="wo-in" id="wo_status"><option value="open">open</option><option value="in_progress">in_progress</option><option value="awaiting_vendor">awaiting_vendor</option><option value="done">done</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Priority</span><select class="wo-in" id="wo_priority"><option value="">—</option><option value="low">low</option><option value="med">med</option><option value="high">high</option><option value="urgent">urgent</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Owning company</span><select class="wo-in" id="wo_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Status</span><select class="wo-in" id="wo_status"><option value="open">Open</option><option value="in_progress">In progress</option><option value="awaiting_vendor">Waiting on vendor</option><option value="done">Done</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Priority</span><select class="wo-in" id="wo_priority"><option value="">— not set —</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option><option value="urgent">Urgent (emergency)</option></select></div>
         <div class="wo-field"><span class="wo-lab">Due date</span><input class="wo-in" id="wo_due" type="date"></div>
-        <div class="wo-field"><span class="wo-lab">Assigned to (vendor)</span><input class="wo-in" id="wo_assigned" placeholder="vendor name"></div>
+        <div class="wo-field"><span class="wo-lab">Vendor</span><select class="wo-in" id="wo_vendor"><option value="">— no vendor yet —</option></select><span class="wo-hint" id="wo_vendor_hint"></span></div>
+        <div class="wo-field"><span class="wo-lab">Renovation project</span><select class="wo-in" id="wo_project"><option value="">— not part of a project —</option></select><span class="wo-hint" id="wo_project_hint"></span></div>
         <div class="wo-field"><span class="wo-lab">Est. cost ($)</span><input class="wo-in" id="wo_cost" inputmode="decimal" placeholder="0 = no charge · blank = unknown"></div>
         <div class="wo-field full"><span class="wo-lab">Reported by</span><input class="wo-in" id="wo_reporter" placeholder="tenant / inspection / self (optional)"></div>
       </div>
@@ -62,169 +81,34 @@
     </div>
 
     <div class="card">
-      <div class="section-label">DISPATCH — connects with SMS provider (Phase 4)</div>
-      <div class="small muted">Texting the vendor on file + an FYI to the manager (the Rule 27 SMS lane) wires at the connector phase with Twilio. Until then, use the assigned vendor's contact in <button class="xref" type="button" onclick="flOpen('vendors-professionals')">Vendors &amp; Professionals</button> directly. No messages are sent from here yet.</div>
+      <div class="section-label">DISPATCH — NOT BUILT YET</div>
+      <div class="small muted">Texting the vendor on file and an FYI to the manager arrive in a later step, switched off until the owner connects a texting account. Until then, reach the vendor through <button class="xref" type="button" data-open="vendors-professionals">Vendors &amp; Professionals</button> directly. No messages are sent from here.</div>
     </div>
 
     <div class="card" data-view-section="lifecycle">
       <div class="section-label">LIFECYCLE</div>
-      <div class="small muted">Intake (hand-entered now; Inbox auto-draft at the connector phase) → prioritize + assign a vendor → dispatch by SMS/email (Phase 4) → close → becomes a bill in <button class="xref" type="button" onclick="flOpen('vendors-payables')">Vendors &amp; Payables</button>. Scheduled work lands on the <button class="xref" type="button" onclick="flOpen('calendar')">Calendar</button>; big repairs inform <button class="xref" type="button" onclick="flOpen('reserves-capex')">Reserves &amp; CapEx</button>.</div>
+      <div class="small muted">Intake (entered by hand for now) → set the priority and the vendor → the job turns red when it stays open past your limit, or an emergency passes its window → mark it Done → create its bill, which lands in <button class="xref" type="button" data-open="vendors-payables">Vendors &amp; Payables</button>. Scheduled work lands on the <button class="xref" type="button" data-open="calendar">Calendar</button>; big repairs inform <button class="xref" type="button" data-open="reserves-capex">Reserves &amp; CapEx</button>; project jobs roll up in <button class="xref" type="button" data-open="build-renovate">Build &amp; Renovate</button>.</div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>/api/work-orders</code> (live, RLS-scoped). Dispatch (SMS/email) + Inbox auto-draft arrive in the connector phase.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's work orders, vendors, renovation projects, bills and documents (live, scoped to what your account may see). Vendor texting and Inbox auto-draft are later steps.</div>
 </div>
+
+<aside class="wo-drawer" id="wo-drawer" hidden aria-label="Edit work order">
+  <div class="wo-dhead"><h2 id="wo-ed-title">Edit work order</h2><button type="button" class="wo-x" data-close-drawer="1" title="Close">×</button></div>
+  <div class="card" id="wo-ed-form"></div>
+  <div class="card" id="wo-ed-papers"></div>
+  <div class="card" id="wo-ed-bills"></div>
+  <div class="card" id="wo-ed-docs"></div>
+</aside>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script>
-  var WOS=[], PROPS=[], ENTITIES=[];
-  function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function dash(v){ return (v==null||v==='')?'—':esc(v); }
-  function money(n){ if(n==null||n===''||isNaN(n)) return '—'; return '$'+Number(n).toLocaleString('en-US'); }
-  function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
-  function num(id){ var v=(($(id)&&$(id).value)||'').trim(); if(v==='') return undefined; var n=+v; return isFinite(n)?n:undefined; }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
-  function isOpen(w){ return w.status!=='done'; }
-  function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?('property '+String(id).slice(0,8)):'—'; }
-  function summaryOf(w){ return (w.details&&w.details.summary) || '(no summary)'; }
-
-  function showAuth(){
-    var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
-    $('wo-live').style.display='none';
-    var box=$('wo-auth'); box.style.display='block';
-    box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
-      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to view your work orders.':'<b>Sign in to the Command Center</b> to view and manage your work orders.')+'</div>';
-  }
-
-  function renderKpis(){
-    var open=WOS.filter(isOpen).length;
-    var urgent=WOS.filter(function(w){ return isOpen(w)&&w.priority==='urgent'; }).length;
-    var awaiting=WOS.filter(function(w){ return w.status==='awaiting_vendor'; }).length;
-    var done=WOS.filter(function(w){ return w.status==='done'; }).length;
-    $('wo-kpis').innerHTML=
-      '<div class="rule '+(open?'ry':'rg')+'"><div class="rn">OPEN</div><div class="rv">'+open+'</div><div class="rt">active jobs</div></div>'+
-      '<div class="rule '+(urgent?'rr':'rg')+'"><div class="rn">URGENT</div><div class="rv">'+urgent+'</div><div class="rt">need attention</div></div>'+
-      '<div class="rule '+(awaiting?'ry':'rg')+'"><div class="rn">AWAITING VENDOR</div><div class="rv">'+awaiting+'</div><div class="rt">dispatched</div></div>'+
-      '<div class="rule rg"><div class="rn">DONE</div><div class="rv">'+done+'</div><div class="rt">completed</div></div>';
-  }
-
-  function statusTag(w){
-    if(w.status==='done') return '<span class="tag b-green">done</span>';
-    if(w.priority==='urgent') return '<span class="tag b-red">'+esc(w.status||'open')+'</span>';
-    return '<span class="tag b-yellow">'+esc(w.status||'open')+'</span>';
-  }
-  // Inline status editor (TD-114): change → PATCH /api/work-orders/{id}, no delete+re-add.
-  function statusSelect(w){
-    var opts=['open','in_progress','awaiting_vendor','done'];
-    return '<select class="wo-in wo-statussel" data-status-id="'+esc(w.id)+'" '+
-      'style="padding:3px 6px;font-size:11.5px;width:auto" title="Change status (saves immediately)">'+
-      opts.map(function(o){ return '<option value="'+o+'"'+(w.status===o?' selected':'')+'>'+o+'</option>'; }).join('')+
-      '</select>';
-  }
-
-  function renderRows(){
-    $('wo-loading').style.display='none';
-    if(!WOS.length){ $('wo-rows').innerHTML='<tr><td colspan="6" class="small muted" style="padding:8px 2px">No work orders yet. Add one below.</td></tr>'; return; }
-    $('wo-rows').innerHTML=WOS.map(function(w){
-      return '<tr><td style="font-weight:700">'+esc(summaryOf(w))+'</td>'+
-        '<td class="small muted">'+(w.property_id?'<button class="xref" type="button" onclick="flOpen(\'property-file\')">'+esc(propAddr(w.property_id))+'</button>':'—')+'</td>'+
-        '<td>'+dash(w.priority)+'</td>'+
-        '<td>'+statusSelect(w)+'</td>'+
-        '<td>'+dash(w.due)+'</td>'+
-        '<td><button type="button" class="wo-del" data-del="'+esc(w.id)+'" title="Delete">🗑</button></td></tr>';
-    }).join('');
-  }
-
-  function fillSelects(){
-    if($('wo_property')) $('wo_property').innerHTML='<option value="">— unassigned —</option>'+PROPS.map(function(p){ return '<option value="'+esc(p.id)+'">'+esc(p.address)+'</option>'; }).join('');
-    if($('wo_entity')) $('wo_entity').innerHTML='<option value="">— not entity-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
-  }
-
-  function save(){
-    if(!isAuthed()){ $('wo-msg').innerHTML='<span class="err">Please sign in first.</span>'; return; }
-    var summary=txt('wo_summary');
-    if(!summary){ $('wo-msg').innerHTML='<span class="err">A summary is required.</span>'; return; }
-    var payload={ status: $('wo_status').value || 'open' };
-    var pid=$('wo_property').value; if(pid) payload.property_id=pid;
-    var ec=$('wo_entity').value; if(ec) payload.entity_code=ec;
-    var pr=$('wo_priority').value; if(pr) payload.priority=pr;
-    var due=txt('wo_due'); if(due) payload.due=due;
-    var asg=txt('wo_assigned'); if(asg) payload.assigned_to=asg;
-    var cost=num('wo_cost'); if(cost!==undefined) payload.est_cost=cost;   // keeps a typed 0
-    var details={ summary:summary };
-    var rep=txt('wo_reporter'); if(rep) details.reported_by=rep;
-    details.source='manual';
-    payload.details=details;
-    var btn=$('wo-savebtn'); btn.disabled=true; $('wo-msg').innerHTML='Saving…';
-    window.flWorkOrders.create(payload).then(function(res){
-      btn.disabled=false;
-      if(!res){ $('wo-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — sign in again, then retry.':'Save failed — confirm your access scope, then retry.')+'</span>'; return; }
-      $('wo-msg').innerHTML='<span class="ok">✓ Saved.</span> Work order added.';
-      WOS.unshift(res);
-      ['wo_summary','wo_due','wo_assigned','wo_cost','wo_reporter'].forEach(function(id){ if($(id)) $(id).value=''; });
-      $('wo_status').selectedIndex=0; $('wo_priority').selectedIndex=0; $('wo_property').selectedIndex=0; $('wo_entity').selectedIndex=0;
-      renderKpis(); renderRows();
-    });
-  }
-
-  function del(id){
-    if(!id) return;
-    var w=null; for(var i=0;i<WOS.length;i++){ if(WOS[i].id===id){ w=WOS[i]; break; } }
-    if(!window.confirm('Delete "'+((w&&summaryOf(w))||'this work order')+'"? This removes it from your account.')) return;
-    window.flWorkOrders.del(id).then(function(res){
-      if(!res){ $('wo-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — nothing was deleted.':'Delete failed — only the creator or an admin can delete it.')+'</span>'; return; }
-      WOS=WOS.filter(function(x){ return x.id!==id; });
-      renderKpis(); renderRows();
-      $('wo-msg').innerHTML='<span class="ok">✓ Deleted.</span>';
-    });
-  }
-
-  document.addEventListener('click', function(ev){
-    var b=ev.target&&ev.target.closest?ev.target.closest('[data-del]'):null;
-    if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); }
-  });
-
-  // Inline status edit (TD-114): change a row's status dropdown → PATCH; revert on failure.
-  document.addEventListener('change', function(ev){
-    var s=ev.target; if(!s||!s.matches||!s.matches('.wo-statussel')) return;
-    var id=s.getAttribute('data-status-id'), val=s.value;
-    window.flWorkOrders.update(id, {status: val}).then(function(res){
-      if(!res){
-        $('wo-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())
-          ?'Session expired — status not saved.'
-          :'Update failed — only the creator or an admin can edit it.')+'</span>';
-        renderRows(); return;                         // revert the select to the stored status
-      }
-      for(var i=0;i<WOS.length;i++){ if(WOS[i].id===id){ WOS[i]=res; break; } }
-      renderKpis(); renderRows();
-      $('wo-msg').innerHTML='<span class="ok">✓ Status updated.</span>';
-    });
-  });
-
-  function start(){
-    var sb=$('wo-savebtn'); if(sb) sb.addEventListener('click', save);
-    if(!isAuthed()){ showAuth(); return; }
-    $('wo-auth').style.display='none'; $('wo-live').style.display='';
-    Promise.all([
-      window.flWorkOrders.list(),
-      window.flProperties ? window.flProperties.list() : Promise.resolve([]),
-      window.flEntities ? window.flEntities.list() : Promise.resolve([])
-    ]).then(function(out){
-      if(out[0]==null && window.flApi && !flApi.authed()){ showAuth(); return; }
-      WOS=out[0]||[]; PROPS=out[1]||[]; ENTITIES=out[2]||[];
-      fillSelects(); renderKpis(); renderRows();
-    }).catch(function(){
-      if(window.flApi && !flApi.authed()) showAuth();
-      else { $('wo-loading').style.display='none'; $('wo-rows').innerHTML='<tr><td colspan="6" class="small err">Could not load work orders — reload to retry.</td></tr>'; }
-    });
-  }
-  start();
-</script>
+<script src="../../../shared/fl-labels.js"></script>
+<script src="wo-logic.js"></script>
+<script src="maintenance.js"></script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
-<script>try{ FLSettings.mount({tileId:'maintenance'}); }catch(e){}</script>
+<script>try{ FLSettings.mount({tileId:'maintenance', onChange:function(eff){ if(window.FLMaint) FLMaint.setKnobs(eff); }}); }catch(e){}</script>
 </body>
 </html>
