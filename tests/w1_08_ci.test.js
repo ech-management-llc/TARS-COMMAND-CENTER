@@ -9,7 +9,10 @@
      2. auto-deploy.yml    concurrency group "pages" never cancelled; no "|| true" in any workflow;
                            Pages needs the shared checks; the upload is _site, never "."; Pages
                            publishes github.sha (the checked commit), not the tip of main, and
-                           never waits on the marker push; the marker commit follows the publish
+                           never waits on the marker push; the marker commit follows the publish;
+                           Pages is gated on the current job (main has not moved past the commit)
+     2c. current step      run for real (bash + git, local repos): the tip, the tip plus only a
+                           marker commit, and a re-run of an old run after main moved on (V1-01)
      2b. marker step       run for real (bash + git, local repos): a stale checkout, a lost race
                            with another run's marker (the old pull --rebase conflicted), and a
                            push that can never land (fails red)
@@ -81,10 +84,16 @@ function jobsOf(code) {
   return out;
 }
 const jobs = jobsOf(deployCode);
-eq(Object.keys(jobs).sort().join(','), 'checks,marker,pages', 'the deploy has exactly the checks, pages and marker jobs');
-const pagesJob = jobs.pages || '', markerJob = jobs.marker || '';
+eq(Object.keys(jobs).sort().join(','), 'checks,current,marker,pages', 'the deploy has exactly the checks, current, pages and marker jobs');
+const pagesJob = jobs.pages || '', markerJob = jobs.marker || '', currentJob = jobs.current || '';
 // S-1 / S-4 (fix round 1): publish exactly the checked commit, and only after the checks pass.
-ok(/^\s{4}needs: checks\s*$/m.test(pagesJob), 'Pages needs the checks');
+ok(/^\s{4}needs: \[checks, current\]\s*$/m.test(pagesJob), 'Pages needs the checks and the current gate');
+// V1-01 (fix round 2): a re-run of an old run never publishes an older commit over a newer one.
+ok(/^\s{4}needs: checks\s*$/m.test(currentJob), 'the current gate runs after the checks');
+ok(/^\s{6}current: \$\{\{ steps\.compare\.outputs\.current \}\}\s*$/m.test(currentJob), 'the current gate exports its answer');
+ok(/CHECKED_SHA: \$\{\{ github\.sha \}\}/.test(currentJob), 'the current gate compares the checked commit (github.sha)');
+ok(/^\s{4}if: github\.ref == 'refs\/heads\/main' && needs\.current\.outputs\.current == 'true'\s*$/m.test(pagesJob),
+  'Pages publishes only main, and only while main still carries the checked commit');
 ok(/ref: \$\{\{ github\.sha \}\}/.test(pagesJob), 'Pages checks out the commit the checks ran on (github.sha)');
 ok(!/ref: main/.test(pagesJob), 'Pages never checks out the tip of main (a newer, unchecked commit)');
 // S-2 (fix round 1): publishing never depends on pushing the marker commit to main.
@@ -92,8 +101,8 @@ ok(!/needs:[^\n]*marker/.test(pagesJob), 'Pages does not wait on the marker push
 ok(/printf 'Last deployed: %s\\nTriggered by: %s\\nReason: %s\\n'[\s\S]*> _site\/\.last-deployed/.test(pagesJob),
   'the published marker is written into _site for this deploy');
 ok(/^\s{4}needs: pages\s*$/m.test(markerJob), 'the marker commit waits for the publish (no marker for a deploy that never happened)');
-ok(/^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m.test(pagesJob) && /^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m.test(markerJob),
-  'only main is published or marked');
+ok(/^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m.test(markerJob), 'only main is marked');
+ok(!/always\(\)/.test(markerJob), 'the marker is skipped with Pages (no always() forcing it to run)');
 // C-1 (fix round 1): the retry regenerates the marker on the newest main instead of rebasing onto it.
 ok(!/pull --rebase/.test(deployCode), 'the marker retry never uses git pull --rebase (two markers conflict)');
 ok(/for attempt in[\s\S]*git fetch origin main\s*\n\s*git reset --hard origin\/main\s*\n\s*printf 'Last deployed/.test(markerJob),
@@ -207,6 +216,67 @@ if (!hasBash) {
     eq(r.status, 1, 'a marker that cannot be pushed fails the step (no || true)');
     ok(/::error::could not push the deploy marker/.test(r.stdout), 'the failure says what failed');
     eq(originShow(dir, 'log -1 --format=%s main'), 'M_A\n', 'main is left as it was');
+  }
+}
+
+/* ── 2c. the current gate, run for real against local repositories (V1-01) ─────────────────── */
+section('2c. current gate behaviour');
+const compareScript = stepScript(deploy, 'Compare with the newest main');
+ok(/git fetch --no-tags --depth=1 origin main/.test(compareScript), 'derive-zero: the compare script was read from the workflow');
+if (!hasBash) {
+  console.log('  SKIP: no bash with git on this machine; the string checks above still hold');
+} else {
+  const G2 = 'git -c user.email=t@example.invalid -c user.name=t -c core.autocrlf=false';
+  const MK = (n) => 'printf "Last deployed: ' + n + '\\n" > .last-deployed';
+  // origin.git main: A (code), M_A (marker on A), B (code), M_B (marker on B).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w108-current-'));
+  const steps = [
+    'git init -q --bare -b main origin.git',
+    'git clone -q origin.git seed 2>/dev/null',
+    'cd seed && ' + MK('0') + ' && echo a > index.html && git add . && ' + G2 + ' commit -qm A && git push -q origin HEAD:main',
+    'cd seed && ' + MK('1') + ' && ' + G2 + ' commit -qam M_A && git push -q origin HEAD:main',
+    'cd seed && echo b > index.html && ' + G2 + ' commit -qam B && git push -q origin HEAD:main',
+  ];
+  let setupOk = true;
+  for (const s of steps) {
+    const r = sh(s, dir);
+    if (r.status !== 0) { ok(false, 'setup step failed: ' + s + ' ' + r.stderr); setupOk = false; break; }
+  }
+  if (setupOk) {
+    const sha = (rev) => sh('git --git-dir=origin.git rev-parse ' + rev, dir).stdout.trim();
+    const A = sha('main~2'), MA = sha('main~1'), B = sha('main');
+    fs.writeFileSync(path.join(dir, 'compare.sh'), compareScript);
+    // Run the step the way the job does: a checkout of the checked commit, then the script.
+    function gate(checked, label) {
+      const work = path.join(dir, 'work-' + label);
+      const c = sh('git clone -q origin.git work-' + label + ' && cd work-' + label + ' && git checkout -q ' + checked, dir);
+      if (c.status !== 0) { ok(false, label + ': checkout failed ' + c.stderr); return null; }
+      const outFile = path.join(dir, 'out-' + label);
+      fs.writeFileSync(outFile, '');
+      const r = sh('bash ../compare.sh', work, { CHECKED_SHA: checked, GITHUB_OUTPUT: outFile });
+      return { status: r.status, out: r.stdout + r.stderr, result: fs.readFileSync(outFile, 'utf8') };
+    }
+    let r = gate(B, 'tip');
+    if (r) {
+      eq(r.status, 0, 'the tip of main: the gate step succeeds (' + r.out.trim().split('\n').pop() + ')');
+      eq(r.result, 'current=true\n', 'the tip of main is published');
+    }
+    // an old run re-run after B was pushed (the V1-01 rollback): A must not be published
+    r = gate(A, 'old');
+    if (r) {
+      eq(r.status, 0, 'a re-run of an old run: the gate step itself succeeds (a skip, not a failure)');
+      eq(r.result, 'current=false\n', 'a re-run of an old run after main moved on is NOT published (no rollback)');
+      ok(/::notice::not publishing/.test(r.out), 'the skip says why, as a notice');
+    }
+    // B's own marker lands; a re-run of B's run still publishes B (only the marker changed)
+    const m = sh('cd seed && ' + MK('2') + ' && ' + G2 + ' commit -qam M_B && git push -q origin HEAD:main', dir);
+    ok(m.status === 0, 'derive-zero: the marker commit M_B landed on main');
+    r = gate(B, 'marked');
+    if (r) eq(r.result, 'current=true\n', 'a commit whose only later change on main is the marker is still published');
+    // and A is still refused even though the newest commit on main is a marker commit
+    r = gate(A, 'old-marked');
+    if (r) eq(r.result, 'current=false\n', 'an old commit stays refused when main ends in a marker commit');
+    ok(MA !== A, 'derive-zero: the setup history has distinct commits');
   }
 }
 

@@ -27,14 +27,54 @@ jobs:
   checks:
     uses: ./.github/workflows/board-checks.yml
 
+  # V1-01 (fix round 2): a re-run of an OLD run (a "Re-run failed jobs" on a run whose checks
+  # flaked, after a newer push already published) would otherwise publish its older commit and
+  # roll the live site back. Publish only when the checked commit still carries what main
+  # carries: it is the tip of main, or every later change on main is the .last-deployed marker
+  # the marker job commits. Otherwise skip with a notice; the newer commit has its own run.
+  current:
+    needs: checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.compare.outputs.current }}
+
+    steps:
+      - name: Checkout the checked commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Compare with the newest main
+        id: compare
+        env:
+          CHECKED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          tip="$(git rev-parse FETCH_HEAD)"
+          changed="$(git diff --name-only "$CHECKED_SHA" "$tip" -- . ':(exclude).last-deployed')"
+          if [ -z "$changed" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "main still carries $CHECKED_SHA; publishing it"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::not publishing $CHECKED_SHA: main has moved on to $tip," \
+              "which has its own run (a re-run of an old run never rolls the site back)"
+          fi
+
   # Publishes EXACTLY the commit the checks passed on (github.sha), never the tip of main,
   # which may hold a newer commit nobody has checked yet (that commit queues its own run in
   # the "pages" group and publishes after this one). The deploy marker is written into _site
   # here, so publishing never depends on pushing a commit to main.
   pages:
-    needs: checks
-    # Only main is ever published (a dispatch from another branch does nothing here).
-    if: github.ref == 'refs/heads/main'
+    needs: [checks, current]
+    # Only main is ever published (a dispatch from another branch does nothing here), and only
+    # while main has not moved past the checked commit (the current job above). When this job
+    # is skipped, the marker job that needs it is skipped too.
+    if: github.ref == 'refs/heads/main' && needs.current.outputs.current == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
