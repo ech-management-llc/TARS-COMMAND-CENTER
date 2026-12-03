@@ -74,6 +74,26 @@ eq(L.anchorOf({ details: { anchor_date: 'soon' } }), '', 'a bad anchor reads as 
 eq(L.TYPES, ['payment', 'task', 'filing', 'tax', 'loan', 'other'], 'type choices match the server');
 eq(L.typeOptions('Mortgage').slice(-1)[0], { value: 'Mortgage', label: 'Mortgage (as entered)' }, 'an old free-typed type is kept');
 eq(L.typeOptions('payment').length, 6, 'a known type adds nothing');
+// review C-1: a known type typed with capitals or spaces selects its own option, never blank
+eq(L.typeSelectValue('Tax'), 'tax', '"Tax" selects the tax option');
+eq(L.typeSelectValue(' payment '), 'payment', '" payment " selects the payment option');
+eq(L.typeSelectValue(' Mortgage '), 'Mortgage', 'a free-typed type selects its "(as entered)" option');
+eq(L.typeSelectValue(null), '', 'no type selects "choose"');
+['Tax', 'Payment', ' payment ', 'Mortgage', ' Mortgage '].forEach(function (t) {
+  var v = L.typeSelectValue(t);
+  ok(L.typeOptions(v).some(function (o) { return o.value === v; }), 'an option exists for stored type ' + JSON.stringify(t));
+});
+eq(L.buildPayload({ item: 'x', type: 'tax' }, { id: 'r9', type: 'Tax' }).type, 'Tax',
+   'an untouched "Tax" goes back exactly as stored');
+eq(L.buildPayload({ item: 'x', type: 'loan' }, { id: 'r9', type: 'Tax' }).type, 'loan',
+   'a changed type is sent as chosen');
+// review C-2: the item's own company is always among the company choices
+eq(L.entityOptions(ents, 'ENT_GONE').slice(-1)[0], { value: 'ENT_GONE', label: 'ENT_GONE (not in your company list)' },
+   'a company missing from the list is kept as its own option');
+eq(L.entityOptions(ents, 'ENT_RIVERGATE').length, ents.length, 'a listed company adds nothing');
+eq(L.entityOptions(null, 'ENT_RIVERGATE'), [{ value: 'ENT_RIVERGATE', label: 'ENT_RIVERGATE (not in your company list)' }],
+   'a failed company list still offers the item company');
+eq(L.entityOptions(ents, '').length, ents.length, 'no company adds nothing');
 
 // ── 3. the request body ────────────────────────────────────────────────────────────────────
 console.log('3. request body');

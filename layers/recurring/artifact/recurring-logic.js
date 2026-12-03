@@ -101,12 +101,36 @@
     return String(Math.min(day, DAY_CLAMP));
   }
 
+  // The type select's value for a stored type: a known type in any case or spacing ("Tax",
+  // " payment ") selects its own option ('tax', 'payment'); anything else is kept as typed
+  // (trimmed) and gets its own "(as entered)" option from typeOptions(). Never '' for a stored
+  // type, so an untouched Edit + Save never blanks it (W2-15 review C-1).
+  function typeSelectValue(current) {
+    var c = current == null ? '' : String(current).trim();
+    return TYPES.indexOf(c.toLowerCase()) >= 0 ? c.toLowerCase() : c;
+  }
+
   // The type select's options; an older free-typed type is kept as its own option so editing an
   // item never silently changes it.
   function typeOptions(current) {
     var out = TYPES.map(function (t) { return { value: t, label: TYPE_LABELS[t] }; });
     var c = current == null ? '' : String(current).trim();
     if (c && TYPES.indexOf(c.toLowerCase()) < 0) out.push({ value: c, label: c + ' (as entered)' });
+    return out;
+  }
+
+  // The company select's options for the entities the caller can see, plus the item's own
+  // company when it is not among them (the list failed to load, the company was removed, or
+  // the caller's access to it changed): it is kept as its own option so an untouched Edit +
+  // Save sends it back unchanged instead of unlinking the item (W2-15 review C-2).
+  function entityOptions(entities, current) {
+    var out = [], seen = false, c = current == null ? '' : String(current);
+    (entities || []).forEach(function (e) {
+      if (!e || !e.code) return;
+      if (e.code === c) seen = true;
+      out.push({ value: e.code, label: e.name || e.code });
+    });
+    if (c && !seen) out.push({ value: c, label: c + ' (not in your company list)' });
     return out;
   }
 
@@ -162,6 +186,10 @@
                                                                : (day >= 1 && day <= DAY_CLAMP));
     put('day', day, !(cad && dayOk));
     var ty = String(f.type == null ? '' : f.type).trim();
+    // An untouched type on an edit goes back exactly as stored ("Tax" stays "Tax").
+    if (editing && ty && original.type != null && typeSelectValue(original.type) === ty) {
+      ty = original.type;
+    }
     put('type', ty, !ty);
     var ec = String(f.entity_code == null ? '' : f.entity_code).trim();
     put('entity_code', ec, !ec);
@@ -197,7 +225,8 @@
     WEEKDAYS: WEEKDAYS, TYPES: TYPES, CADENCES: CADENCES, DAY_CLAMP: DAY_CLAMP,
     esc: esc, ordinal: ordinal, parseIso: parseIso, fmtDate: fmtDate, weekdayName: weekdayName,
     anchorOf: anchorOf, cadenceLabel: cadenceLabel, dayOptions: dayOptions, dayHint: dayHint,
-    daySelectValue: daySelectValue, typeOptions: typeOptions, nextDates: nextDates,
+    daySelectValue: daySelectValue, typeOptions: typeOptions, typeSelectValue: typeSelectValue,
+    entityOptions: entityOptions, nextDates: nextDates,
     nextLabel: nextLabel, entityName: entityName, buildPayload: buildPayload,
     formProblem: formProblem,
   };

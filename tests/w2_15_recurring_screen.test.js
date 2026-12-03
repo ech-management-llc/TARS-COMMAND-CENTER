@@ -8,7 +8,12 @@
      2. Edit fills the form (weekday select on Monday, start date) and Save sends PATCH through
         flRecurring.update with the changed day and the item's other details kept, then reloads;
      3. Add with a weekly Monday sends day 0 (not dropped as blank);
-     4. when the calendar dates cannot be read, the screen says so instead of inventing dates.
+     4. when the calendar dates cannot be read, the screen says so instead of inventing dates;
+     5. (review C-1) Edit then Save untouched on an older item typed "Tax" sends its type back,
+        never null;
+     6. (review C-2) Edit then Save untouched on an item whose company is missing from the company
+        list (list failed to load, or the company is not in it) sends its company back, never null,
+        and the form says so in plain words.
    Made-up data only (the fictitious "Rivergate" set). */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
@@ -54,12 +59,12 @@ function boot(opts) {
     confirm: () => true,
     flApi: { authed: () => true, authExpired: () => false },
     flRecurring: {
-      list: () => { calls.list++; return Promise.resolve(JSON.parse(JSON.stringify(RECS))); },
+      list: () => { calls.list++; return Promise.resolve(JSON.parse(JSON.stringify(opts.recs || RECS))); },
       update: (id, p) => { calls.update.push([id, p]); return Promise.resolve(Object.assign({ id: id }, p)); },
       create: (p) => { calls.create.push(p); return Promise.resolve(Object.assign({ id: 'new' }, p)); },
       del: () => Promise.resolve({}),
     },
-    flEntities: { list: () => Promise.resolve(ENTS) },
+    flEntities: { list: () => Promise.resolve(opts.entities !== undefined ? opts.entities : ENTS) },
     flDeadlines: { list: () => { calls.deadlines++; return Promise.resolve(opts.noDeadlines ? null : DEADLINES); } },
     console: console,
   };
@@ -130,6 +135,53 @@ function selectedValue(sel) { const o = sel.querySelector('option[selected]'); r
   await settle();
   ok($(doc, 'rc-rows').textContent.indexOf('Could not load') >= 0, 'the NEXT column says it could not load');
   ok($(doc, 'rc-next-note').style.display !== 'none', 'and a plain note says why');
+
+  // ── 5. an older capitalised type survives an untouched edit (review C-1) ─────────────────
+  console.log('5. capitalised type');
+  const OLD = [{ id: 'r3', item: 'Franchise tax (SAMPLE)', cadence: 'monthly', day: 5, type: 'Tax',
+                 entity_code: 'ENT_RIVERGATE', autopay: null, hard: null, details: null },
+               { id: 'r4', item: 'Draft (SAMPLE)', cadence: 'monthly', day: 1, type: ' payment ',
+                 entity_code: null, autopay: null, hard: null, details: null }];
+  ({ doc, calls } = boot({ recs: OLD }));
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-edit="r3"]').click();
+  await settle();
+  eq(selectedValue($(doc, 'rc_type')), 'tax', 'the type select is on Tax, not blank');
+  $(doc, 'rc-savebtn').click();
+  await settle();
+  eq(calls.update.length, 1, 'one PATCH');
+  eq(calls.update[0][1].type, 'Tax', 'the stored type is sent back, never null');
+  $(doc, 'rc-rows').querySelector('[data-edit="r4"]').click();
+  await settle();
+  eq(selectedValue($(doc, 'rc_type')), 'payment', '" payment " selects Payment');
+  $(doc, 'rc-savebtn').click();
+  await settle();
+  eq(calls.update[1][1].type, ' payment ', 'and goes back as stored');
+
+  // ── 6. the item's company is kept when it is not in the company list (review C-2) ─────────
+  console.log('6. company not in the list');
+  // (a) the company list failed to load
+  ({ doc, calls } = boot({ entities: null }));
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-edit="r1"]').click();
+  await settle();
+  eq(selectedValue($(doc, 'rc_entity')), 'ENT_RIVERGATE', 'the company select stays on the item company');
+  ok($(doc, 'rc_entity_hint').style.display !== 'none' &&
+     $(doc, 'rc_entity_hint').textContent.indexOf('could not be loaded') >= 0, 'the form says the list did not load');
+  $(doc, 'rc-savebtn').click();
+  await settle();
+  eq(calls.update[0][1].entity_code, 'ENT_RIVERGATE', 'list failed: the company is sent back, never null');
+  // (b, c) the company is not in the caller's list (removed, or access changed)
+  ({ doc, calls } = boot({ entities: [{ code: 'ENT_OTHER', name: 'Other Holdings (SAMPLE)' }] }));
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-edit="r1"]').click();
+  await settle();
+  eq(selectedValue($(doc, 'rc_entity')), 'ENT_RIVERGATE', 'the missing company is kept as its own choice');
+  ok($(doc, 'rc_entity_hint').textContent.indexOf('not in your company list') >= 0, 'the form says why');
+  $(doc, 'rc-savebtn').click();
+  await settle();
+  eq(calls.update[0][1].entity_code, 'ENT_RIVERGATE', 'missing company: sent back, never null');
+  ok($(doc, 'rc_entity_hint').style.display === 'none', 'the add form shows no company hint after saving');
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

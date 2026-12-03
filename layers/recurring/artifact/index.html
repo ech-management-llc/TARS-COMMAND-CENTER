@@ -57,7 +57,7 @@
         <div class="rc-field"><label class="rc-lab" for="rc_day" id="rc_day_lab">Day</label><select class="rc-in" id="rc_day"></select><span class="rc-hint" id="rc_day_hint"></span></div>
         <div class="rc-field"><label class="rc-lab" for="rc_anchor">Starts / next due (optional)</label><input class="rc-in" id="rc_anchor" type="date"><span class="rc-hint">The first date it happens. Nothing is scheduled before it.</span></div>
         <div class="rc-field"><label class="rc-lab" for="rc_type">Type</label><select class="rc-in" id="rc_type"></select></div>
-        <div class="rc-field"><label class="rc-lab" for="rc_entity">Company</label><select class="rc-in" id="rc_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="rc-field"><label class="rc-lab" for="rc_entity">Company</label><select class="rc-in" id="rc_entity"><option value="">— not company-specific —</option></select><span class="rc-hint" id="rc_entity_hint" style="display:none"></span></div>
         <div class="rc-field"><label class="rc-lab" for="rc_acct">Linked account (optional)</label><input class="rc-in" id="rc_acct" placeholder="account label — no passwords"></div>
       </div>
       <label class="rc-chk"><input type="checkbox" id="rc_autopay"> Autopay (a label only)</label>
@@ -76,7 +76,7 @@
 <script src="recurring-logic.js"></script>
 <script>
   var L=window.FLRecurringLogic, esc=L.esc;
-  var RECS=[], ENTITIES=[], NEXT=null, EDITING=null;
+  var RECS=[], ENTITIES=[], ENTITIES_OK=true, NEXT=null, EDITING=null;
   function $(id){ return document.getElementById(id); }
   function val(id){ var el=$(id); return el ? String(el.value||'') : ''; }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
@@ -118,7 +118,11 @@
   }
 
   function fillEntities(selected){
-    $('rc_entity').innerHTML='<option value="">— not company-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'"'+(e.code===selected?' selected':'')+'>'+esc(e.name||e.code)+'</option>'; }).join('');
+    $('rc_entity').innerHTML='<option value="">— not company-specific —</option>'+opts(L.entityOptions(ENTITIES, selected), selected||'');
+    var hint=$('rc_entity_hint');
+    if(!ENTITIES_OK){ hint.style.display=''; hint.textContent=EDITING&&selected?'The company list could not be loaded right now, so this item keeps its current company.':'The company list could not be loaded right now. Reload to pick a company.'; }
+    else if(selected && !ENTITIES.some(function(e){ return e&&e.code===selected; })){ hint.style.display=''; hint.textContent='This company is not in your company list any more. Saving keeps it as it is.'; }
+    else { hint.style.display='none'; hint.textContent=''; }
   }
   function fillCadence(selected){
     $('rc_cadence').innerHTML='<option value="">— does not repeat yet —</option>'+opts(L.CADENCES.map(function(c){ return {value:c, label:{weekly:'Weekly',monthly:'Monthly',quarterly:'Every 3 months',annual:'Yearly'}[c]}; }), selected||'');
@@ -131,7 +135,8 @@
     $('rc_day_hint').textContent = L.dayHint(cadence);
   }
   function fillType(selected){
-    $('rc_type').innerHTML='<option value="">— choose —</option>'+opts(L.typeOptions(selected), selected||'');
+    var v=L.typeSelectValue(selected);
+    $('rc_type').innerHTML='<option value="">— choose —</option>'+opts(L.typeOptions(v), v);
   }
 
   function readForm(){
@@ -159,7 +164,7 @@
     $('rc-cancelbtn').style.display='';
     $('rc_item').value=r.item||'';
     fillCadence(r.cadence||''); fillDay(r.cadence||'', L.daySelectValue(r.cadence, r.day));
-    fillType(r.type||''); fillEntities(r.entity_code||'');
+    fillType(r.type); fillEntities(r.entity_code||'');
     var d=(r.details&&typeof r.details==='object')?r.details:{};
     $('rc_acct').value=d.acct||'';
     $('rc_anchor').value=L.anchorOf(r);
@@ -217,7 +222,7 @@
     ]).then(function(out){
       if(out[0]==null && window.flApi && !flApi.authed()){ showAuth(); return; }
       if(out[0]==null){ $('rc-loading').style.display='none'; $('rc-rows').innerHTML='<tr><td colspan="6" class="small err">Could not load recurring items. Reload to retry.</td></tr>'; return; }
-      RECS=out[0]||[]; ENTITIES=out[1]||[];
+      RECS=out[0]||[]; ENTITIES_OK=Array.isArray(out[1]); ENTITIES=out[1]||[];
       NEXT=Array.isArray(out[2]) ? L.nextDates(out[2]) : null;
       if(!EDITING) fillEntities($('rc_entity').value);
       renderRows();
