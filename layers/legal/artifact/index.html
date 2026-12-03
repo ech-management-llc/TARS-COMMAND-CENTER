@@ -5,124 +5,330 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Legal — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .lg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .lg-field{display:flex;flex-direction:column}.lg-field.full{grid-column:1/-1}
+  .lg-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .lg-in{width:100%;background:var(--surf2,#fff);border:1.5px solid var(--line,#cbd5e0);border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:var(--txt,#0f172a)}
+  .lg-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .lg-save:disabled{opacity:.6;cursor:default}
+  .lg-cancel{margin-top:12px;margin-left:8px;background:transparent;border:1.5px solid var(--line,#cbd5e0);color:var(--txt,#0f172a);border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer;font-family:inherit}
+  .lg-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .lg-row-btn{background:transparent;border:1.5px solid var(--line,#cbd5e0);border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--txt,#0f172a)}
+  .lg-row-btn.del{border-color:#fca5a5;color:#dc2626}
+  .lg-filter{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  @media (max-width:560px){ .lg-grid{grid-template-columns:1fr} }
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">⚖️ Legal</div>
 
-  <div class="preview-banner"><b>PREVIEW — sample data.</b> The live source isn't wired yet, so the figures below are illustrative — honest sample state until the connector phase lands.<div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Sloane</b> and say "remove the law lookup section" — the employee reshapes this view and it sticks.</div></div>
+  <div class="preview-banner"><b>Your legal matters, read live.</b> Evictions, disputes, contracts and closings, insurance claims and compliance items are saved to your account and shown here as they are. A matter's next-action date goes on your Calendar while the matter is open.<div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dean</b> to talk through a matter or a lease clause in plain English.</div></div>
 
   <div class="card" data-view-section="disclaimer" style="background:var(--yellowbg);border-color:var(--yellowln);color:var(--yellow);font-size:12.5px">⚠️ Assists, explains &amp; organizes — NOT legal advice. Confirm anything important with a licensed attorney.</div>
 
-  <div class="ruleg">
-    <div class="rule rg"><div class="rn">CONTRACTS</div><div class="rv">6</div><div class="rt">on file</div></div>
-    <div class="rule ry"><div class="rn">CLOSING</div><div class="rv" style="color:var(--yellow)">1</div><div class="rt">415 Skiles</div></div>
-    <div class="rule rg"><div class="rn">LEASES</div><div class="rv">9</div><div class="rt">active</div></div>
-    <div class="rule rg" onclick="flOpen('compliance')" style="cursor:pointer" title="Open Compliance"><div class="rn">COMPLIANCE</div><div class="rv">OK</div><div class="rt">TX · fair housing ↗</div></div>
-  </div>
+  <!-- Sign-in required (shown when not signed in) -->
+  <div class="card" id="lg-auth" style="display:none"></div>
 
-  <div class="card" data-view-section="closing">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">CLOSING — 415 SKILES (contract → close) <button class="xref" type="button" onclick="flOpen('sign')" title="Open Sign — send for signature">Sign</button></div>
-    <table><tr><th>STEP</th><th>DEADLINE</th><th>STATUS</th></tr>
-      <tr><td>Earnest money deposited</td><td>done</td><td><span class="tag b-green">done</span></td></tr>
-      <tr><td>Option / inspection ends</td><td>Jun 12</td><td><span class="tag b-yellow">5 days</span></td></tr>
-      <tr><td>Financing contingency</td><td>Jun 24</td><td><span class="tag b-gray">pending</span></td></tr>
-      <tr><td>Closing day</td><td>Jul 1</td><td><span class="tag b-gray">scheduled</span></td></tr>
-    </table>
+  <!-- Live surfaces (shown only when signed in) -->
+  <div id="lg-live" style="display:none">
+    <div class="ruleg" id="lg-kpis" data-view-section="kpis"></div>
+    <div class="small" id="lg-load-msg" style="margin:6px 0"></div>
+
+    <div class="card" data-view-section="matters">
+      <div class="section-label">LEGAL MATTERS</div>
+      <div class="lg-filter" id="lg-filter"></div>
+      <table><thead><tr><th>MATTER</th><th>TYPE</th><th>STATUS</th><th>NEXT ACTION</th><th>LINKED TO</th><th></th></tr></thead>
+        <tbody id="lg-rows"></tbody>
+      </table>
+      <div class="lg-msg" id="lg-row-msg"></div>
+    </div>
+
+    <div class="card" data-view-section="closing">
+      <div class="section-label">CONTRACTS &amp; CLOSINGS <button class="xref" type="button" onclick="flOpen('sign')" title="Open Sign — signed copies">Sign</button></div>
+      <div id="lg-closing"></div>
+    </div>
+
+    <div class="card" id="lg-form-card" data-view-section="add">
+      <div class="section-label" id="lg-form-title">ADD A MATTER</div>
+      <div class="lg-grid">
+        <div class="lg-field full"><span class="lg-lab">Title (required)</span>
+          <input class="lg-in" id="lg-title" placeholder="e.g. Deposit dispute — Unit 2" autocomplete="off"></div>
+        <div class="lg-field"><span class="lg-lab">Type</span>
+          <select class="lg-in" id="lg-kind"></select></div>
+        <div class="lg-field"><span class="lg-lab">Status</span>
+          <select class="lg-in" id="lg-status"></select></div>
+        <div class="lg-field"><span class="lg-lab">Other party</span>
+          <input class="lg-in" id="lg-counterparty" placeholder="who it is with" autocomplete="off"></div>
+        <div class="lg-field"><span class="lg-lab">Opened</span>
+          <input class="lg-in" id="lg-opened" type="date"></div>
+        <div class="lg-field"><span class="lg-lab">Next action</span>
+          <input class="lg-in" id="lg-next" placeholder="e.g. reply to the letter" autocomplete="off"></div>
+        <div class="lg-field"><span class="lg-lab">Next-action date (goes on the Calendar while open)</span>
+          <input class="lg-in" id="lg-next-date" type="date"></div>
+        <div class="lg-field"><span class="lg-lab">Company (optional)</span>
+          <select class="lg-in" id="lg-entity"><option value="">— none (only you can see it) —</option></select></div>
+        <div class="lg-field"><span class="lg-lab">Property (optional)</span>
+          <select class="lg-in" id="lg-property"><option value="">— none —</option></select></div>
+        <div class="lg-field full"><span class="lg-lab">Notes</span>
+          <textarea class="lg-in" id="lg-notes" rows="3"></textarea></div>
+      </div>
+      <button type="button" class="lg-save" id="lg-save">Save matter</button><button type="button" class="lg-cancel" id="lg-cancel" style="display:none">Cancel edit</button>
+      <div class="lg-msg" id="lg-msg"></div>
+    </div>
   </div>
 
   <div class="card" data-view-section="law-lookup">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">STATE &amp; LOCAL LAW LOOK-UP</div>
-    <input placeholder="e.g. security deposit return in Texas…" style="width:100%;background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:9px 11px;font:inherit;font-size:13px">
-    <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="fbtn" onclick="alert('TX: a landlord must return the security deposit within 30 days of move-out, itemizing any deductions. Plain-English summary — verify with counsel.')">Security deposit (TX)</button><button class="fbtn" onclick="alert('TX eviction: written notice to vacate (usually 3 days) → file in JP court → hearing → writ of possession. Timeline varies by county. Summary — confirm with an attorney.')">Eviction (TX)</button></div>
-  </div>
-
-  <div class="card" data-view-section="jurisdiction-rules">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">JURISDICTION-AWARE RULES — Sloane pulls from the official sources for THIS location</div>
-    <div class="jbar" id="jur"></div>
-    <button class="fbtn on" type="button" onclick="pullRules()">Pull applicable rules</button>
-    <div id="rules-out" style="margin-top:10px"></div>
+    <div class="section-label">STATE &amp; LOCAL LAW LOOK-UP</div>
+    <div class="small"><span class="pill">not connected</span> The law look-up is not connected yet, so this screen shows no rules. When it is, every rule will carry its official source and the date it was read. Until then, look up the statute at the official source and confirm with a licensed attorney.</div>
   </div>
 
   <div class="card" data-view-section="caselaw">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">RELEVANT CASES — precedent lookup (open case-law sources)</div>
-    <div id="cases-out"><button class="fbtn" type="button" onclick="pullCases()">Pull relevant cases</button></div>
+    <div class="section-label">RELEVANT CASES</div>
+    <div class="small"><span class="pill">not connected</span> Case-law search is not connected yet, so no cases are shown here.</div>
   </div>
 
   <div class="card" data-view-section="review-queue">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">FILES FOR LEGAL REVIEW — Sloane's review inbox</div>
+    <div class="section-label">FILES FOR LEGAL REVIEW</div>
     <div id="legal-drop"></div>
-    <div class="small dim" style="margin-top:6px">Dropped/added files queue for Sloane's review and file into <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button> (Legal Review folder). Names + metadata only — no file content stored front-end.</div>
+    <div class="small dim" style="margin-top:6px">Files you add here are stored in your account and show in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button> (Legal Review folder).</div>
   </div>
 
-  <div class="warn">⚠️ Informational, not legal advice — assists decisions, doesn't replace counsel. Every pulled rule/holding carries its source + pull date; Sloane flags anything stale. Case rows are clearly-labeled samples until the open case-law sources wire.</div>
-
-  <div style="font-size:11px;color:var(--dim);margin-top:10px">Docs live in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>; this layer explains, tracks deadlines, and looks up law. Sample data.</div>
+  <div style="font-size:11px;color:var(--dim);margin-top:10px">Documents live in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>; signed copies in <button class="xref" type="button" onclick="flOpen('sign')" title="Open Sign">Sign</button>; leases in <button class="xref" type="button" onclick="flOpen('rent-roll')" title="Open Rent Roll">Rent Roll</button>; regulatory items in <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance">Compliance</button>. Informational, not legal advice.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-legal.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/jurisdiction.js?v=20261128a"></script>
-<script src="../../../shared/ingest.js?v=20261128a"></script>
 <script src="../../../shared/docdrop.js?v=20261128a"></script>
 <script>
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  var L = window.flLegal, esc = L.esc;
+  var MATTERS = [], LEASES = null, ENTS = [], PROPS = [], FILTER = 'all', EDITING = null, viewOps = [];
+  var LOAD_ERROR = false, BUSY = false;
 
-  var JUR = null, pulled = false;
-  FLJur.mount(document.getElementById('jur'), function(sel){ JUR = sel; if(pulled) pullRules(); });
+  function $(id){ return document.getElementById(id); }
+  function dash(v){ return (v==null || v==='') ? '—' : esc(v); }
+  function propName(pid){ for(var i=0;i<PROPS.length;i++){ if(String(PROPS[i].id)===String(pid)) return PROPS[i].address || PROPS[i].name || 'a property'; } return 'a property'; }
 
-  // rules for THIS jurisdiction, through the one ingestion layer (state rows + matching local rows)
-  function pullRules(){
-    pulled = true;
-    var j = JUR || FLJur.current() || {};
-    FLIngest.request('legal-rules', {filter:function(r){
-      if(r.state!==j.state) return false;
-      if(r.municipality && r.municipality!==j.municipality) return false;
-      if(r.county && r.county!==j.county) return false;
-      return true;
-    }}).then(function(res){
-      document.getElementById('rules-out').innerHTML =
-        '<table><tr><th>RULE</th><th>WHAT IT SAYS (plain English)</th><th>SOURCE</th></tr>'+
-        (res.rows.length?res.rows.map(function(r){
-          return '<tr><td style="white-space:nowrap">'+esc2(r.rule)+'</td><td>'+esc2(r.summary)+'</td><td><span class="stamp">'+esc2(r.src)+' · pulled '+esc2(res.fetched_at)+'</span></td></tr>';
-        }).join(''):'<tr><td colspan="3" class="muted">No rules on file for this jurisdiction yet — the per-jurisdiction scrape wires at the connector phase.</td></tr>')+
-        '</table>'+FLIngest.stamp(res);
-    }).catch(function(){ document.getElementById('rules-out').innerHTML='<div class="small dim">Rule source not reachable.</div>'; });
+  function fillSelect(el, items, keep){
+    el.innerHTML = items.map(function(it){ return '<option value="'+esc(it[0])+'">'+esc(it[1])+'</option>'; }).join('');
+    if(keep!=null) el.value = keep;
+  }
+  function buildPickers(){
+    fillSelect($('lg-kind'), [['','— pick a type —']].concat(L.KINDS.map(function(k){ return [k, L.kindLabel(k)]; })));
+    fillSelect($('lg-status'), L.STATUSES.map(function(s){ return [s, L.statusLabel(s)]; }), 'open');
+  }
+  function buildLinkPickers(){
+    var e = $('lg-entity'), p = $('lg-property'), ke = e.value, kp = p.value;
+    fillSelect(e, [['','— none (only you can see it) —']].concat(ENTS.map(function(x){ return [x.code, (x.name||x.code)+' ('+x.code+')']; })), ke);
+    fillSelect(p, [['','— none —']].concat(PROPS.map(function(x){ return [x.id, x.address || x.name || x.id]; })), kp);
   }
 
-  function pullCases(){
-    var j = JUR || FLJur.current() || {};
-    FLIngest.request('caselaw', {filter:function(r){ return r.state===j.state; }}).then(function(res){
-      document.getElementById('cases-out').innerHTML =
-        '<table><tr><th>CASE</th><th>HOLDING</th><th></th></tr>'+
-        res.rows.map(function(r){
-          return '<tr><td>'+esc2(r.case)+'</td><td>'+esc2(r.holding)+'</td><td><span class="pill '+(r.posture==='for'?'rg':'rr')+'">'+(r.posture==='for'?'FOR landlord':'AGAINST')+'</span></td></tr>';
-        }).join('')+'</table>'+FLIngest.stamp(res);
-    }).catch(function(){ document.getElementById('cases-out').innerHTML='<div class="small dim">Case-law source not reachable.</div>'; });
+  function renderKpis(){
+    var k = L.kpis(MATTERS, LEASES);
+    var next = k.next ? L.dueTag(k.next.date) : null;
+    $('lg-kpis').innerHTML =
+      '<div class="rule '+(k.open?'ry':'rg')+'"><div class="rn">OPEN</div><div class="rv">'+k.open+'</div><div class="rt">matter'+(k.open===1?'':'s')+(k.pending?' · '+k.pending+' pending':'')+'</div></div>'+
+      '<div class="rule '+(k.overdue?'rr':'rg')+'"><div class="rn">NEXT ACTION</div><div class="rv" style="font-size:15px">'+(k.next?esc(k.next.date):'—')+'</div><div class="rt">'+(k.next?esc(k.next.title)+(next&&next.cls==='rr'?' · overdue':''):'nothing scheduled')+'</div></div>'+
+      '<div class="rule"><div class="rn">CONTRACTS</div><div class="rv">'+k.contracts+'</div><div class="rt">contracts &amp; closings not closed</div></div>'+
+      '<div class="rule"><div class="rn">LEASES</div><div class="rv">'+(k.activeLeases==null?'—':k.activeLeases)+'</div><div class="rt">'+(k.activeLeases==null?'could not be read':'active')+'</div></div>';
   }
 
-  // Sloane's review inbox — the shared doc-drop component, filing into the Legal Review folder
-  FLDocDrop.mount(document.getElementById('legal-drop'), {
+  function renderFilter(){
+    var opts = [['all','All']].concat(L.STATUSES.map(function(s){ return [s, L.statusLabel(s)]; }));
+    $('lg-filter').innerHTML = opts.map(function(o){
+      return '<button type="button" class="fbtn'+(FILTER===o[0]?' on':'')+'" data-filter="'+esc(o[0])+'">'+esc(o[1])+'</button>';
+    }).join('');
+  }
+
+  function linked(m){
+    var bits = [];
+    if(m.entity_code) bits.push(esc(m.entity_code));
+    if(m.property_id) bits.push(esc(propName(m.property_id)));
+    return bits.length ? bits.join(' · ') : '<span class="muted">only you</span>';
+  }
+  function renderRows(){
+    var list = MATTERS.filter(function(m){ return FILTER==='all' || m.status===FILTER; });
+    if(!list.length){
+      $('lg-rows').innerHTML = '<tr><td colspan="6" class="muted">'+(LOAD_ERROR ? 'The list could not be read.' : MATTERS.length ? 'No matters with this status.' : 'No legal matters yet. Add the first one below.')+'</td></tr>';
+      return;
+    }
+    $('lg-rows').innerHTML = list.map(function(m){
+      var tag = m.status!=='closed' ? L.dueTag(m.next_action_date) : null;
+      var next = (m.next_action ? esc(m.next_action) : '') + (tag ? ' <span class="pill '+tag.cls+'">'+esc(tag.txt)+'</span>' : '');
+      return '<tr data-view-row="'+esc(m.id)+'"><td style="font-weight:700">'+esc(m.title)+(m.counterparty?'<div class="small muted">with '+esc(m.counterparty)+'</div>':'')+'</td>'+
+        '<td>'+esc(L.kindLabel(m.kind))+'</td>'+
+        '<td><span class="tag '+(m.status==='closed'?'b-gray':m.status==='pending'?'b-yellow':'b-green')+'">'+esc(L.statusLabel(m.status))+'</span></td>'+
+        '<td>'+(next || '—')+'</td>'+
+        '<td class="small">'+linked(m)+'</td>'+
+        '<td style="white-space:nowrap"><button type="button" class="lg-row-btn" data-edit="'+esc(m.id)+'">Edit</button> '+
+        '<button type="button" class="lg-row-btn del" data-del="'+esc(m.id)+'">Delete</button></td></tr>';
+    }).join('');
+    applyViewCfg(viewOps);
+  }
+
+  function renderClosing(){
+    var list = MATTERS.filter(function(m){ return m.kind==='contract' && m.status!=='closed'; });
+    $('lg-closing').innerHTML = list.length
+      ? '<table><tr><th>CONTRACT</th><th>NEXT STEP</th><th>DATE</th></tr>'+list.map(function(m){
+          var tag = L.dueTag(m.next_action_date);
+          return '<tr><td>'+esc(m.title)+'</td><td>'+dash(m.next_action)+'</td><td>'+(tag?'<span class="pill '+tag.cls+'">'+esc(tag.txt)+'</span>':'—')+'</td></tr>';
+        }).join('')+'</table>'
+      : '<div class="small muted">No open contracts or closings. Add one as a matter of type “Contract or closing”, with its next step and date.</div>';
+  }
+
+  function renderAll(){ renderKpis(); renderFilter(); renderRows(); renderClosing(); applyViewCfg(viewOps); }
+
+  // ── form ─────────────────────────────────────────────────────────────
+  var FORM = { title:'lg-title', kind:'lg-kind', status:'lg-status', counterparty:'lg-counterparty', opened_date:'lg-opened',
+               next_action:'lg-next', next_action_date:'lg-next-date', entity_code:'lg-entity', property_id:'lg-property', notes:'lg-notes' };
+  function formValues(){ var v = {}; Object.keys(FORM).forEach(function(k){ v[k] = $(FORM[k]).value; }); return v; }
+  function setForm(m){
+    Object.keys(FORM).forEach(function(k){
+      var val = m && m[k]!=null ? String(m[k]) : '';
+      if(k==='opened_date' || k==='next_action_date') val = val.slice(0,10);
+      if(k==='status' && !val) val = 'open';
+      var el = $(FORM[k]);
+      if(el.tagName==='SELECT' && val && !Array.prototype.some.call(el.querySelectorAll('option'), function(o){ return o.value===val; })){
+        // a company or property outside the pickers (not in your list): keep it, labelled honestly
+        var o = document.createElement('option'); o.value = val; o.textContent = 'not in your list'; el.appendChild(o);
+      }
+      el.value = val;
+    });
+  }
+  function startEdit(id){
+    var m = MATTERS.filter(function(x){ return String(x.id)===String(id); })[0];
+    if(!m) return;
+    EDITING = m; setForm(m);
+    $('lg-form-title').textContent = 'EDIT MATTER'; $('lg-save').textContent = 'Save changes';
+    $('lg-cancel').style.display = ''; $('lg-msg').innerHTML = '';
+  }
+  function stopEdit(){
+    EDITING = null; setForm(null);
+    $('lg-form-title').textContent = 'ADD A MATTER'; $('lg-save').textContent = 'Save matter';
+    $('lg-cancel').style.display = 'none';
+  }
+
+  function save(){
+    if(BUSY) return;
+    var msg = $('lg-msg'), btn = $('lg-save'), p, shaped;
+    if(EDITING){
+      shaped = L.matterPatch(EDITING, formValues());
+      if(shaped.error){ msg.innerHTML = '<span class="err">'+esc(shaped.error)+'</span>'; return; }
+      if(!Object.keys(shaped.patch).length){ msg.innerHTML = 'Nothing changed.'; return; }
+      p = flLegalMatters.updateX(EDITING.id, shaped.patch);
+    } else {
+      shaped = L.matterBody(formValues());
+      if(shaped.error){ msg.innerHTML = '<span class="err">'+esc(shaped.error)+'</span>'; return; }
+      p = flLegalMatters.createX(shaped.body);
+    }
+    BUSY = true; btn.disabled = true; msg.innerHTML = 'Saving…';
+    p.then(function(r){
+      BUSY = false; btn.disabled = false;
+      if(!r.ok){ msg.innerHTML = '<span class="err">'+esc(L.refusalText(r.status, r.data, 'save'))+'</span>'; return; }
+      var row = r.data || {};
+      if(EDITING){
+        MATTERS = MATTERS.map(function(x){ return String(x.id)===String(row.id) ? row : x; });
+        msg.innerHTML = '<span class="ok">✓ Saved.</span> '+esc(row.title||'')+' updated.';
+      } else {
+        MATTERS.unshift(row);
+        msg.innerHTML = '<span class="ok">✓ Saved.</span> '+esc(row.title||'')+' added.';
+      }
+      stopEdit(); renderAll();
+    });
+  }
+
+  function del(id){
+    var m = MATTERS.filter(function(x){ return String(x.id)===String(id); })[0];
+    if(!m || BUSY) return;
+    if(!window.confirm('Delete the matter “'+(m.title||'')+'”? Its next action comes off the Calendar too. This cannot be undone.')) return;
+    var msg = $('lg-row-msg');
+    BUSY = true; msg.innerHTML = 'Deleting…';
+    flLegalMatters.delX(id).then(function(r){
+      BUSY = false;
+      if(!r.ok){ msg.innerHTML = '<span class="err">'+esc(L.refusalText(r.status, r.data, 'delete'))+'</span>'; return; }
+      MATTERS = MATTERS.filter(function(x){ return String(x.id)!==String(id); });
+      if(EDITING && String(EDITING.id)===String(id)) stopEdit();
+      msg.innerHTML = '<span class="ok">✓ Deleted.</span>';
+      renderAll();
+    });
+  }
+
+  // one listener per container; ids come from data attributes, never from inline handlers
+  $('lg-rows').addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('[data-edit],[data-del]') : null;
+    if(!t) return;
+    if(t.getAttribute('data-edit')) startEdit(t.getAttribute('data-edit'));
+    else if(t.getAttribute('data-del')) del(t.getAttribute('data-del'));
+  });
+  $('lg-filter').addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('[data-filter]') : null;
+    if(!t) return;
+    FILTER = t.getAttribute('data-filter') || 'all';
+    renderFilter(); renderRows();
+  });
+  $('lg-save').addEventListener('click', save);
+  $('lg-cancel').addEventListener('click', function(){ stopEdit(); $('lg-msg').innerHTML=''; });
+
+  // ── load ─────────────────────────────────────────────────────────────
+  function showAuth(){
+    var expired = window.flApi && flApi.authExpired && flApi.authExpired();
+    $('lg-live').style.display = 'none';
+    var box = $('lg-auth'); box.style.display = 'block';
+    box.innerHTML = '<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div><div class="small">'+(expired
+      ? 'Your session expired. <b>Sign in to the Command Center again</b> to see your legal matters. Your data is safe.'
+      : 'Legal matters are saved to your account, not this browser. <b>Sign in to the Command Center</b> to see and manage them.')+'</div>';
+  }
+  function load(){
+    if(!(window.flApi && flApi.authed && flApi.authed())){ showAuth(); return Promise.resolve(); }
+    $('lg-auth').style.display = 'none'; $('lg-live').style.display = '';
+    buildPickers();
+    $('lg-load-msg').innerHTML = '<span class="muted">Loading…</span>';
+    var ents = window.flEntities && flEntities.list ? flEntities.list() : Promise.resolve(null);
+    var props = window.flProperties && flProperties.list ? flProperties.list() : Promise.resolve(null);
+    return Promise.all([flLegalMatters.listX(), flLegalLeases.activeX(), ents, props]).then(function(res){
+      var r = res[0];
+      LEASES = res[1] && res[1].ok ? res[1].count : null;
+      ENTS = Array.isArray(res[2]) ? res[2].filter(function(x){ return x && x.active!==false; }) : [];
+      PROPS = Array.isArray(res[3]) ? res[3] : [];
+      buildLinkPickers();
+      if(r.ok && Array.isArray(r.data)){
+        LOAD_ERROR = false; MATTERS = r.data; $('lg-load-msg').innerHTML = '';
+      } else {
+        if(r.status===401 || (window.flApi && flApi.authExpired && flApi.authExpired())){ showAuth(); return; }
+        LOAD_ERROR = true; MATTERS = [];
+        $('lg-load-msg').innerHTML = '<span class="err">'+esc(L.refusalText(r.status, r.data, 'load'))+'</span>';
+      }
+      renderAll();
+    });
+  }
+
+  // the shared doc-drop component, filing into the Legal Review folder
+  FLDocDrop.mount($('legal-drop'), {
     folder:'legal-review', source_tile:'legal',
-    label:'Drop files for legal review', sub:'or search the vault and add — becomes Sloane’s review queue'
+    label:'Drop files for legal review', sub:'or add a reference name — stored in your account'
   });
 
   function applyViewCfg(ops){
-    ops = ops||[];
+    viewOps = ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
-    ops.forEach(function(op){
-      if(op.target_type==='section'){
-        document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){
-          el.style.display = (op.type==='remove')?'none':'';
-        });
-      }
+    document.querySelectorAll('[data-view-row]').forEach(function(el){ el.style.display=''; });
+    viewOps.forEach(function(op){
+      var sel = op.target_type==='section' ? '[data-view-section="'+op.target+'"]' : '[data-view-row="'+op.target+'"]';
+      document.querySelectorAll(sel).forEach(function(el){ el.style.display = (op.type==='remove')?'none':''; });
     });
+    if(LOAD_ERROR){ var f = $('lg-form-card'); if(f) f.style.display = 'none'; }   // no add form over a list that failed to load
   }
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+
+  window.FLLegalPage = { load: load, state: function(){ return { MATTERS: MATTERS, LEASES: LEASES, EDITING: EDITING, LOAD_ERROR: LOAD_ERROR }; } };
+  load();
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'legal'});</script>

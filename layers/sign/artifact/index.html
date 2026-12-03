@@ -5,23 +5,149 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sign — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .sg-btn{background:transparent;border:1.5px solid var(--line,#cbd5e0);border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--txt,#0f172a)}
+  .sg-link{display:inline-block;margin-top:8px;font-weight:800}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+</style>
 </head>
 <body>
 <div class="art-wrap">
-  <div class="art-head">✍️ Sign — e-Signature</div>
+  <div class="art-head">✍️ Sign — signed documents</div>
 
-  <div class="preview-banner"><b>No signed documents yet.</b> Sending a document for signature happens in your e-signature service (for example DocuSign); Foundation Layer keeps the signed copy. Nothing here is made up, and no envelope status is shown that this screen cannot know.</div>
+  <div class="preview-banner"><b>Signed copies, kept with your records.</b> Sending a document for signature happens in your e-signature service (DocuSign). Foundation Layer does not send for signature and cannot see where an envelope stands; it keeps the signed copy once you file it here.
+    <div><a class="sg-link" id="sg-docusign" href="https://app.docusign.com/" target="_blank" rel="noopener noreferrer">Open DocuSign ↗</a></div>
+    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dean</b> to find a signed lease or closing package.</div>
+  </div>
 
-  <div class="card" data-view-section="envelopes"><div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">SIGNED DOCUMENTS</div>
-    <div id="sign-empty" style="font-size:13px;line-height:1.5">No signed documents yet. When a lease or closing package is signed, file the signed copy in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button> under the right property.</div>
+  <!-- Sign-in required (shown when not signed in) -->
+  <div class="card" id="sg-auth" style="display:none"></div>
+
+  <div class="card" data-view-section="envelopes"><div class="section-label">SIGNED DOCUMENTS</div>
+    <div id="sign-msg" class="small" style="margin-bottom:6px"></div>
+    <div id="sign-list" style="display:none"></div>
+    <div id="sign-empty" style="font-size:13px;line-height:1.5">No signed documents yet. When a lease or closing package is signed, drop the signed copy below. It is stored in your account and shows in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>.</div>
     <div style="font-size:11px;color:var(--dim);margin-top:8px">Leases and closing docs start in <button class="xref" type="button" onclick="flOpen('legal')" title="Open Legal">Legal</button>. A signed lease belongs with the tenant in <button class="xref" type="button" onclick="flOpen('rent-roll')" title="Open Rent Roll">Rent Roll</button>.</div>
   </div>
 
+  <div class="card" data-view-section="file-signed">
+    <div class="section-label">FILE A SIGNED COPY</div>
+    <div id="sign-drop"></div>
+    <div class="small dim" style="margin-top:6px">Files land in the “Signed documents” folder. Only the signed, final copy belongs here.</div>
+  </div>
 </div>
 
+<script src="../../../shared/fl-auth.js?v=20261128a"></script>
+<script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-legal.js?v=20261128a"></script>
+<script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/docdrop.js?v=20261128a"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  var viewOps = [];
+  var L = window.flLegal, esc = L.esc;
+  var DOCS = [], LINKS = {}, PROPS = {}, viewOps = [];
+  var LINK_LIMIT = 50;   // links are read for the newest 50 documents; older ones say so
+
+  function $(id){ return document.getElementById(id); }
+
+  function linksCell(d){
+    if(!(d.id in LINKS)) return '<span class="muted">—</span>';
+    var ls = LINKS[d.id];
+    if(ls === null) return '<span class="muted">links could not be read</span>';
+    if(ls === 'skipped') return '<span class="muted">open Document Navigator for links</span>';
+    if(!ls.length) return '<span class="muted">not linked to a record yet</span>';
+    return ls.map(function(l){
+      var lab = L.linkLabel(l, { properties: PROPS });
+      return lab.tile
+        ? '<button type="button" class="xref" data-open="'+esc(lab.tile)+'">'+esc(lab.text)+'</button>'
+        : esc(lab.text);
+    }).join(' ');
+  }
+
+  function render(){
+    var list = $('sign-list'), empty = $('sign-empty');
+    if(!DOCS.length){ list.style.display = 'none'; empty.style.display = ''; applyViewCfg(viewOps); return; }
+    empty.style.display = 'none'; list.style.display = '';
+    list.innerHTML = '<table><thead><tr><th>DOCUMENT</th><th>KIND</th><th>FILED</th><th>LINKED TO</th><th></th></tr></thead><tbody>'+
+      DOCS.map(function(d){
+        return '<tr data-view-row="'+esc(d.id)+'"><td style="font-weight:700">'+esc(d.name)+'</td>'+
+          '<td>'+esc(L.signedLabel(d.kind))+'</td>'+
+          '<td>'+esc(String(d.uploaded_at||'').slice(0,10) || '—')+'</td>'+
+          '<td class="small">'+linksCell(d)+'</td>'+
+          '<td><button type="button" class="sg-btn" data-doc="'+esc(d.id)+'">Open</button></td></tr>';
+      }).join('')+'</tbody></table>';
+    applyViewCfg(viewOps);
+  }
+
+  function showAuth(){
+    var expired = window.flApi && flApi.authExpired && flApi.authExpired();
+    var box = $('sg-auth'); box.style.display = 'block';
+    box.innerHTML = '<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div><div class="small">'+(expired
+      ? 'Your session expired. <b>Sign in to the Command Center again</b> to see your signed documents.'
+      : 'Signed documents are stored in your account. <b>Sign in to the Command Center</b> to see them.')+'</div>';
+  }
+
+  function loadLinks(){
+    var batch = DOCS.slice(0, LINK_LIMIT);
+    DOCS.slice(LINK_LIMIT).forEach(function(d){ LINKS[d.id] = 'skipped'; });
+    return Promise.all(batch.map(function(d){
+      return flSignedDocs.linksX(d.id).then(function(r){ LINKS[d.id] = (r.ok && Array.isArray(r.data)) ? r.data : null; });
+    }));
+  }
+
+  function load(){
+    if(!(window.flApi && flApi.authed && flApi.authed())){ showAuth(); DOCS = []; render(); return Promise.resolve(); }
+    $('sg-auth').style.display = 'none';
+    $('sign-msg').innerHTML = '<span class="muted">Loading…</span>';
+    var props = window.flProperties && flProperties.list ? flProperties.list() : Promise.resolve(null);
+    return Promise.all([flSignedDocs.listX(), props]).then(function(res){
+      var r = res[0];
+      PROPS = {};
+      (Array.isArray(res[1]) ? res[1] : []).forEach(function(p){ if(p && p.id!=null) PROPS[p.id] = p; });
+      if(!r.ok){
+        if(r.status===401){ showAuth(); }
+        DOCS = [];
+        $('sign-msg').innerHTML = '<span class="err">'+esc(L.refusalText(r.status, null, 'load'))+'</span>';
+        render();
+        $('sign-empty').style.display = 'none';   // an unread list is not an empty one
+        return;
+      }
+      DOCS = r.docs; LINKS = {};
+      $('sign-msg').innerHTML = r.partial ? '<span class="muted">Some signed documents could not be read just now; this list may be short.</span>' : '';
+      render();
+      return loadLinks().then(render);
+    });
+  }
+
+  function openDoc(id){
+    $('sign-msg').innerHTML = '<span class="muted">Preparing the file…</span>';
+    flSignedDocs.openX(id).then(function(r){
+      if(!r.ok){
+        $('sign-msg').innerHTML = '<span class="err">'+esc(L.refusalText(r.status, r.data, 'load'))+'</span>';
+        return;
+      }
+      if(!r.data || !L.isSafeHttpsUrl(r.data.url)){
+        $('sign-msg').innerHTML = '<span class="err">The server did not return a usable link for this file. Nothing was opened; try again in a moment.</span>';
+        return;
+      }
+      $('sign-msg').innerHTML = '';
+      window.open(r.data.url, '_blank', 'noopener');
+    });
+  }
+
+  $('sign-list').addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('[data-doc],[data-open]') : null;
+    if(!t) return;
+    if(t.getAttribute('data-doc')) openDoc(t.getAttribute('data-doc'));
+    else if(t.getAttribute('data-open')) flOpen(t.getAttribute('data-open'));
+  });
+
+  // signed copies file back here: the shared drop stores them as kind 'signed_documents'
+  FLDocDrop.mount($('sign-drop'), {
+    folder: L.SIGNED_FOLDER, source_tile: 'sign',
+    label: 'Drop the signed copy', sub: 'stored in your account, in the Signed documents folder',
+    onAdd: function(){ load(); }
+  });
 
   function applyViewCfg(ops){
     viewOps = ops||[];
@@ -34,10 +160,10 @@
   }
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+
+  window.FLSignPage = { load: load, state: function(){ return { DOCS: DOCS, LINKS: LINKS }; } };
+  load();
 </script>
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'sign'});</script>
 </body>
