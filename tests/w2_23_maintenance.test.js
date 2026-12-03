@@ -158,7 +158,9 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
 
   eq(L.docsView({ ok: true, status: 200, data: [] }).state, 'empty', 'no documents is an empty state');
   eq(L.docsView({ ok: true, status: 200, data: [{ id: 'd1' }] }).state, 'list', 'documents are listed');
-  eq(L.docsView({ ok: false, status: 404, data: { detail: 'target not found' } }).state, 'hidden_via_property', 'a 404 on a job you can see is the TD-195 rule, not an error');
+  eq(L.docsView({ ok: false, status: 404, data: { detail: 'target not found' } }, { id: 'w1', property_id: 'p1' }).state, 'hidden_via_property', 'a 404 on a job with a property is the TD-195 rule, not an error');
+  eq(L.docsView({ ok: false, status: 404, data: { detail: 'target not found' } }, { id: 'w3' }).state, 'gone', 'a 404 on a job with no property is never called the property rule');
+  eq(L.docsView({ ok: false, status: 404 }).state, 'gone', 'a 404 with no job known is never called the property rule');
   eq(L.docsView({ ok: false, status: 500 }).state, 'error', 'a 500 is an error');
   eq(L.docsView({ ok: false, status: 0 }).state, 'error', 'no answer is an error');
 
@@ -170,6 +172,10 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   eq(L.vendorName({ vendor_id: 'v1' }, [{ id: 'v1', label: 'Rivergate Plumbing' }]), 'Rivergate Plumbing', 'the linked vendor\'s name');
   eq(L.vendorName({ vendor_id: 'vX', assigned_to: '' }, []), 'A vendor record you cannot see', 'an unlisted vendor says so');
   eq(L.vendorName({ assigned_to: 'Old Co' }, []), 'Old Co', 'the old free-text vendor still shows');
+  eq(L.vendorName({ vendor_id: 'v1', assigned_to: '' }, null), 'A vendor (the vendor list could not be loaded)', 'a vendor list that failed to load is not called a permission problem');
+  eq(L.vendorName({ vendor_id: 'v1', assigned_to: 'Old Co' }, null), 'Old Co', 'with the list unavailable the old free-text name still shows');
+  ok(/through its property/.test(L.errText({ ok: false, status: 404, data: { detail: 'work order not found' } }, 'saved', { viaProperty: true })), 'a 404 on a job seen through its property says why');
+  eq(L.errText({ ok: false, status: 404, data: { detail: 'work order not found' } }, 'saved', { viaProperty: false }), 'Not found: work order not found. Nothing was saved.', 'a 404 on a job with no property keeps the plain words');
   eq(L.vendorPapers({ details: { w9: 'On file' } }), 'W-9: On file · Insurance (COI): not recorded', 'vendor paperwork reads as words');
 
   /* ── 3. the screen ── */
@@ -199,7 +205,10 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
       authed: () => opts.signedOut ? false : true, authExpired: () => false,
       callX: (method, url, body) => {
         calls.push({ method, url, body: body === undefined ? undefined : JSON.parse(JSON.stringify(body)) });
-        if (method === 'GET' && url === '/api/work-orders') return opts.woFail ? answer(opts.woFail, null) : answer(200, db.wos);
+        if (method === 'GET' && url === '/api/work-orders') {
+          if (opts.woPending) return new Promise((res) => { db.resolveWos = () => res({ ok: true, status: 200, data: db.wos }); });
+          return opts.woFail ? answer(opts.woFail, null) : answer(200, db.wos);
+        }
         if (method === 'GET' && url === '/api/reno-projects') return opts.projFail ? answer(opts.projFail, { detail: 'Not Found' }) : answer(200, db.projects);
         if (method === 'GET' && url.indexOf('/api/payables?work_order_id=') === 0) {
           const id = decodeURIComponent(url.split('=')[1]);
@@ -209,14 +218,14 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
           const row = Object.assign({ id: 'b' + (db.bills.length + 1) }, body); db.bills.push(row); return answer(201, row);
         }
         if (method === 'PATCH' && url.indexOf('/api/work-orders/') === 0) {
-          if (opts.patchStatus) return answer(opts.patchStatus, { detail: 'only the creator or an editor of its company can edit it' });
+          if (opts.patchStatus) return answer(opts.patchStatus, { detail: opts.patchStatus === 404 ? 'work order not found' : 'only the creator or an editor of its company can edit it' });
           const id = decodeURIComponent(url.split('/').pop());
           const w = db.wos.find((x) => x.id === id); Object.assign(w, body); return answer(200, JSON.parse(JSON.stringify(w)));
         }
         if (method === 'POST' && url === '/api/work-orders') {
           const row = Object.assign({ id: 'new1', created_at: new Date().toISOString() }, body); db.wos.unshift(row); return answer(201, row);
         }
-        if (method === 'DELETE') return answer(204, {});
+        if (method === 'DELETE') return opts.delStatus ? answer(opts.delStatus, { detail: 'work order not found' }) : answer(204, {});
         return answer(404, { detail: 'Not Found' });
       },
     };
@@ -283,6 +292,27 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   ok(/30 days/.test(text(W.$('wo-rules'))), 'the rules line follows the settings');
   W.M.setKnobs(null);
 
+  // the settings bar never replaces Loading or a load error with "No work orders yet" (C-2)
+  {
+    const P = world({ wos: clone(WOS), vendors: VENDORS, now: NOW, woPending: true });
+    await settle();
+    P.M.setKnobs({ escalate_days: 7 });
+    ok(!/No work orders yet/.test(text(P.$('wo-rows'))) && P.$('wo-loading').style.display !== 'none', 'settings arriving before the list keep Loading on screen');
+    ok(/7 days/.test(text(P.$('wo-rules'))), 'the rules line still follows the settings while loading');
+    P.db.resolveWos();
+    await settle();
+    ok(text(P.$('wo-rows')).indexOf('Leaking trap') >= 0 && P.$('wo-loading').style.display === 'none', 'the list draws once it arrives');
+    const R = world({ woFail: 403 });
+    await settle();
+    R.M.setKnobs({ escalate_days: 7 });
+    ok(/not allowed to see work orders/.test(text(R.$('wo-rows'))) && !/No work orders yet/.test(text(R.$('wo-rows'))), 'settings after a refused list keep the refusal');
+    eq(text(R.$('wo-kpis')), '', 'and draw no counts for a list that never loaded');
+    const E = world({ woFail: 500 });
+    await settle();
+    E.M.setKnobs({ escalate_days: 7 });
+    ok(/Could not load work orders/.test(text(E.$('wo-rows'))), 'settings after a failed list keep the load error');
+  }
+
   // inline status change -> PATCH status only
   change(W.$('wo-rows').querySelector('select[data-status-id="w1"]'), 'in_progress');   // the rows were re-drawn: a fresh select
   await settle();
@@ -334,6 +364,18 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   eq(W.db.links, [{ docId: 'doc-1', type: 'work_order', target: 'w1' }], 'attach links the upload to this work order');
   ok(/1 file attached/.test(text(W.$('wo-doc-msg'))), 'attach says what was attached');
 
+  // an inline status change on the open job keeps what is being typed in the drawer (C-3)
+  W.$('ed_notes').value = 'typed but not saved';
+  change(W.$('wo-rows').querySelector('select[data-status-id="w1"]'), 'done');
+  await settle();
+  eq(W.$('ed_notes').value, 'typed but not saved', 'the typed notes survive a status change from the list');
+  eq(W.$('ed_status').value, 'done', 'the drawer status follows the saved status');
+  ok(!!W.$('wo-bill-save'), 'the bills section follows the new status (Done offers Create bill)');
+  W.$('wo-edit-save').click();
+  await settle();
+  patches = W.calls.filter((c) => c.method === 'PATCH');
+  eq(patches[patches.length - 1].body, { notes: 'typed but not saved' }, 'saving afterwards sends the typed notes and not the status again');
+
   // a link refusal is reported honestly
   W = world({ wos: clone(WOS), vendors: VENDORS, now: NOW, linkFail: 403 });
   await settle();
@@ -351,7 +393,10 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   ok(W.calls.some((c) => c.url === '/api/payables?work_order_id=w2'), 'the drawer reads the bills linked to this job');
   ok(text(W.$('wo-ed-bills')).indexOf('Breaker call-out') >= 0 && text(W.$('wo-ed-bills')).indexOf('amount not shown') >= 0, 'a linked bill is listed; a withheld amount is not shown as $0');
   ok(text(W.$('wo-ed-bills')).indexOf('Not paid yet') >= 0, 'the bill status reads as plain words');
-  ok(!!W.$('wo-bill-save'), 'a done job offers Create bill');
+  ok(!W.$('wo-bill-save') && !!W.$('wo-ed-bills').querySelector('[data-bill-another]') && /already has a bill/.test(text(W.$('wo-ed-bills'))),
+    'a done job that already has a bill hides the form behind "Add another bill" (C-5)');
+  W.$('wo-ed-bills').querySelector('[data-bill-another]').click();
+  ok(!!W.$('wo-bill-save'), 'Add another bill shows the Create bill form');
   eq(W.$('bill_item').value, 'Breaker tripped', 'the bill starts from the job summary');
   W.$('bill_amount').value = '310';
   W.$('bill_due').value = '2026-12-18';
@@ -362,6 +407,15 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
     'Create bill posts an unpaid bill linked to the job, vendor and property');
   ok(/Bill saved as not paid yet/.test(text(W.$('wo-bill-msg'))) && /Nothing was paid/.test(text(W.$('wo-bill-msg'))), 'the bill message says nothing was paid');
   ok(text(W.$('wo-ed-bills')).indexOf('$310') >= 0, 'the new bill joins the linked bills list');
+  ok(!W.$('wo-bill-save') && !!W.$('wo-ed-bills').querySelector('[data-bill-another]'), 'after a save the form is put away, so one more click cannot post a duplicate');
+  ok(/Bill saved as not paid yet/.test(text(W.$('wo-bill-msg'))), 'and the saved message stays on screen');
+
+  // a done job with only a cancelled bill offers the form straight away
+  W = world({ wos: clone(WOS), vendors: VENDORS, now: NOW, bills: [{ id: 'b9', work_order_id: 'w2', item: 'Wrong one', amount: 5, status: 'void' }] });
+  await settle();
+  W.$('wo-rows').querySelector('[data-edit="w2"]').click();
+  await settle();
+  ok(!!W.$('wo-bill-save'), 'a cancelled (void) bill does not hide Create bill');
 
   // bills route missing: no Create bill (never a blind duplicate)
   W = world({ wos: clone(WOS), now: NOW, billsFail: 404 });
@@ -371,13 +425,42 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   ok(!W.$('wo-bill-save') && /not set up on this server/.test(text(W.$('wo-ed-bills'))), 'with the bills route missing, the screen says so and offers no Create bill');
 
   // 3d. TD-195: a reader who sees the job through its property
-  W = world({ wos: clone(WOS), now: NOW, docs: { w3: 404 } });
+  W = world({ wos: clone(WOS), now: NOW, docs: { w1: 404, w3: 404 } });
   await settle();
-  W.$('wo-rows').querySelector('[data-edit="w3"]').click();
+  W.$('wo-rows').querySelector('[data-edit="w1"]').click();
   await settle();
   const dtext = text(W.$('wo-ed-docs'));
   ok(/because you can see its property/.test(dtext) && !/could not be loaded/.test(dtext), 'a property-derived reader gets the honest rule, not an error');
   ok(!W.$('wo-doc-file'), 'and no attach box (the link would be refused)');
+  W.$('wo-rows').querySelector('[data-edit="w3"]').click();
+  await settle();
+  const dtext3 = text(W.$('wo-ed-docs'));
+  ok(!/its property/.test(dtext3) && /no longer in your reach/.test(dtext3), 'a 404 for a job with no property is never called the property rule (S-2)');
+  ok(!W.$('wo-doc-file'), 'and offers no attach box');
+
+  // S-2: a refused change on a job seen through its property says why
+  W = world({ wos: clone(WOS), vendors: VENDORS, now: NOW, patchStatus: 404 });
+  await settle();
+  W.$('wo-rows').querySelector('[data-edit="w1"]').click();
+  await settle();
+  W.$('ed_notes').value = 'x';
+  W.$('wo-edit-save').click();
+  await settle();
+  ok(/through its property/.test(text(W.$('wo-edit-msg'))) && /Nothing was saved/.test(text(W.$('wo-edit-msg'))), 'a 404 on saving a job with a property explains the property rule');
+  change(W.$('wo-rows').querySelector('select[data-status-id="w1"]'), 'done');
+  await settle();
+  ok(/through its property/.test(text(W.$('wo-listmsg'))), 'a 404 on a status change explains the property rule');
+  W.$('wo-rows').querySelector('[data-edit="w3"]').click();
+  await settle();
+  W.$('ed_notes').value = 'y';
+  W.$('wo-edit-save').click();
+  await settle();
+  ok(!/its property/.test(text(W.$('wo-edit-msg'))) && /work order not found/.test(text(W.$('wo-edit-msg'))), 'a 404 on a job with no property keeps the plain words');
+  W = world({ wos: clone(WOS), now: NOW, delStatus: 404 });
+  await settle();
+  W.$('wo-rows').querySelector('[data-del="w1"]').click();
+  await settle();
+  ok(/through its property/.test(text(W.$('wo-listmsg'))) && /Nothing was deleted/.test(text(W.$('wo-listmsg'))), 'a 404 on deleting a job with a property explains the property rule');
 
   // 3e. lists that failed to load are never "cleared"
   W = world({ wos: clone(WOS), now: NOW, vendorFail: 500, projFail: 404 });

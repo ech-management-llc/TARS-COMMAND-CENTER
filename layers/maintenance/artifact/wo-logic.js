@@ -250,18 +250,29 @@
   // only through its property: the documents on a job are shown to the people who own the job or
   // were given its company, not to everyone who can see the property (TD-195; the owner's answer is
   // assumed "no", the current server behaviour). That is a rule, not a failure, so it gets its own
-  // plain sentence instead of an error.
-  function docsView(res) {
+  // plain sentence instead of an error. Only a job that HAS a property can be seen that way: a 404
+  // for a job with no property (deleted since the list loaded, or its company grant removed) is
+  // 'gone', never the property sentence.
+  function docsView(res, w) {
     if (res && res.ok && Array.isArray(res.data)) {
       return { state: res.data.length ? 'list' : 'empty', docs: res.data };
     }
-    if (res && res.status === 404) return { state: 'hidden_via_property', docs: [] };
+    if (res && res.status === 404) {
+      return { state: w && !blank(w.property_id) ? 'hidden_via_property' : 'gone', docs: [] };
+    }
     if (res && res.status === 401) return { state: 'signed_out', docs: [] };
     return { state: 'error', docs: [] };
   }
 
-  function errText(res, verb) {
+  // ctx.viaProperty: the job is still on screen and has a property. The server answers 404 to a
+  // change from someone who sees the job only through its property (the strict row-edit rule), so
+  // that refusal is explained instead of being called "not found" while the job is still listed.
+  function errText(res, verb, ctx) {
     verb = verb || 'saved';
+    if (res && res.status === 404 && ctx && ctx.viaProperty) {
+      return 'You can see this job through its property, but only the person who entered it or people ' +
+        'given its company can change it. Nothing was ' + verb + '.';
+    }
     var d = res && res.data, detail = '';
     if (d && typeof d.detail === 'string') detail = d.detail;
     else if (d && Array.isArray(d.detail)) {
@@ -278,12 +289,14 @@
   }
 
   // The vendor's name for a job: the linked vendor record, else the old free-text name.
+  // vendors == null means the vendor list did not load (not a permission answer about this vendor).
   function vendorName(w, vendors) {
     if (!w) return '';
     if (!blank(w.vendor_id)) {
       var v = findById(vendors, w.vendor_id);
       if (v) return v.label || '(unnamed vendor)';
-      return blank(w.assigned_to) ? 'A vendor record you cannot see' : String(w.assigned_to);
+      if (!blank(w.assigned_to)) return String(w.assigned_to);
+      return vendors == null ? 'A vendor (the vendor list could not be loaded)' : 'A vendor record you cannot see';
     }
     return blank(w.assigned_to) ? '' : String(w.assigned_to);
   }

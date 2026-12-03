@@ -32,7 +32,8 @@
     wos: [], props: [], entities: [],
     vendors: null, vendorsNote: '', projects: null, projectsNote: '',
     knobs: null, editId: null,
-    bills: null, billsNote: '', docs: null,
+    listState: 'loading',          // 'loading' | 'ok' | 'error': rows and counts are drawn only when 'ok'
+    bills: null, billsNote: '', billFormOpen: false, docs: null,
     now: null                      // tests pin "now"; the page uses the clock
   };
 
@@ -58,6 +59,12 @@
     } catch (e) {}
   }
   function find(id) { return L.findById(S.wos, id); }
+  // The refusal words for a change to a job that is still listed (S-2: a 404 on a job with a
+  // property is the strict row-edit rule, not "not found").
+  function errFor(r, verb, id) {
+    var w = find(id);
+    return L.errText(r, verb, { viaProperty: !!(w && w.property_id) });
+  }
   function propAddr(id) {
     var p = L.findById(S.props, id);
     return p ? (p.address || '(no address)') : 'A property you cannot see';
@@ -131,6 +138,7 @@
   }
 
   function renderKpis() {
+    if (S.listState !== 'ok') return;               // no counts for a list that has not loaded
     var k = L.kpis(S.wos, S.knobs, now());
     function tile(cls, name, v, t) {
       return '<div class="rule ' + cls + '"><div class="rn">' + name + '</div><div class="rv">' + v + '</div><div class="rt">' + t + '</div></div>';
@@ -173,6 +181,9 @@
   }
 
   function renderRows() {
+    // While loading, or after a refusal or failure, the Loading line or the error stays on screen:
+    // an empty S.wos is not "No work orders yet" until the list has actually loaded (C-2).
+    if (S.listState !== 'ok') return;
     var ld = $('wo-loading'); if (ld) ld.style.display = 'none';
     if (!S.wos.length) {
       setHtml('wo-rows', '<tr><td colspan="7" class="small muted" style="padding:8px 2px">No work orders yet. Add one below.</td></tr>');
@@ -232,7 +243,7 @@
     var w = find(id);
     if (!window.confirm('Delete "' + ((w && L.summaryOf(w)) || 'this work order') + '"? This removes it from your account.')) return;
     return api('DELETE', '/api/work-orders/' + encodeURIComponent(id)).then(function (r) {
-      if (!r || !r.ok) { setHtml('wo-listmsg', msgHtml('err', L.errText(r, 'deleted'))); return; }
+      if (!r || !r.ok) { setHtml('wo-listmsg', msgHtml('err', errFor(r, 'deleted', id))); return; }
       S.wos = S.wos.filter(function (x) { return String(x.id) !== String(id); });
       if (String(S.editId) === String(id)) closeDrawer();
       renderAll();
@@ -247,13 +258,17 @@
   function setStatus(id, value) {
     return api('PATCH', '/api/work-orders/' + encodeURIComponent(id), { status: value }).then(function (r) {
       if (!r || !r.ok || !r.data) {
-        setHtml('wo-listmsg', msgHtml('err', L.errText(r, 'saved')));
+        setHtml('wo-listmsg', msgHtml('err', errFor(r, 'saved', id)));
         renderRows();                                   // put the select back to the stored status
         return;
       }
       replaceRow(r.data);
       renderAll();
-      if (String(S.editId) === String(id)) { renderEditForm(); renderBills(); }
+      if (String(S.editId) === String(id)) {
+        // Only the status box and the bills follow; the other boxes keep what is being typed (C-3).
+        var es = $('ed_status'); if (es) es.value = r.data.status;
+        renderBills();
+      }
       setHtml('wo-listmsg', msgHtml('ok', '✓ Status updated to ' + lbl('work_order_status', r.data.status) + '.'));
     });
   }
@@ -323,7 +338,7 @@
     var id = w.id;
     return api('PATCH', '/api/work-orders/' + encodeURIComponent(id), b.patch).then(function (r) {
       if (btn) btn.disabled = false;
-      if (!r || !r.ok || !r.data) { setHtml('wo-edit-msg', msgHtml('err', L.errText(r, 'saved'))); return; }
+      if (!r || !r.ok || !r.data) { setHtml('wo-edit-msg', msgHtml('err', errFor(r, 'saved', id))); return; }
       replaceRow(r.data);
       renderAll();
       if (String(S.editId) === String(id)) {
@@ -382,6 +397,10 @@
     }
     if (w.status !== 'done') {
       h += '<div class="small muted" style="margin-top:8px">When the job is marked Done, you can create its bill here.</div>';
+    } else if (S.bills != null && !S.billFormOpen && S.bills.some(function (b) { return b && b.status !== 'void'; })) {
+      // A bill already exists: the form is put away so a second click never posts a duplicate (C-5).
+      h += '<div class="small muted" style="margin-top:8px">This job already has a bill. ' +
+        '<button type="button" class="wo-ghost" data-bill-another="1">Add another bill</button></div>';
     } else if (S.bills != null) {
       var dft = L.billDraft(w);
       h += '<div class="wo-grid" style="margin-top:10px">' +
@@ -409,6 +428,7 @@
       if (String(S.editId) !== String(id)) return;
       if (!r || !r.ok || !r.data) { setHtml('wo-bill-msg', msgHtml('err', L.errText(r, 'saved'))); return; }
       if (S.bills) S.bills.unshift(r.data);
+      S.billFormOpen = false;
       renderBills();
       setHtml('wo-bill-msg', msgHtml('ok', '✓ Bill saved as not paid yet.') + ' Nothing was paid.');
     });
@@ -423,7 +443,7 @@
       return { ok: false, status: 0, data: null };
     }).then(function (r) {
       if (String(S.editId) !== String(id)) return;
-      S.docs = L.docsView(r); renderDocs();
+      S.docs = L.docsView(r, find(id)); renderDocs();
     });
   }
 
@@ -434,6 +454,7 @@
     if (st === 'loading') h += '<div class="small muted">Loading…</div>';
     else if (st === 'signed_out') h += '<div class="small muted">Sign in to see and attach this job\'s photos and documents.</div>';
     else if (st === 'error') h += '<div class="small err">The documents for this job could not be loaded. Reload to retry.</div>';
+    else if (st === 'gone') h += '<div class="small muted">This job is no longer in your reach, so its photos and documents cannot be shown. Reload the list to see your current jobs.</div>';
     else if (st === 'hidden_via_property') {
       h += '<div class="small muted">You can see this job because you can see its property. Photos and documents on a job are shown only to ' +
         'the person who entered it and to people given its company, so none are shown to you here. ' +
@@ -503,7 +524,7 @@
 
   function openDrawer(id) {
     if (!find(id)) return;
-    S.editId = String(id); S.bills = null; S.docs = null;
+    S.editId = String(id); S.bills = null; S.billFormOpen = false; S.docs = null;
     var d = $('wo-drawer'); if (d) d.hidden = false;
     renderEditForm(); renderPapers();
     return Promise.all([loadBills(), loadDocs()]);
@@ -525,6 +546,7 @@
     if ((b = t.closest('[data-doc-open]'))) { ev.preventDefault(); openDoc(b.getAttribute('data-doc-open'), b); return; }
     if (t.closest('#wo-edit-save')) { ev.preventDefault(); saveEdit(); return; }
     if (t.closest('#wo-bill-save')) { ev.preventDefault(); createBill(); return; }
+    if (t.closest('[data-bill-another]')) { ev.preventDefault(); S.billFormOpen = true; renderBills(); return; }
   });
 
   document.addEventListener('change', function (ev) {
@@ -548,6 +570,7 @@
     ]).then(function (out) {
       var r = out[0];
       if (!r || !r.ok) {
+        S.listState = 'error';
         if (!authed() || (r && r.status === 401)) { showAuth(); return; }
         var ld = $('wo-loading'); if (ld) ld.style.display = 'none';
         setHtml('wo-rows', '<tr><td colspan="7" class="small err">' + (r && r.status === 403
@@ -563,6 +586,7 @@
       var p = out[4];
       if (p && p.ok && Array.isArray(p.data)) { S.projects = p.data; S.projectsNote = ''; }
       else { S.projects = null; S.projectsNote = p && p.status === 404 ? 'Renovation projects are not set up on this server yet.' : p && p.status === 403 ? 'Your account cannot read renovation projects.' : 'Renovation projects could not be loaded, so the project cannot be changed right now.'; }
+      S.listState = 'ok';
       fillCreateSelects();
       renderAll();
     });
@@ -574,6 +598,7 @@
     if (!authed()) { showAuth(); return Promise.resolve(); }
     $('wo-auth').style.display = 'none'; $('wo-live').style.display = '';
     return load().catch(function () {
+      S.listState = 'error';
       if (!authed()) showAuth();
       else {
         var ld = $('wo-loading'); if (ld) ld.style.display = 'none';
@@ -583,7 +608,8 @@
   }
 
   window.FLMaint = {
-    setKnobs: function (k) { S.knobs = k || null; renderAll(); },   // the open drawer keeps what is being typed
+    // Rules line always; rows and counts only once the list has loaded. The open drawer keeps what is typed.
+    setKnobs: function (k) { S.knobs = k || null; renderAll(); },
     state: S,
     ready: start(),
     openDrawer: openDrawer, closeDrawer: closeDrawer, saveEdit: saveEdit, createBill: createBill,
