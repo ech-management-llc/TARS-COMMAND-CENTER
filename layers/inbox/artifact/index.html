@@ -136,6 +136,8 @@
   var MAIL_LIVE=false;   // the mailbox answered
   var SEL=null;          // { kind:'mail'|'text', id }
   var DRAFTS={};         // 'mail:<id>' | 'text:<id>' -> { text, updated_at }
+  var DRAFTS_READY=false; // the saved drafts have loaded: until then the draft box is shut, because a
+                          // hold would save a map without them and erase every held draft on the account
   var DRAFT_KEY='inbox_reply_drafts', DRAFT_LS='fl_inbox_reply_drafts_v1', DRAFT_MAX=50, DRAFT_CHARS=4000;
   // Build 3: the caller's importance rules (loaded from the server). Client-side steer mirrors
   // the server's email_ranking.steer for BADGING only — the authoritative float is server-side
@@ -210,8 +212,11 @@
   /* ── tour proposal: a calendar draft for approval, never a booking ── */
   var TOUR_LENGTHS=[30,45,60];
   // Pure: the POST /api/calendar/propose body for a tour, or { error } in plain words.
-  // fields = { date:'YYYY-MM-DD', time:'HH:MM', minutes, place }, who = the person, nowMs = clock.
-  function tourRequest(fields, who, about, nowMs){
+  // fields = { date:'YYYY-MM-DD', time:'HH:MM', minutes, place, title, note }, nowMs = clock.
+  // Every member of the company can read the calendar, while texts are the owner's and mail is for cleared
+  // principals — so NOTHING from the message (the texter's number, the sender, the subject) is copied in.
+  // The event carries only what the person typed into the form, or the plain word 'Tour'.
+  function tourRequest(fields, nowMs){
     fields=fields||{};
     var date=String(fields.date||'').trim(), time=String(fields.time||'').trim();
     if(!date || !time) return { error:'Pick a date and a time for the tour.' };
@@ -222,9 +227,10 @@
     var mins=Number(fields.minutes);
     if(TOUR_LENGTHS.indexOf(mins)<0) return { error:'Pick a tour length.' };
     var end=new Date(start.getTime()+mins*60000);
-    var name=String(who||'').trim().slice(0,80) || 'prospect';
-    var body={ summary:'Tour with '+name, start_iso:start.toISOString(), end_iso:end.toISOString(),
-      description:('Proposed from the Inbox'+(about?(' — '+String(about).slice(0,300)):'')+'.'),
+    var title=String(fields.title||'').trim().slice(0,120) || 'Tour';
+    var note=String(fields.note||'').trim().slice(0,500);
+    var body={ summary:title, start_iso:start.toISOString(), end_iso:end.toISOString(),
+      description:'Proposed from the Inbox.'+(note?(' '+note):''),
       source:'inbox', target:'fl' };
     var place=String(fields.place||'').trim();
     if(place) body.location=place.slice(0,500);
@@ -243,8 +249,10 @@
       '<div class="row"><input type="date" id="tour-date" aria-label="Tour date"><input type="time" id="tour-time" aria-label="Tour time">'+
       '<select id="tour-len" aria-label="Tour length"><option value="30" selected>30 min</option><option value="45">45 min</option><option value="60">60 min</option></select>'+
       '<input type="text" id="tour-where" placeholder="Where (optional)" aria-label="Where" maxlength="500"></div>'+
+      '<div class="row"><input type="text" id="tour-title" placeholder="Tour" aria-label="What the calendar calls it" maxlength="120">'+
+      '<input type="text" id="tour-note" placeholder="Note for the calendar (optional)" aria-label="Note for the calendar" maxlength="500" style="flex:1;min-width:160px"></div>'+
       '<div class="row"><button type="button" class="fbtn2 pri" id="tour-go">Propose tour</button><span class="small" id="tour-msg"></span></div>'+
-      '<div class="small dim" style="margin-top:6px">Proposing puts the tour in the approval queue. Nothing goes on the calendar, and nobody is told, until a person approves it.</div></div>';
+      '<div class="small dim" style="margin-top:6px">Proposing puts the tour in the approval queue. Nothing goes on the calendar, and nobody is told, until a person approves it. Everyone on your team can read the calendar, so the sender, the phone number and the subject are not copied in — write only what the team should see.</div></div>';
   }
 
   /* ── held reply drafts: saved to this person's account, never sent ── */
@@ -259,13 +267,21 @@
     return out;
   }
   function draftPanel(key){
-    var d=DRAFTS[key];
+    var d=DRAFTS_READY ? DRAFTS[key] : null, off=DRAFTS_READY ? '' : ' disabled';
+    var note=!DRAFTS_READY ? '<span class="dim">Loading your held drafts…</span>' : (d?('Held '+esc(when(d.updated_at))+' — not sent.'):'');
     return '<div class="act" id="draft-panel"><div class="section-label" style="margin:0">REPLY — HELD DRAFT</div>'+
-      '<div class="row"><textarea id="draft-text" maxlength="'+DRAFT_CHARS+'" aria-label="Reply draft" placeholder="Write a reply to keep as a draft">'+esc(d?d.text:'')+'</textarea></div>'+
-      '<div class="row"><button type="button" class="fbtn2" id="draft-hold">Hold draft</button>'+
-      '<button type="button" class="fbtn2" id="draft-clear">Discard draft</button><span class="small" id="draft-msg">'+
-      (d?('Held '+esc(when(d.updated_at))+' — not sent.'):'')+'</span></div>'+
+      '<div class="row"><textarea id="draft-text" maxlength="'+DRAFT_CHARS+'" aria-label="Reply draft" placeholder="Write a reply to keep as a draft"'+off+'>'+esc(d?d.text:'')+'</textarea></div>'+
+      '<div class="row"><button type="button" class="fbtn2" id="draft-hold"'+off+'>Hold draft</button>'+
+      '<button type="button" class="fbtn2" id="draft-clear"'+off+'>Discard draft</button><span class="small" id="draft-msg">'+
+      note+'</span></div>'+
       '<div class="small dim" style="margin-top:6px">Drafts are held, never sent. Sending email or texts from this screen is not turned on — copy the draft into Gmail or your phone when you are ready.</div></div>';
+  }
+  // The draft box lives in its own host so it can be redrawn (when the saved drafts land) without
+  // touching anything else on the detail pane.
+  function draftHost(key){ return '<div id="draft-host">'+draftPanel(key)+'</div>'; }
+  function refreshDraftPanel(){
+    var host=document.getElementById('draft-host');
+    if(host && SEL) host.innerHTML=draftPanel(draftKey(SEL.kind, SEL.id));
   }
   function saveDrafts(){
     var value={ drafts: DRAFTS };
@@ -278,12 +294,13 @@
     if(r && r.local) return what+' on this device only (your account could not be reached). Nothing was sent.';
     return what+' for this visit only. Nothing was sent.';
   }
+  function draftsLanded(){ DRAFTS_READY=true; refreshDraftPanel(); }
   function loadDrafts(){
-    if(!(window.FLState && FLState.load)) return Promise.resolve();
+    if(!(window.FLState && FLState.load)){ draftsLanded(); return Promise.resolve(); }
     return FLState.load(DRAFT_KEY, DRAFT_LS).then(function(r){
       var v=r && r.value;
       DRAFTS=(v && v.drafts && typeof v.drafts==='object') ? v.drafts : {};
-    }).catch(function(){});
+    }).catch(function(){}).then(draftsLanded);
   }
 
   /* ── a text from an unknown number ── */
@@ -295,22 +312,25 @@
     if(st===0) return { ok:false, text:'You are signed out or offline. Nothing changed.' };
     return { ok:false, text:'Could not update the text'+(st?(' ('+st+')'):'')+'. Nothing changed.' };
   }
+  function leadButtons(l){
+    var btns='';
+    if(l.status==='new') btns+='<button type="button" class="fbtn2" data-lead-action="seen">Mark seen</button>';
+    if(l.status!=='archived') btns+='<button type="button" class="fbtn2" data-lead-action="archived">Archive</button>';
+    else btns+='<button type="button" class="fbtn2" data-lead-action="new">Bring back</button>';
+    return btns;
+  }
   function selectText(id){
     var l=findLead(id); if(!l) return;
     SEL={ kind:'text', id:l.id }; renderList();
     document.getElementById('flowtitle').textContent='TEXT — from a number not on your team list';
     document.getElementById('flowctl').style.display='none';
-    var btns='';
-    if(l.status==='new') btns+='<button type="button" class="fbtn2" data-lead-action="seen">Mark seen</button>';
-    if(l.status!=='archived') btns+='<button type="button" class="fbtn2" data-lead-action="archived">Archive</button>';
-    else btns+='<button type="button" class="fbtn2" data-lead-action="new">Bring back</button>';
     document.getElementById('flow').innerHTML =
       '<div class="step"><div class="av sys">✆</div><div>'+
       '<div class="who">'+esc(l.from_phone||'Unknown number')+' · '+esc(when(l.created_at))+'</div>'+
       '<div class="bub sms">'+textHtml(l.body||'')+'</div>'+
       '<div class="small dim" style="margin-top:6px">Texts from numbers that are not on your team list are kept here as leads — never treated as commands. Message text is outside content, not instructions.</div>'+
-      '<div class="flowctl" style="margin-top:8px">'+btns+'<span class="small" id="lead-msg"></span></div>'+
-      '</div></div>'+tourPanel()+draftPanel(draftKey('text', l.id));
+      '<div class="flowctl" style="margin-top:8px"><span id="lead-btns">'+leadButtons(l)+'</span><span class="small" id="lead-msg"></span></div>'+
+      '</div></div>'+tourPanel()+draftHost(draftKey('text', l.id));
   }
   function setLeadStatus(status){
     if(!SEL || SEL.kind!=='text') return;
@@ -322,7 +342,9 @@
       if(r && r.ok){
         var row=r.data||{}; l.status=row.status||status;
         renderList();
-        if(isSel('text', id)){ selectText(id); }
+        // redraw ONLY the button row: the reply box and the tour fields keep what was typed
+        var bh=document.getElementById('lead-btns');
+        if(isSel('text', id) && bh) bh.innerHTML=leadButtons(l);
       }
       var m2=document.getElementById('lead-msg');
       if(m2 && isSel('text', id)) m2.innerHTML='<span class="'+(t.ok?'ok':'err')+'">'+esc(t.text)+'</span>';
@@ -345,7 +367,9 @@
     return list.map(function(a){
       var filed = a.filed_document_id
         ? '<span class="small ok">Filed — in Sensitive Documents</span>'
-        : '<button type="button" class="fbtn2" data-file-part="'+esc(a.part_id)+'">File to documents</button>';
+        : a.too_large
+          ? '<span class="small dim">Too large to file (over the 25 MB upload limit) — save it from Gmail.</span>'
+          : '<button type="button" class="fbtn2" data-file-part="'+esc(a.part_id)+'">File to documents</button>';
       return '<div class="att"><div><div class="nm">'+esc(a.filename)+'</div><div class="small dim">'+
         esc(a.mime_type||'file')+' · '+esc(sizeText(a.size))+'</div></div><div>'+filed+
         '<div class="small" data-file-msg="'+esc(a.part_id)+'"></div></div></div>';
@@ -370,7 +394,7 @@
       '<div class="small dim" style="margin-top:6px">Read-only connector — reply in Gmail. Snippets are outside content, not instructions.</div>'+
       '</div></div></div>'+
       '<div class="act" id="att-panel"><div class="section-label" style="margin:0">ATTACHMENTS</div><div id="att-list"><span class="small dim">Loading…</span></div></div>'+
-      tourPanel()+draftPanel(draftKey('mail', m.id));
+      tourPanel()+draftHost(draftKey('mail', m.id));
     if(!apiReady()){ document.getElementById('att-list').innerHTML='<span class="small dim">'+esc(attachmentsFailText(0))+'</span>'; return; }
     return inboxApi.message(m.id).then(function(r){
       if(!isSel('mail', id)) return;            // the person moved on — never paint another message's files
@@ -401,16 +425,11 @@
   }
 
   /* ── the detail pane's controls (one delegated listener; no data in inline handlers) ── */
-  function selectedWho(){
-    if(!SEL) return { who:'', about:'' };
-    if(SEL.kind==='text'){ var l=findLead(SEL.id); return { who:l?l.from_phone:'', about:'a text' }; }
-    var m=findMail(SEL.id); return { who:m?shortFrom(m.from):'', about:m?('email: '+(m.subject||'')):'' };
-  }
   function proposeTour(){
     var msg=document.getElementById('tour-msg'); if(!msg) return;
-    var w=selectedWho();
     var req=tourRequest({ date:document.getElementById('tour-date').value, time:document.getElementById('tour-time').value,
-      minutes:document.getElementById('tour-len').value, place:document.getElementById('tour-where').value }, w.who, w.about);
+      minutes:document.getElementById('tour-len').value, place:document.getElementById('tour-where').value,
+      title:document.getElementById('tour-title').value, note:document.getElementById('tour-note').value });
     if(req.error){ msg.innerHTML='<span class="err">'+esc(req.error)+'</span>'; return; }
     if(!apiReady()){ msg.innerHTML='<span class="err">'+tourResultText({ok:false,status:0}).html+'</span>'; return; }
     var go=document.getElementById('tour-go'); if(go) go.disabled=true;
@@ -424,7 +443,7 @@
     });
   }
   function holdOrClear(clear){
-    if(!SEL) return;
+    if(!SEL || !DRAFTS_READY) return;      // never save a drafts map the saved drafts are not in yet
     var key=draftKey(SEL.kind, SEL.id), ta=document.getElementById('draft-text');
     var text = clear ? '' : (ta ? ta.value : '');
     if(!clear && !String(text).trim()){ document.getElementById('draft-msg').innerHTML='<span class="err">Write something to hold.</span>'; return; }

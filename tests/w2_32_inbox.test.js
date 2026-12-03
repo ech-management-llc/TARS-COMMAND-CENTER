@@ -10,15 +10,18 @@
      1. signed out          -> no API call at all; the honest empty state
      2. texts               -> unknown-number texts show with a TEXT pill (archived ones hidden); the owner marks one
                                seen / archives it through PATCH /api/sms/leads/{id}; a 403 says only the owner can,
-                               and nothing changes on screen; no add-on (403) says Text-TARS is not active
+                               and nothing changes on screen; no add-on (403) says Text-TARS is not active; a status
+                               change keeps the reply and tour fields that were typed but not saved
      3. TD-173              -> a mailbox 403 says "limited to cleared principals", never "reload", never "connected, but"
      4. attachments         -> opening a mail message lists its attachments (GET /api/google/inbox/{id}); "File to
                                documents" posts {message_id, part_id}; an answer for a message the person has left is
-                               not painted over the one they are reading
+                               not painted over the one they are reading; one over the upload limit offers no button
      5. tours               -> tourRequest validates and builds a calendar PROPOSAL (target fl, source inbox); the click
-                               posts to /api/calendar/propose and says it waits for approval; a refusal books nothing
+                               posts to /api/calendar/propose and says it waits for approval; a refusal books nothing;
+                               nothing owner-only (the texter's number, the sender, the subject) is copied into it
      6. held drafts         -> Hold draft saves to the account (tile state) and says nothing was sent; device-only and
-                               discard are honest; the drafts map keeps the newest 50
+                               discard are honest; the drafts map keeps the newest 50; nothing can be held before the
+                               saved drafts have loaded (a hold then would erase them)
      7. no sending, Quinn   -> every call is on an allow-list (no Gmail or Twilio send exists on this screen); no
                                dispatch switch; the employee is Quinn
      8. escaping            -> API text never becomes markup */
@@ -61,7 +64,8 @@ const SRC = tileScript();
      api       (method, path, body) -> { ok, status, data } | Promise of that (default 503)
      google    { status, importance, inbox } -> answers (default: not connected)
      save      (key, lsKey, value) -> answer for FLState.saveNow (default ok)
-     drafts    the stored drafts value FLState.load answers with */
+     drafts    the stored drafts value FLState.load answers with
+     holdLoad  FLState.load does not answer until t.releaseLoad() (a slow connection) */
 async function makeTile(opts) {
   opts = opts || {};
   const doc = createDocument(bodyHtml());
@@ -70,6 +74,8 @@ async function makeTile(opts) {
   const signedIn = opts.signedIn !== false;
   const api = opts.api || (() => ({ ok: false, status: 503, data: null }));
   const g = opts.google || {};
+  let releaseLoad = () => {};
+  const loadGate = opts.holdLoad ? new Promise((res) => { releaseLoad = res; }) : Promise.resolve();
   const win = {
     document: doc, console, URL, Event, CustomEvent, Date, Promise, JSON, Math, String, Number, Array, Object, isNaN,
     setTimeout, clearTimeout, parent: null,
@@ -89,16 +95,17 @@ async function makeTile(opts) {
     setImportance: () => Promise.resolve({ ok: true, status: 200, data: { vips: [], keywords: [], use_gmail_signals: true } }),
   };
   win.FLState = {
-    load: () => Promise.resolve({ value: opts.drafts || null, source: opts.drafts ? 'server' : 'none' }),
+    load: () => loadGate.then(() => ({ value: opts.drafts || null, source: opts.drafts ? 'server' : 'none' })),
     saveNow: (key, lsKey, value) => { saves.push({ key, lsKey, value: JSON.parse(JSON.stringify(value)) }); return Promise.resolve(opts.save ? opts.save(key, lsKey, value) : { ok: true, status: 200 }); },
   };
   const ctx = vm.createContext(win);
   vm.runInContext(SRC, ctx, { filename: PAGE });
-  await vm.runInContext('bootInbox()', ctx);
+  const booted = vm.runInContext('bootInbox()', ctx);
+  if (!opts.holdLoad) await booted;
   await settle();
   const $ = (id) => doc.getElementById(id);
   const run = (code) => vm.runInContext(code, ctx);
-  return { doc, win, calls, saves, $, run, text: (id) => ($(id) ? $(id).textContent : '') };
+  return { doc, win, calls, saves, $, run, releaseLoad: () => releaseLoad(), text: (id) => ($(id) ? $(id).textContent : '') };
 }
 const rows = (t) => Array.from(t.doc.querySelectorAll('#msglist .msg[data-kind]'));
 
@@ -162,9 +169,14 @@ function mail(id, subject) {
     const t = await makeTile({ api: leadsApi(leads2(), (m) => (m === 'PATCH' ? { ok: true, status: 200, data: { status: 'archived' } } : null)) });
     function leads2() { return [lead('L9', 'seen', PHONE_A, 'hello')]; }
     rows(t)[0].click(); await settle();
+    t.$('draft-text').value = 'typed but not held yet';
+    t.$('tour-where').value = '12 Rivergate Ln';
     t.doc.querySelector('[data-lead-action="archived"]').click(); await settle();
     eq(rows(t).length, 0, 'an archived text leaves the list');
     ok(!!t.doc.querySelector('[data-lead-action="new"]'), 'and the open text offers Bring back');
+    ok(/Archived\./.test(t.text('lead-msg')), 'the screen says it was archived');
+    eq([t.$('draft-text').value, t.$('tour-where').value], ['typed but not held yet', '12 Rivergate Ln'],
+      'a status change keeps the reply and the tour place that were typed but not saved');
   }
   {
     const t = await makeTile({ api: (m, p) => (p === '/api/sms/leads' ? { ok: false, status: 403, data: { detail: "The 'text_tars' add-on is not active for this account." } } : { ok: false, status: 503 }) });
@@ -195,8 +207,9 @@ function mail(id, subject) {
     const api = leadsApi([], (m, p, b) => {
       if (m === 'GET' && p === '/api/google/inbox/m1') {
         return { ok: true, status: 200, data: { google_email: 'desk@rivergate.test', message: Object.assign(mail('m1', 'Lease packet'), {
-          attachments: [{ part_id: '1', filename: 'lease.pdf', mime_type: 'application/pdf', size: 2048, filed_document_id: null },
-            { part_id: '2.1', filename: 'photo.png', mime_type: 'image/png', size: 512, filed_document_id: 'doc-0' }] }) } };
+          attachments: [{ part_id: '1', filename: 'lease.pdf', mime_type: 'application/pdf', size: 2048, too_large: false, filed_document_id: null },
+            { part_id: '2.1', filename: 'photo.png', mime_type: 'image/png', size: 512, too_large: false, filed_document_id: 'doc-0' },
+            { part_id: '3', filename: 'walkthrough.mov', mime_type: 'video/quicktime', size: 30000000, too_large: true, filed_document_id: null }] }) } };
       }
       if (m === 'GET' && p === '/api/google/inbox/m2') return new Promise((res) => { pending.m2 = res; });
       if (m === 'GET' && p === '/api/google/inbox/m3') return { ok: false, status: 403, data: null };
@@ -211,7 +224,8 @@ function mail(id, subject) {
     ok(/lease\.pdf/.test(t.text('att-list')) && /photo\.png/.test(t.text('att-list')), 'both attachments are listed');
     ok(/Filed — in Sensitive Documents/.test(t.text('att-list')), 'an attachment already filed says so');
     const btns = Array.from(t.doc.querySelectorAll('[data-file-part]'));
-    eq(btns.map((b) => b.getAttribute('data-file-part')), ['1'], 'only the unfiled one offers File to documents');
+    eq(btns.map((b) => b.getAttribute('data-file-part')), ['1'], 'only the unfiled one under the limit offers File to documents');
+    ok(/walkthrough\.mov/.test(t.text('att-list')) && /Too large to file/.test(t.text('att-list')), 'one over the upload limit says it is too large to file');
 
     btns[0].click(); await settle();
     const post = t.calls.filter((c) => c.method === 'POST');
@@ -242,16 +256,18 @@ function mail(id, subject) {
   {
     const t = await makeTile({ signedIn: false });
     const NOW = Date.parse('2026-12-03T12:00:00Z');
-    const tr = (f) => t.run('tourRequest(' + JSON.stringify(f) + ', "Rivergate Lettings", "email: Lease packet", ' + NOW + ')');
+    const tr = (f) => t.run('tourRequest(' + JSON.stringify(f) + ', ' + NOW + ')');
     eq(tr({ date: '', time: '10:00', minutes: 30 }).error, 'Pick a date and a time for the tour.', 'no date: asks for one');
     eq(tr({ date: '2026-13-45', time: '10:00', minutes: 30 }).error, 'That date or time is not valid.', 'an impossible date is refused');
     eq(tr({ date: '2026-12-01', time: '10:00', minutes: 30 }).error, 'Pick a time in the future.', 'a past time is refused');
     eq(tr({ date: '2026-12-10', time: '10:00', minutes: 20 }).error, 'Pick a tour length.', 'an odd length is refused');
     const good = tr({ date: '2026-12-10', time: '10:00', minutes: 45, place: ' Rivergate unit 2 ' }).body;
-    eq([good.summary, good.source, good.target, good.location], ['Tour with Rivergate Lettings', 'inbox', 'fl', 'Rivergate unit 2'], 'a good request is a proposal to the FL calendar');
+    eq([good.summary, good.source, good.target, good.location], ['Tour', 'inbox', 'fl', 'Rivergate unit 2'], 'a good request is a proposal to the FL calendar, called plainly Tour');
     eq(Date.parse(good.end_iso) - Date.parse(good.start_iso), 45 * 60000, 'end is start plus the length');
     eq(Date.parse(good.start_iso), new Date('2026-12-10T10:00:00').getTime(), 'the start is the local time picked');
-    ok(/Proposed from the Inbox — email: Lease packet\./.test(good.description), 'the description says where it came from');
+    eq(good.description, 'Proposed from the Inbox.', 'the description says where it came from, and nothing else');
+    const named = tr({ date: '2026-12-10', time: '10:00', minutes: 30, title: ' Rivergate 2-bed viewing ', note: ' bring keys ' }).body;
+    eq([named.summary, named.description], ['Rivergate 2-bed viewing', 'Proposed from the Inbox. bring keys'], 'the name and note are what the person typed');
   }
   {
     let answer = { ok: true, status: 201, data: { id: 'p-1', status: 'pending' } };
@@ -266,11 +282,27 @@ function mail(id, subject) {
     t.$('tour-go').click(); await settle();
     const post = t.calls.filter((c) => c.method === 'POST');
     eq(post.length, 1, 'one proposal is posted');
-    eq([post[0].path, post[0].body.target, post[0].body.source, post[0].body.summary], ['/api/calendar/propose', 'fl', 'inbox', 'Tour with ' + PHONE_A], 'to the approval route, for the texter');
+    eq([post[0].path, post[0].body.target, post[0].body.source, post[0].body.summary], ['/api/calendar/propose', 'fl', 'inbox', 'Tour'], 'to the approval route');
+    ok(JSON.stringify(post[0].body).indexOf(PHONE_A) < 0 && JSON.stringify(post[0].body).indexOf('Friday') < 0,
+      'the number and message of the texter are not copied into the calendar (every member can read it)');
     ok(/waits for approval/.test(t.text('tour-msg')) && /nothing is booked/.test(t.text('tour-msg')), 'the screen says it waits for approval and nothing is booked');
     answer = { ok: false, status: 403, data: { detail: 'calendar actions require a tenant' } };
     t.$('tour-go').click(); await settle();
     ok(/cannot propose/.test(t.text('tour-msg')) && /Nothing was booked/.test(t.text('tour-msg')), 'a refusal says nothing was booked');
+  }
+  {
+    const t = await makeTile({ api: leadsApi([], (m, p) => (m === 'POST' && p === '/api/calendar/propose' ? { ok: true, status: 201, data: { id: 'p-2' } } : null)),
+      google: Object.assign({}, CONNECTED, { inbox: { ok: true, status: 200, data: { google_email: 'desk@rivergate.test', messages: [mail('m7', 'Wire instructions for closing')] } } }) });
+    rows(t)[0].click(); await settle();
+    const future = new Date(Date.now() + 3 * 86400000);
+    t.$('tour-date').value = future.getFullYear() + '-' + String(future.getMonth() + 1).padStart(2, '0') + '-' + String(future.getDate()).padStart(2, '0');
+    t.$('tour-time').value = '09:00';
+    t.$('tour-go').click(); await settle();
+    const post = t.calls.filter((c) => c.method === 'POST');
+    eq(post.length, 1, 'a tour proposed from an email is posted once');
+    const sent = JSON.stringify(post[0] && post[0].body);
+    ok(sent.indexOf('Wire instructions') < 0 && sent.indexOf('Rivergate Lettings') < 0 && sent.indexOf('desk@rivergate.test') < 0,
+      'the email subject and sender are not copied into the calendar');
   }
 
   // ── 6. held drafts ─────────────────────────────────────────────────
@@ -307,6 +339,31 @@ function mail(id, subject) {
     ok(kept['text:new'] && kept['text:new'].text === 'fresh', 'and the one just held is kept');
     eq(t.run('holdDraft({}, "k", "' + 'x'.repeat(10) + '", "t")').k.text.length, 10, 'a short draft is kept whole');
     eq(t.run('holdDraft({}, "k", "x".repeat(5000), "t")').k.text.length, 4000, 'a long draft is cut at 4000 characters');
+  }
+  {
+    // a slow connection: the saved drafts have not answered when the person opens a text and holds a reply
+    const stored = { drafts: { 'mail:old': { text: 'old reply', updated_at: '2026-12-01T00:00:00Z' },
+      'text:L1': { text: 'already held', updated_at: '2026-12-02T00:00:00Z' } } };
+    const t = await makeTile({ holdLoad: true, api: leadsApi([lead('L1', 'new', PHONE_A, 'hi')]), drafts: stored });
+    rows(t)[0].click(); await settle();
+    ok(t.$('draft-hold').disabled && t.$('draft-clear').disabled && t.$('draft-text').disabled, 'before the saved drafts load, the draft box is shut');
+    ok(/Loading your held drafts/.test(t.text('draft-msg')), 'and says it is loading them');
+    t.$('draft-text').value = 'new reply';
+    t.$('draft-hold').click(); await settle();
+    t.run('holdOrClear(false)'); t.run('holdOrClear(true)'); await settle();
+    eq(t.saves.length, 0, 'nothing is saved before the saved drafts have loaded (it would erase them)');
+    t.$('tour-where').value = 'Rivergate unit 4';
+    t.releaseLoad(); await settle();
+    ok(!t.$('draft-hold').disabled && !t.$('draft-text').disabled, 'once loaded, the draft box opens');
+    eq(t.$('draft-text').value, 'already held', 'and shows the draft that was held for this text');
+    eq(t.$('tour-where').value, 'Rivergate unit 4', 'opening the draft box leaves the tour fields alone');
+    t.$('draft-text').value = 'new reply';
+    t.$('draft-hold').click(); await settle();
+    eq(t.saves.length, 1, 'now Hold draft saves');
+    const saved = (t.saves[0] && t.saves[0].value.drafts) || {};
+    eq([Object.keys(saved).sort(), saved['mail:old'] && saved['mail:old'].text, saved['text:L1'] && saved['text:L1'].text],
+      [['mail:old', 'text:L1'], 'old reply', 'new reply'], 'the save keeps every draft already on the account');
+    eq(Object.keys(t.run('DRAFTS')).sort(), ['mail:old', 'text:L1'], 'and the drafts in memory are the same map');
   }
 
   // ── 7. no sending; Quinn ───────────────────────────────────────────
