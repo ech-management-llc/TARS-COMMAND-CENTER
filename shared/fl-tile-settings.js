@@ -16,7 +16,7 @@
      settings.refresh()-> re-render the setbar
 
    • Self-contained: injects its own CSS + modal; fetches STUB_TILE_SETTINGS.json once (shared).
-   • Per-owner: ECH may manage for different owners, each with their own thresholds.
+   • Per-owner: a manager may run properties for different owners, each with their own thresholds.
      Resolution order: per-owner localStorage answer -> file owner override -> tile default.
    • Employee-first: the tile's AI employee greets and asks; Manual form is the no-plug-in fallback.
    • SERVER-PERSISTED (Real-Data Foundation Part B): these knobs are REAL business rules
@@ -31,7 +31,11 @@
   if (window.FLSettings) return;                         // singleton guard
 
   var DEFAULT_URL = '../../../data/STUB_TILE_SETTINGS.json';
-  var DEFAULT_OWNER = 'ECH Management (self-managed)';
+  var DEFAULT_OWNER = 'Your company (self-managed)';
+  // Owner names earlier builds used as the default. Settings someone already saved under one of
+  // them are read as the default owner's until that person saves or resets (then the new name is
+  // written and the old copy dropped), so renaming the default never silently loses saved rules.
+  var LEGACY_DEFAULT_OWNERS = ['ECH Management (self-managed)'];
   var cfgPromise = null;                                 // one shared fetch of the settings file
   var cssDone = false, modalEl = null;
 
@@ -97,7 +101,7 @@
       else { var _w=document.querySelector('.art-wrap')||document.body; _w.insertBefore(hostEl, _w.firstChild); }
     }
     var onChange= opts.onChange || function(){};
-    var SETCFG=null, OWNER=null, EMP=true, MODE='guided';
+    var SETCFG=null, OWNER=null, BASE_OWNER=null, EMP=true, MODE='guided';
     var SRV=null;                                  // server copy: {owners:{<owner>:{by,values,at}}}
 
     function srvKey(){ return 'tile_settings::'+tileId; }
@@ -126,6 +130,7 @@
       if(!SRV) SRV = { owners: {} };
       var s = savedFor(OWNER);
       if(s) SRV.owners[OWNER] = s; else delete SRV.owners[OWNER];
+      if(OWNER===BASE_OWNER) LEGACY_DEFAULT_OWNERS.forEach(function(o){ delete SRV.owners[o]; });
       flTileState.put(srvKey(), SRV);
     }
 
@@ -139,7 +144,15 @@
     // match the same suffix.
     function lsWrite(owner, v){ try{ if(window.FLState&&FLState.setLocal) FLState.setLocal(lsKey(owner), v); else localStorage.setItem(lsKey(owner), JSON.stringify(v)); }catch(e){} }
     function lsDrop(owner){ try{ if(window.FLState&&FLState.removeLocal) FLState.removeLocal(lsKey(owner)); else localStorage.removeItem(lsKey(owner)); }catch(e){} }
-    function savedFor(owner){ try{ return (window.FLState&&FLState.local) ? FLState.local(lsKey(owner)) : JSON.parse(localStorage.getItem(lsKey(owner))||'null'); }catch(e){ return null; } }
+    function readSaved(owner){ try{ return (window.FLState&&FLState.local) ? FLState.local(lsKey(owner)) : JSON.parse(localStorage.getItem(lsKey(owner))||'null'); }catch(e){ return null; } }
+    function savedFor(owner){
+      var v=readSaved(owner);
+      if(!v && owner===BASE_OWNER){
+        for(var i=0;i<LEGACY_DEFAULT_OWNERS.length && !v;i++){ v=readSaved(LEGACY_DEFAULT_OWNERS[i]); }
+      }
+      return v;
+    }
+    function dropLegacy(owner){ if(owner===BASE_OWNER) LEGACY_DEFAULT_OWNERS.forEach(function(o){ lsDrop(o); }); }
     function configured(owner){ return !!savedFor(owner); }
     function effective(owner){
       var out={}; params().forEach(function(p){ out[p.key]=p.default; });
@@ -154,7 +167,6 @@
       injectCss();                                 // ensure styles exist even before any modal opens
       hostEl.className='fls-bar';
       var e=emp(), hasParams=params().length>0;
-      var demo='<button class="fls-link" data-fls="demo" title="demo only — simulates the employee plug-in on/off">demo: employee '+(EMP?'ON':'OFF')+'</button>';
       if(hasParams && configured(OWNER)){
         var saved=savedFor(OWNER), by=saved.by||(EMP?'guided':'manual'), eff=effective(OWNER);
         // 'guided' = the tile's employee set it (name resolved from the config here, not stored);
@@ -163,21 +175,20 @@
         var summary=params().map(function(p){ return esc(p.label.split('(')[0].trim())+': '+(p.type==='money'?money(eff[p.key]):(esc(eff[p.key])+(p.unit?(' '+p.unit):''))); }).slice(0,3).join(' · ');
         hostEl.innerHTML='<span class="fls-si">⚙️ Tuned '+byTxt+' for '+esc(OWNER)+'</span>'+
           '<span class="fls-mut">'+summary+'</span>'+
-          '<button class="btn sm" data-fls="adjust">Adjust</button>'+demo;
+          '<button class="btn sm" data-fls="adjust">Adjust</button>';
       } else if(EMP){
         hostEl.innerHTML='<span class="fls-emp"><span class="fls-av">'+esc(e.avatar)+'</span> '+esc(e.name)+(hasParams?' can set this tile up for you':' is set up and ready')+'</span>'+
           '<button class="btn sm primary" data-fls="guided">'+(hasParams?('Set up with '+esc(e.name)):('Meet '+esc(e.name)))+'</button>'+
-          (hasParams?'<button class="btn sm" data-fls="manual">Manual setup</button>':'')+demo;
+          (hasParams?'<button class="btn sm" data-fls="manual">Manual setup</button>':'');
       } else {
         hostEl.innerHTML='<span class="fls-si">⚙️ '+(hasParams?'This tile isn’t set up':'No setup needed')+'</span>'+
           '<span class="fls-mut">'+(hasParams?'AI employee is a paid add-on — set the parameters manually':'Nothing to tune on this tile yet')+'</span>'+
-          (hasParams?'<button class="btn sm primary" data-fls="manual">Manual settings</button>':'')+demo;
+          (hasParams?'<button class="btn sm primary" data-fls="manual">Manual settings</button>':'');
       }
       hostEl.querySelectorAll('[data-fls]').forEach(function(b){
         b.addEventListener('click', function(){
           var a=b.getAttribute('data-fls');
-          if(a==='demo'){ EMP=!EMP; if(!EMP) MODE='manual'; renderSetbar(); }
-          else if(a==='adjust') openSetup();
+          if(a==='adjust') openSetup();
           else if(a==='guided') openSetup('guided');
           else if(a==='manual') openSetup('manual');
         });
@@ -231,10 +242,11 @@
       var vals={}; params().forEach(function(p){ var el=document.getElementById('fls_set_'+p.key); if(el){ var n=Number(el.value); vals[p.key]=isNaN(n)?p.default:n; } });
       // by: 'guided' | 'manual' — a mode marker; the employee's name is config, resolved when rendered (CodeQL #12)
       lsWrite(OWNER, {by:(MODE==='guided'&&EMP)?'guided':'manual', values:vals, at:new Date().toISOString()});
+      dropLegacy(OWNER);
       pushToServer();
       closeModal(); renderSetbar(); onChange(effective(OWNER));
     }
-    function useDefaults(){ lsDrop(OWNER); pushToServer(); closeModal(); renderSetbar(); onChange(effective(OWNER)); }
+    function useDefaults(){ lsDrop(OWNER); dropLegacy(OWNER); pushToServer(); closeModal(); renderSetbar(); onChange(effective(OWNER)); }
 
     var ctrl = {
       get:     function(){ return effective(OWNER); },
@@ -245,6 +257,7 @@
     loadCfg(opts.dataUrl).then(function(cfg){
       SETCFG = cfg || {};
       OWNER  = opts.owner || SETCFG.default_owner || DEFAULT_OWNER;
+      BASE_OWNER = opts.owner ? null : OWNER;            // legacy-name reads apply to the default owner only
       if(SETCFG.employee_plugin_enabled===false) EMP=false;
       MODE = EMP ? 'guided' : 'manual';
       renderSetbar();
