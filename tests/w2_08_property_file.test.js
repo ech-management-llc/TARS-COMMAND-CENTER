@@ -55,7 +55,7 @@ function loadPortfolio(flApi) {
     await fp.occupants.list({ search: "O'Neil & Co" });
     await fp.occupants.del('o1');
     await fp.ledger.list({ lease_id: 'l1', kind: 'payment' });
-    await fp.ledger.rollup({ property_id: 'p1' });
+    await fp.ledger.rollup({ property_id: 'p1', entity_code: 'RIVERGATE' });
     await fp.ledger.generate({ property_id: 'p1', year: 2026, month: 12 });
     await fp.ledger.create({ lease_id: 'l1', kind: 'charge', amount: 10 });
     await fp.punchTasks.list({ property_id: 'p1' });
@@ -78,7 +78,7 @@ function loadPortfolio(flApi) {
       ['POST', '/api/rent-ledger/generate', { property_id: 'p1', year: 2026, month: 12 }],
       ['POST', '/api/rent-ledger', { lease_id: 'l1', kind: 'charge', amount: 10 }],
       ['GET', '/api/punch-tasks?property_id=p1', null],
-    ], 'every helper: method, path, encoded ids and filters, blank and unknown filters dropped');
+    ], 'every helper: method, path, encoded ids and filters, blank and unknown filters dropped (the rollup takes no entity_code)');
 
     const none = loadPortfolio(undefined);
     eq(await none.file('p1'), { ok: false, status: 0, data: null }, 'no flApi -> status 0, never a throw');
@@ -109,6 +109,10 @@ function loadPortfolio(flApi) {
     eq(u.driftWords({ units_count_matches: false, units_count: 1, units_count_cached: 3 }),
       'This property is listed with 3 doors, but 1 door is set up below. Add the missing doors, or change the door count on the property.',
       'drift sentence names both numbers');
+    eq(u.driftWords({ units_count_matches: false, units_count: 3, units_count_cached: 1 }),
+      'This property is listed with 1 door, but 3 doors are set up below. Remove the extra doors, or change the door count on the property.',
+      'more doors set up than listed -> remove the extra doors, never "add the missing doors"');
+    ok(!/missing/.test(u.driftWords({ units_count_matches: false, units_count: 2, units_count_cached: 0 })), 'listed with 0 doors, 2 set up -> nothing is missing');
 
     ok(/lease history/.test(u.refusal({ status: 409, data: { detail: 'x' } }, 'property.delete', true)), 'property delete 409 -> lease history words');
     ok(/Only the person who added this property/.test(u.refusal({ status: 403 }, 'property.delete', true)), 'property delete 403 -> who may delete');
@@ -238,6 +242,17 @@ function loadPortfolio(flApi) {
     ok(/Couldn't load your properties/.test(pg2.$('pf-rows').textContent), 'a failed list says so instead of "no properties yet"');
     const pg3 = await makePage({ authed: false });
     eq(pg3.$('pf-auth').style.display, 'block', 'signed out -> the sign-in card');
+
+    // the server answers 200 with rows [] and degraded:true when the rent tables are missing
+    const DEGRADED = { ok: true, status: 200, data: { rows: [], prior_arrears: [], degraded: true, units_total: 0 } };
+    const pg4 = await makePage({ api: (m, p) => (/^\/api\/rent-roll/.test(p) ? DEGRADED : null) });
+    ok(/database update/.test(pg4.$('pf-rentnote').textContent), 'a degraded Rent Roll (200, degraded) says a database update is missing');
+    const cells4 = all(pg4.$('pf-rows'), 'tr').map((tr) => all(tr, 'td')[5].textContent);
+    ok(cells4.every((t) => !/no doors set up/.test(t)), 'a degraded Rent Roll never says "no doors set up" (got ' + JSON.stringify(cells4) + ')');
+    ok(!/doors set up/.test(pg4.$('pf-kpis').textContent), 'the door KPI falls back to the listed count, not "0 doors set up"');
+    ok(/4\s*listed on the properties/.test(pg4.$('pf-kpis').textContent), 'the door KPI shows the 4 doors listed on the properties');
+    await click(pg4.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    ok(/Who is in each door needs a database update/.test(pg4.$('pf-view-body').textContent), 'the property page says who is in each door needs a database update');
   }
 
   section('3c. delete refusals');
@@ -365,6 +380,59 @@ function loadPortfolio(flApi) {
     unitAnswer = { ok: false, status: 403, data: { detail: 'requires edit access' } };
     await click(pg.doc.querySelector('[data-unit-del="' + U1 + '"]'));
     ok(/can't change it/.test(pg.$('pu-msg').textContent), '403 on remove says view only');
+  }
+
+  section('3i. rent rollup not measured (degraded ledger read)');
+  {
+    // the exact shape build_rollup sends on a degraded read: active_leases null, amounts_visible a bool
+    const pg = await makePage({ fileOver: { rent: { active_leases: null, expected_rent_monthly: null, collected_mtd: null, delinquent_total: null, amounts_visible: true } } });
+    await click(pg.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    const body = pg.$('pf-view-body').textContent;
+    ok(!/No active leases/.test(body), 'a degraded rent read never says "No active leases"');
+    ok(/Rent needs a database update that hasn't been applied yet/.test(body), 'it says the database update is missing');
+    const pg2 = await makePage({ fileOver: { rent: { active_leases: null, expected_rent_monthly: null, collected_mtd: null, delinquent_total: null, amounts_visible: false } } });
+    await click(pg2.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    ok(/Rent needs a database update/.test(pg2.$('pf-view-body').textContent) && !/No active leases/.test(pg2.$('pf-view-body').textContent), 'same for a withheld caller');
+    const pg3 = await makePage({ fileOver: { rent: { active_leases: 0, expected_rent_monthly: null, collected_mtd: null, delinquent_total: null, amounts_visible: true } } });
+    await click(pg3.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    ok(/No active leases on this property yet/.test(pg3.$('pf-view-body').textContent), 'a measured zero still says no active leases');
+  }
+
+  section('3j. loan balance and rate');
+  {
+    const pg = await makePage({ fileOver: { loans: [
+      { id: 'l1', label: 'First mortgage', details: { lender: 'Rivergate Bank', current_balance: 150000, original_balance: 200000, rate: 6.5 } },
+      { id: 'l2', label: 'Second', details: { lender: 'Rivergate Credit', original_balance: 200000, rate: '7%' } },
+      { id: 'l3', label: 'Paid off', details: { current_balance: 0 } },
+    ] } });
+    await click(pg.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    const loanRows = all(pg.$('pf-view-body'), 'tr').map((tr) => all(tr, 'td').map((t) => t.textContent)).filter((c) => c[0] === 'First mortgage' || c[0] === 'Second' || c[0] === 'Paid off');
+    eq(loanRows[0][2], '$150,000', 'the current balance is shown');
+    eq(loanRows[0][3], '6.5%', 'a numeric rate carries a percent sign');
+    ok(loanRows[1][2] !== '$200,000' && /not on file/.test(loanRows[1][2]) && /original \$200,000/.test(loanRows[1][2]), 'a blank current balance is never shown as the original figure (got ' + JSON.stringify(loanRows[1][2]) + ')');
+    eq(loanRows[1][3], '7%', 'a rate already with a percent sign is left as is');
+    eq(loanRows[2][2], '$0', 'a real zero balance (paid off) stays a zero');
+  }
+
+  section('3k. the list follows door edits made on a property page');
+  {
+    let rows = [{ property_id: P1, unit_id: U1, occupancy: 'occupied', rent_amount: 1200, amounts_visible: true }];
+    const pg = await makePage({ api: (m, p) => {
+      if (m === 'GET' && p === '/api/rent-roll') return { ok: true, status: 200, data: { rows: rows.slice() } };
+      if (m === 'POST' && p === '/api/units') { rows.push({ property_id: P1, unit_id: 'u-new', occupancy: 'vacant', rent_amount: null, amounts_visible: true }); return { ok: true, status: 201, data: { id: 'u-new', label: 'B' } }; }
+      return null;
+    } });
+    const rentOf = () => all(all(pg.$('pf-rows'), 'tr')[0], 'td')[5].textContent;
+    eq(rentOf(), '$1,200 1 of 1 let', 'before: one door');
+    await click(pg.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    pg.$('pu_label').value = 'B';
+    await click(pg.doc.querySelector('[data-unit-save]'));
+    await click(pg.doc.querySelector('[data-view-back]'));
+    eq(rentOf(), '$1,200 1 of 2 let', 'after adding a door and going back, the rent column counts the new door');
+    const before = pg.calls.filter((c) => c[1] === '/api/rent-roll').length;
+    await click(pg.doc.querySelector('[data-open-prop="' + P1 + '"]'));
+    await click(pg.doc.querySelector('[data-view-back]'));
+    eq(pg.calls.filter((c) => c[1] === '/api/rent-roll').length, before, 'going back with no door change does not re-read the Rent Roll');
   }
 
   section('3h. a property that is gone');

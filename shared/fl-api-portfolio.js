@@ -84,13 +84,16 @@
   }
 
   // The plain sentence for "the door count on file and the doors set up disagree", or '' when
-  // they agree or nothing is on file to disagree with.
+  // they agree or nothing is on file to disagree with. Fewer doors set up than listed -> add the
+  // missing ones; more set up than listed -> remove the extra ones. Either way the count can change.
   function driftWords(file) {
     if (!file || file.units_count_matches !== false) return '';
     var cached = file.units_count_cached, live = file.units_count;
+    var advice = Number(live) > Number(cached)
+      ? 'Remove the extra doors, or change the door count on the property.'
+      : 'Add the missing doors, or change the door count on the property.';
     return 'This property is listed with ' + cached + ' door' + (cached === 1 ? '' : 's') +
-      ', but ' + live + ' door' + (live === 1 ? ' is' : 's are') + ' set up below. ' +
-      'Add the missing doors, or change the door count on the property.';
+      ', but ' + live + ' door' + (live === 1 ? ' is' : 's are') + ' set up below. ' + advice;
   }
 
   function trimDot(s) { return String(s || '').replace(/[.\s]+$/, ''); }
@@ -175,8 +178,9 @@
     occupants: crud('/api/occupants', ['search']),
     ledger: (function () {
       var c = crud('/api/rent-ledger', ['lease_id', 'unit_id', 'property_id', 'kind', 'since', 'until']);
+      // GET /api/rent-ledger/rollup takes property_id, unit_id and as_of only (no entity_code)
       c.rollup = function (opts) {
-        return x('GET', '/api/rent-ledger/rollup' + query(opts, ['property_id', 'unit_id', 'entity_code', 'as_of']));
+        return x('GET', '/api/rent-ledger/rollup' + query(opts, ['property_id', 'unit_id', 'as_of']));
       };
       // books only: writes this month's rent CHARGES for the active leases on a property; moves no money
       c.generate = function (body) { return x('POST', '/api/rent-ledger/generate', body); };

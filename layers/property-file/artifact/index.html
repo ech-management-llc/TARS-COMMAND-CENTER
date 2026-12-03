@@ -112,6 +112,7 @@
   var PROPS = [], ENTITIES = [], FACTS = [];
   var EDIT_ID = null, EDIT_BUSY = false;   // TD-252: the id (as a string) of the property open in the form, null while adding; true from Save pressed until the answer
   var ROLL = null, ROLL_STATUS = 'loading'; // rent per property from the Rent Roll ('ok' | 'loading' | 'error' | 'missing' | 'denied')
+  var ROLL_DIRTY = false;                  // a door was added, changed or removed on a property page: re-read the Rent Roll on the way back
   var VIEW_ID = null, VIEW = null;         // the property open on its own page, and what the server sent for it
   var UNIT_EDIT_ID = null, UNIT_BUSY = false;
   function $(id){ return document.getElementById(id); }
@@ -229,7 +230,10 @@
     if(!P()){ ROLL_STATUS='error'; return Promise.resolve(); }
     ROLL_STATUS='loading';
     return P().rentRoll().then(function(r){
-      if(r&&r.ok&&r.data&&Array.isArray(r.data.rows)){ ROLL=P().util.rentByProperty(r.data.rows); ROLL_STATUS='ok'; }
+      ROLL_DIRTY=false;
+      // a degraded answer (200, rows [], degraded:true) means the rent tables are missing: not "no doors"
+      if(r&&r.ok&&r.data&&r.data.degraded===true){ ROLL=null; ROLL_STATUS='missing'; }
+      else if(r&&r.ok&&r.data&&Array.isArray(r.data.rows)){ ROLL=P().util.rentByProperty(r.data.rows); ROLL_STATUS='ok'; }
       else { ROLL=null; ROLL_STATUS = !r ? 'error' : r.status===503 ? 'missing' : r.status===403 ? 'denied' : 'error'; }
     }, function(){ ROLL=null; ROLL_STATUS='error'; });
   }
@@ -496,6 +500,13 @@
     if(r&&r.ok&&r.data&&Array.isArray(r.data.rows)) r.data.rows.forEach(function(x){ m[String(x.unit_id)]=x; });
     return m;
   }
+  // this property's Rent Roll answer: 'ok', 'missing' (database update not applied: 503, or 200 degraded) or 'error'
+  function viewRollState(){
+    var r=VIEW&&VIEW.roll;
+    if(r&&r.ok&&r.data&&r.data.degraded===true) return 'missing';
+    if(r&&r.ok) return 'ok';
+    return (r&&r.status===503) ? 'missing' : 'error';
+  }
 
   function factsHtml(f){
     var p=f.property, vis=p.amounts_visible!==false;
@@ -516,7 +527,7 @@
   function doorsHtml(f){
     var drift=P().util.driftWords(f);
     var byUnit=rollByUnit(), vis=f.amounts_visible!==false;
-    var rollOk=VIEW.roll&&VIEW.roll.ok;
+    var rollState=viewRollState(), rollOk=rollState==='ok';
     var rows=(f.units||[]).map(function(u){
       var rr=byUnit[String(u.id)];
       var who = !rollOk ? '<span class="small muted">—</span>'
@@ -531,7 +542,9 @@
     var editing = UNIT_EDIT_ID!==null;
     return (drift?'<div class="pf-warn">'+esc(drift)+'</div>':'')+
       (rows.length ? table(['DOOR','STATUS','BEDS / BATHS','ASKING RENT','WHO IS IN IT',''],rows) : emptyLine('No doors set up yet. Add the first one below.'))+
-      (!rollOk ? '<div class="small muted" style="margin-top:6px">Who is in each door couldn\'t be loaded from the Rent Roll.</div>' : '')+
+      (!rollOk ? '<div class="small muted" style="margin-top:6px">'+(rollState==='missing'
+        ? 'Who is in each door needs a database update that hasn\'t been applied yet.'
+        : 'Who is in each door couldn\'t be loaded from the Rent Roll.')+'</div>' : '')+
       '<div class="pf-lab" style="margin-top:12px" id="pf-unit-formlabel">'+(editing?'EDIT THIS DOOR':'ADD A DOOR')+'</div>'+
       '<div class="pf-grid">'+
         '<div class="pf-field"><span class="pf-lab">Label *</span><input class="pf-in" id="pu_label" placeholder="A, 2B, Main"></div>'+
@@ -548,8 +561,10 @@
   }
 
   function rentHtml(f){
-    var r=f.rent||{};
-    if(r.active_leases==null && r.amounts_visible==null) return emptyLine('Rent isn\'t available for this property yet.');
+    var r=f.rent;
+    if(!r) return emptyLine('Rent isn\'t available for this property yet.');
+    // active_leases null = the rent books were not read (their tables are missing), whatever amounts_visible says
+    if(r.active_leases==null) return emptyLine('Rent needs a database update that hasn\'t been applied yet.');
     var leases=Number(r.active_leases)||0;
     if(!leases) return emptyLine('No active leases on this property yet.');
     if(r.amounts_visible===false) return '<div class="small">'+leases+' active lease'+(leases===1?'':'s')+'. Rent amounts are hidden for your role.</div>';
@@ -590,8 +605,14 @@
     var hidden = f.loans_visible===false || (f.loans_visible==null && f.amounts_visible===false && !(f.loans||[]).length);
     if(hidden) return '<div class="small"><span class="pf-hidden">Loan details are hidden for your role.</span></div>';
     var rows=(f.loans||[]).map(function(l){
-      var bal=det(l,['current_balance','principal','original_balance','balance']);
-      return '<tr><td>'+dash(l.label)+'</td><td>'+dash(det(l,['lender']))+'</td><td>'+(bal==null?'—':money(bal))+'</td><td>'+dash(det(l,['rate']))+'</td><td>'+d10(det(l,['maturity']))+'</td></tr>';
+      // BALANCE is the current balance only (0 = paid off). A blank current balance is unknown; the original
+      // figure is never shown in its place without saying so.
+      var bal=det(l,['current_balance']), orig=det(l,['original_balance']);
+      var balCell = bal!=null ? money(bal)
+        : orig!=null ? 'not on file <span class="small muted">(original '+money(orig)+')</span>' : '—';
+      var rate=det(l,['rate']);
+      var rateCell = rate==null ? '—' : esc(String(rate))+(isFinite(Number(rate)) ? '%' : '');
+      return '<tr><td>'+dash(l.label)+'</td><td>'+dash(det(l,['lender']))+'</td><td>'+balCell+'</td><td>'+rateCell+'</td><td>'+d10(det(l,['maturity']))+'</td></tr>';
     });
     return rows.length ? table(['LOAN','LENDER','BALANCE','RATE','MATURES'],rows) : emptyLine('No loans recorded for this property.');
   }
@@ -678,7 +699,7 @@
     UNIT_BUSY=true; msg.innerHTML='Saving…';
     call.then(function(res){
       UNIT_BUSY=false;
-      if(res&&res.ok){ UNIT_EDIT_ID=null; return loadView().then(function(){ var m=$('pu-msg'); if(m) m.innerHTML='<span class="ok">✓ Saved.</span> Door '+esc((res.data&&res.data.label)||'')+' is on file.'; }); }
+      if(res&&res.ok){ UNIT_EDIT_ID=null; ROLL_DIRTY=true; return loadView().then(function(){ var m=$('pu-msg'); if(m) m.innerHTML='<span class="ok">✓ Saved.</span> Door '+esc((res.data&&res.data.label)||'')+' is on file.'; }); }
       if(res&&res.status===0&&!isAuthed()){ showAuth(); return; }
       msg.innerHTML='<span class="err">Couldn\'t save the door:</span> '+esc(refusal(res, what));
     });
@@ -690,7 +711,7 @@
     var msg=$('pu-msg'); UNIT_BUSY=true; msg.innerHTML='Removing…';
     P().units.del(id).then(function(res){
       UNIT_BUSY=false;
-      if(res&&res.ok){ if(UNIT_EDIT_ID===String(id)) UNIT_EDIT_ID=null; return loadView().then(function(){ var m=$('pu-msg'); if(m) m.innerHTML='<span class="ok">✓ Removed.</span> Door '+esc(u.label||'')+' is gone.'; }); }
+      if(res&&res.ok){ if(UNIT_EDIT_ID===String(id)) UNIT_EDIT_ID=null; ROLL_DIRTY=true; return loadView().then(function(){ var m=$('pu-msg'); if(m) m.innerHTML='<span class="ok">✓ Removed.</span> Door '+esc(u.label||'')+' is gone.'; }); }
       if(res&&res.status===0&&!isAuthed()){ showAuth(); return; }
       msg.innerHTML='<span class="err">Couldn\'t remove the door:</span> '+esc(refusal(res,'unit.delete'));
     });
@@ -700,7 +721,12 @@
     var t=ev.target; if(!t||!t.closest) return;
     var o=t.closest('[data-flopen]'); if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-flopen')); return; }
     var v=t.closest('[data-open-prop]'); if(v){ ev.preventDefault(); openView(v.getAttribute('data-open-prop')); return; }
-    if(t.closest('[data-view-back]')){ ev.preventDefault(); closeView(); renderList(); return; }
+    if(t.closest('[data-view-back]')){
+      ev.preventDefault(); closeView(); renderList();
+      // a door changed on that page: the list's rent column and door count re-read the Rent Roll
+      if(ROLL_DIRTY) loadRoll().then(renderList);
+      return;
+    }
     var e=t.closest('[data-edit]'); if(e){ ev.preventDefault(); beginEdit(e.getAttribute('data-edit')); return; }
     var d=t.closest('[data-del]'); if(d){ ev.preventDefault(); delX(d.getAttribute('data-del')); return; }
     var ue=t.closest('[data-unit-edit]'); if(ue){ ev.preventDefault(); UNIT_EDIT_ID=String(ue.getAttribute('data-unit-edit')); renderView(); return; }
