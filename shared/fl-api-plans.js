@@ -588,9 +588,21 @@
       S.holds.unshift({ kind: 'orphan', st: copyOf(S.st), gone: true });
       S.plan = null; S.source = null; S.unlocked = null; S.st = emptyState();
       S.note = 'That plan was deleted or archived somewhere else.';
+      S.saveFailed = false; S.retryAt = 0;   // the account answered; the words wait in the hold
       dirty = false;
       render(false);
     }
+
+    // the account answered a write that did not ask to archive with an archived plan: it was
+    // archived somewhere else, and nobody sees words saved into it
+    function archivedElsewhere(r, askedStatus) {
+      return !askedStatus && r && r.ok && isObj(r.data) && r.data.status === 'archived';
+    }
+
+    // Words of the open plan that the account has not taken yet: the screen does not leave the
+    // plan (switch, or start another draft) until they are saved.
+    var UNSAVED_WORDS = 'Your last changes are not saved to your account yet, so this plan stays open. Try again when you are connected.';
+    function unsavedHere() { return !!S.plan && (dirty || S.saveFailed); }
 
     // one plan write at a time; edits made meanwhile are saved right after it
     function save(force) {
@@ -604,6 +616,7 @@
         var body = toPayload(S.st, target);  // built now, from the newest plan row
         var req = target ? api.update(target.id, body) : api.create(Object.assign({ status: 'draft' }, body));
         return req.then(function (r) {
+          if (target && archivedElsewhere(r, false)) { planGone(target); return false; }
           if (r && r.ok && isObj(r.data)) {
             S.plan = r.data; upsertRow(r.data);
             S.archived = false; S.note = ''; S.saveFailed = false; S.retryAt = 0;
@@ -651,7 +664,9 @@
       return serial(function () {
         var target = S.plan;
         if (!target) return false;
-        return api.update(target.id, makePatch(target)).then(function (r) {
+        var patch = makePatch(target);
+        return api.update(target.id, patch).then(function (r) {
+          if (archivedElsewhere(r, isObj(patch) && patch.status)) { planGone(target); return false; }
           if (r && r.ok && isObj(r.data)) {
             S.plan = r.data; upsertRow(r.data); S.note = '';
             if (!dirty) localWrite(false);
@@ -726,6 +741,9 @@
     function choose(id) {
       if (!byId(id)) return Promise.resolve(false);
       return flushSave().then(function () {
+        // words the account has not taken stay on the screen and in the device copy (V1-1)
+        if (unsavedHere()) { S.note = UNSAVED_WORDS; return false; }
+        if (S.holds.length) return false;   // the plan went away meanwhile: its words are asked about first
         var row = byId(id);
         if (!row) return false;
         S.plan = row; S.st = fromPlan(row); S.unlocked = null; S.source = null; S.archived = false; S.note = '';
@@ -751,16 +769,22 @@
         if (S.plan && !readOnly()) writeDevice(false); else clearDevice();
         return Promise.resolve(false);
       }
-      // the words become a new draft of this person's own
-      S.holds.shift();
-      S.plan = null; S.source = null; S.unlocked = null; S.archived = false;
-      S.st = copyOf(hd.st); dirty = true;
-      return save(true).then(function (okd) {
-        if (okd && S.plan) {
-          writePick(S.plan.id);
-          if (hd.kind === 'earlier' || hd.alsoEarlier) markEarlierMoved();
-        }
-        return okd;
+      // the words become a new draft of this person's own; the open plan's own unsaved words are
+      // saved first, and while the account will not take them the plan stays open (V1-1)
+      var first = S.plan ? flushSave() : Promise.resolve(true);
+      return first.then(function () {
+        if (unsavedHere()) { S.note = UNSAVED_WORDS; return false; }
+        if (S.holds[0] !== hd) return false;   // the open plan went away meanwhile: asked about first
+        S.holds.shift();
+        S.plan = null; S.source = null; S.unlocked = null; S.archived = false;
+        S.st = copyOf(hd.st); dirty = true;
+        return save(true).then(function (okd) {
+          if (okd && S.plan) {
+            writePick(S.plan.id);
+            if (hd.kind === 'earlier' || hd.alsoEarlier) markEarlierMoved();
+          }
+          return okd;
+        });
       });
     }
 
@@ -868,14 +892,22 @@
         S.saveFailed = false; S.retryAt = 0; S.rows = rows; dirty = false;
         var dev = lsGet(DRAFT_KEY);
         var pend = (isObj(dev) && dev.pending === true) ? fromStored(dev) : null;
-        var holds = [], target = null, push = false;
+        var holds = [], target = null, push = false, unlock = false;
         if (pend) {
           var row = byId(dev.plan_id);
+          // words typed for a first draft whose answer never came back: the draft may be there
+          var landed = dev.plan_id == null ? rowsLive().filter(function (r) {
+            return mine(r) && sameText(pend, fromPlan(r));
+          })[0] : null;
           if (row && mayEdit(row)) {
             target = row;
             if (sameText(pend, fromPlan(row))) { /* the account already has them */ }
             else if (String(row.updated_at || '') === String(dev.base || '')) push = true;
             else holds.push({ kind: 'conflict', st: pend });
+            // another person's draft: the owner had unlocked it when these words were typed
+            unlock = (push || holds.length > 0) && !mine(row);
+          } else if (landed) {
+            target = landed;                 // already saved: nothing to ask, nothing to send
           } else if (anyText(pend)) {
             holds.push({ kind: 'orphan', st: pend, gone: dev.plan_id != null });
           }
@@ -890,7 +922,7 @@
           else if (push && sameText(pend, early)) markOnPush = true;
           else holds.push({ kind: 'earlier', st: early });
         }
-        S.plan = target; S.unlocked = null; S.source = null; S.archived = false;
+        S.plan = target; S.unlocked = unlock ? target.id : null; S.source = null; S.archived = false;
         S.holds = holds;
         S.st = push ? copyOf(pend) : (target ? fromPlan(target) : emptyState());
         if (!push && !deviceHeld()) localWrite(false);
