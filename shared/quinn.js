@@ -31,14 +31,15 @@
   };
 
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
   function flOpen(id) {
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, '*');
+        // the board shell is this site (same origin); never hand the message to any other origin
+        window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, window.location.origin);
       }
     } catch (e) {}
   }
