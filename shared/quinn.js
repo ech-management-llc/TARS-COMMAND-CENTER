@@ -143,6 +143,7 @@
   function statusText(r, fallback) {
     if (!r) return fallback;
     if (r.status === 403) return (r.data && r.data.detail) || 'not allowed (owner/hire gate)';
+    if (r.status === 415) return (r.data && r.data.detail) || "this file type can't be read yet";
     if (r.status === 409) return 'this draft was already decided — reload the queue';
     if (r.status === 422) return (r.data && r.data.detail) || 'validation failed — fix the flagged fields';
     if (r.status === 502 || r.status === 503) return (r.data && r.data.detail) || 'the document reader is unavailable';

@@ -756,7 +756,7 @@ function review(){
 }
 function launch(){
   const email=(window.flAuth&&flAuth.email&&flAuth.email())||val('signinEmail')||'';
-  const sess={name:val('ownerName')||email||'Owner',email:email,role:'owner',tenant:'ech',authed:true,contact:null,scope:null,at:new Date().toISOString()};
+  const sess={name:val('ownerName')||email||'Owner',email:email,tenant:'default',authed:true,contact:null,scope:null,at:new Date().toISOString()};
   try{
     // Real signed-in session (replaces the old localStorage-only DEMO session).
     localStorage.setItem('tcc_session',JSON.stringify(sess));

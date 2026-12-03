@@ -81,9 +81,10 @@ const DEFAULT = { id: 'rent-roll' };
 
 section('grants: a planted tcc_entitlements key does not unlock a tile');
 {
-  // Before the guard (how origin/main behaves): the planted key unlocks the locked layer.
+  // Wave 1 integration: app.js itself no longer reads the key (registry only), so even without the guard the
+  // planted key unlocks nothing. The guard below stays as the first line of defence.
   const st0 = new FakeStorage({ tcc_entitlements: JSON.stringify({ 'investor-reporting': true }) });
-  eq(appEntitlement(st0).isEntitled(LOCKED), true, 'without the guard the planted key unlocks (the finding)');
+  eq(appEntitlement(st0).isEntitled(LOCKED), false, 'even without the guard, app.js ignores the planted key');
 
   // Board load: the guard runs first, then app.js decides.
   const st = new FakeStorage({ tcc_entitlements: JSON.stringify({ 'investor-reporting': true }),

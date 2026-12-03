@@ -299,7 +299,7 @@ function followToken(){
   if (!who || (s && Auth.isReal(s) && Auth.addr(s) === who)) return;
   // only a REAL record carries anything over (its tenant); a local demo's role and scope are not the account's. A real
   // record stores no role at all: the role is the server's (GET /api/me, loadRole) — TD-101.
-  const next = Object.assign({ tenant: (STATE.tenant && STATE.tenant.tenant_id) || 'ech' }, Auth.isReal(s) ? s : {},
+  const next = Object.assign({ tenant: (STATE.tenant && STATE.tenant.tenant_id) || 'default' }, Auth.isReal(s) ? s : {},
     { name: who.split('@')[0], contact: who, supabase: true, at: new Date().toISOString() });
   delete next.demo; delete next.role; delete next.scope; delete next.access;
   Auth.signIn(next);
@@ -818,13 +818,15 @@ function openEmployeesManager(){
   loadEmployees().then(function(){ if ($('setup-modal') && $('setup-modal').classList.contains('on') && !busy) paint(); });
 }
 
-/* ── entitlement: registry flag OR a tenant purchase override (Plans & Billing) ── */
+/* ── entitlement: the registry flag only (wave 1 integration, W1-13) ──
+   A grant saved in this browser ('tcc_entitlements', written by older Plans & Billing builds) no longer turns a layer
+   on: paid layers come from the registry, later from GET /api/entitlements. Any leftover copy is removed on load. */
 const ENT_KEY = 'tcc_entitlements';
+try { localStorage.removeItem(ENT_KEY); } catch(e){}
 const Entitlement = {
-  overrides(){ try { return JSON.parse(localStorage.getItem(ENT_KEY)||'{}'); } catch(e){ return {}; } },
-  has(id){ return this.overrides()[id] === true; },
-  grant(id){ const o=this.overrides(); o[id]=true; try{ localStorage.setItem(ENT_KEY, JSON.stringify(o)); }catch(e){} },
-  isEntitled(l){ return l.entitled !== false || this.has(l.id); }
+  overrides(){ return {}; },
+  has(){ return false; },
+  isEntitled(l){ return l.entitled !== false; }
 };
 
 /* ── enabled + entitlement + role-scope filter (the licensing/role boundary) ── */
@@ -1183,7 +1185,7 @@ function renderLoginGate(opts){
     const r = role.value || 'owner';
     Auth.signIn({
       name: deriveName(el.querySelector('#gate-email').value||'', r), role: r,
-      tenant: STATE.tenant.tenant_id || 'ech',
+      tenant: STATE.tenant.tenant_id || 'default',
       contact: (el.querySelector('#gate-email').value||'').trim() || null,
       scope: r==='field' ? (el.querySelector('#gate-scope').value || null) : null,
       demo: true, at: new Date().toISOString()
@@ -1202,7 +1204,7 @@ function renderLoginGate(opts){
     const res = await flAuth.signIn(email, pass);
     btn.disabled=false; btn.textContent='Sign in';
     if(res && res.error){ err.style.display='block'; err.textContent=res.error; return; }
-    Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'ech',   // no role: the server's (/api/me)
+    Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'default',   // no role: the server's (/api/me)
       contact: email, supabase: true, at: new Date().toISOString() });
     done();
   }
@@ -1259,7 +1261,7 @@ function renderLoginGate(opts){
       const s = await flAuth.signIn(email, pass);   // normal JWT path; no token minted client-side
       btn.disabled=false; btn.textContent='Create account & sign in';
       if(s && s.error){ err.style.display='block'; err.textContent='Account created — sign-in failed: '+s.error+'. Try Sign in.'; return; }
-      Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'ech',   // no role: the server's (/api/me)
+      Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'default',   // no role: the server's (/api/me)
         contact: email, supabase:true, at:new Date().toISOString() });
       done();   // lands in their own empty workspace — create your first entity next
       return;
@@ -2283,7 +2285,7 @@ function wireGlobalControls(){
   window.addEventListener('message', e => {
     if (!isOwnOrigin(e)) return;
     const d = e.data || {};
-    // a Plans & Billing purchase flips entitlement → re-render the home so the new tile appears
+    // Plans & Billing removed an old browser grant (or a plan changed) → re-draw the home
     if (d && d.type === 'tcc:purchase') renderHome();
     // the Entities tile just created a first company for a new operator -> drop the hero card
     if (d && d.type === 'tcc:newop-created'){

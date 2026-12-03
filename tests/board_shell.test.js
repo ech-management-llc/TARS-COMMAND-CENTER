@@ -196,16 +196,15 @@ const ME = 'owner.rivergate@example.test';
     ok(!!fresh.home.querySelector('[data-setup-area="build"]'), 'first run: the locked area offers its setup');
   }
 
-  section('5. member access -> only granted sections and tiles, plus the baseline');
+  section('5. member -> the whole board; access is per company and enforced by the server (W1-12, TD-101)');
   {
+    // Wave 1 integration: W1-12 retired the per-tile guess. A member's access is per COMPANY (the server's
+    // entity grants); every tile shows only the granted companies' rows, so the board hides no area on a guess.
     const access = { sections: ['legal'], tiles: ['rent-roll'] };
     const b = await makeBoard({ session: { name: 'Member', role: 'member', access, demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
-    const expected = visibleToOwner.filter((l) => ['inbox', 'calendar'].indexOf(l.id) >= 0 ||
-      access.sections.indexOf(l.section_lead) >= 0 || access.tiles.indexOf(l.id) >= 0).map((l) => l.id).sort();
-    eq(tileIds(b.home), expected, 'exactly the granted section\'s tiles, the granted tile, Inbox and Calendar');
-    ok(tileIds(b.home).indexOf('financials') < 0 && tileIds(b.home).indexOf('team-access') < 0, 'nothing ungranted leaks in');
-    eq(groupIds(b), groupsWithLayers.filter((g) => expected.some((id) => visibleToOwner.find((l) => l.id === id).group === g)),
-      'only areas holding a granted tile are drawn');
+    const owner = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
+    eq(tileIds(b.home), tileIds(owner.home), 'a member sees the same tiles as the owner, not a guessed subset');
+    eq(groupIds(b), groupIds(owner), 'and the same areas');
   }
 
   section('6. the access fact: a new account\'s owner gets the create card; a refused member gets the frozen words');

@@ -106,7 +106,7 @@
   function allCodes(){ return ((DATA&&DATA.entities)||[]).map(entCode); }
   // entity selection + persistence are managed by the shared FLScope component (created on data load).
   function entCode(e){ return e.code||e.id||e.name; }
-  function ownerOf(code){ var o=PROFILES&&PROFILES.overrides&&PROFILES.overrides[code]; return (o&&o.owner)||(PROFILES&&PROFILES.default_owner)||'ECH Management (self-managed)'; }
+  function ownerOf(code){ var o=PROFILES&&PROFILES.overrides&&PROFILES.overrides[code]; return (o&&o.owner)||(PROFILES&&PROFILES.default_owner)||'Your company (self-managed)'; }
   function isOverride(code){ return !!(PROFILES&&PROFILES.overrides&&PROFILES.overrides[code]); }
   function isAll(){ var a=allCodes(); return a.length>0 && SEL && SEL.length===a.length; }
 
@@ -140,7 +140,7 @@
     var owners=ownersInScope();
     var cr=(DATA&&DATA.capital_rules)||{};
     var order=[['ltv','LTV',fmtLtv],['dscr','DSCR',fmtDscr],['liquidity','LIQUIDITY',money],['per_door','PER-DOOR',money]];
-    var defaultOwner=(PROFILES&&PROFILES.default_owner)||'ECH Management (self-managed)';
+    var defaultOwner=(PROFILES&&PROFILES.default_owner)||'Your company (self-managed)';
     document.getElementById('rules').className='ruleg';
 
     if(owners.length<=1 && (!owners.length || !ownerHasOverride(owners[0]))){
@@ -447,7 +447,7 @@
     return Promise.all([
       dashP.then(function(r){ if(!r || !r.ok) throw r; return r.data; }),   // {status:403} -> fail() names the clearance; 0/5xx -> unreachable
       fetch(PROFILES_URL,{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).catch(function(){ return null; })
-    ]).then(function(res){ if(seq!==LOAD_SEQ) return; PROFILES=res[1]||{default_owner:'ECH Management (self-managed)',overrides:{}}; render(res[0],'foundation-layer:api:scoped'); })
+    ]).then(function(res){ if(seq!==LOAD_SEQ) return; PROFILES=res[1]||{default_owner:'Your company (self-managed)',overrides:{}}; render(res[0],'foundation-layer:api:scoped'); })
       .catch(function(e){
         if(seq!==LOAD_SEQ) return;                            // a superseded load neither paints nor fails the screen
         // a transport result carries a status; anything else is a fault inside render() — say that, not "unreachable"
