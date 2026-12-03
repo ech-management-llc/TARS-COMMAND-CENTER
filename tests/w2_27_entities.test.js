@@ -10,9 +10,12 @@
      3. a 409 on remove lists the companies under it; the owner alone is offered the cascade, after a confirm;
      4. a removed company can be restored (PATCH active=true) and comes back to the list;
      5. name / type / bank edits send only what changed;
-     6. filing details: a full EIN is refused before anything is sent; a good save sends only changed fields;
-     7. the registry route missing (404) or the database update missing: the screen says so, never a guess;
-     8. every value is escaped (all five characters). */
+     6. filing details: a full EIN is refused before anything is sent — typed or pasted the way a browser does it
+        (cut to the box's maxlength); a good save sends only changed fields;
+     7. the registry route missing (405 from a server without it, or 404) or the database update missing: the screen
+        says so, never a guess;
+     8. every value is escaped (all five characters);
+     9. saving one editor keeps what was typed but not saved in the other. */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
 
@@ -115,6 +118,8 @@ async function makeScreen(opts) {
   return { doc, win, calls, state, $, txt };
 }
 const shown = (el) => !!el && el.style.display !== 'none';
+// what a browser does when a person types or pastes into a box: the text is cut to the box's maxlength
+function typeInto(el, text) { const ml = el.getAttribute('maxlength'); el.value = ml === null ? text : text.slice(0, Number(ml)); }
 const writes = (s) => s.calls.filter((c) => c.method !== 'GET');
 
 (async () => {
@@ -170,7 +175,7 @@ const writes = (s) => s.calls.filter((c) => c.method !== 'GET');
     const msg = s.txt('#ent-del-msg');
     ok(/Not removed\. RIVERGATE HOLDINGS LLC still has 1 company under it:\s*RIVERGATE NORTH LLC/.test(msg), 'the 409 lists the companies under it: ' + msg);
     const btn = s.$('[data-del-cascade="' + A + '"]');
-    ok(!!btn && /Remove RIVERGATE HOLDINGS LLC and the 1 company under it/.test(btn.textContent), 'the owner is offered the cascade');
+    ok(!!btn && btn.textContent.trim() === 'Remove RIVERGATE HOLDINGS LLC and every company under it', 'the owner is offered the cascade, worded without a count: ' + (btn && btn.textContent));
     s.state.confirm = false; btn.click(); await settle();
     ok(!s.calls.some((c) => /cascade=true/.test(c.path)), 'declining the confirm sends nothing');
     s.state.confirm = true; s.$('[data-del-cascade="' + A + '"]').click(); await settle();
@@ -184,6 +189,17 @@ const writes = (s) => s.calls.filter((c) => c.method !== 'GET');
     u.$('[data-del="' + A + '"]').click(); await settle();
     ok(!u.$('[data-del-cascade]'), 'with no known owner role, no cascade is offered');
     ok(/Only the account’s owner can remove a company together with the companies under it/.test(u.txt('#ent-del-msg')), 'and the screen says who can');
+
+    // three levels: A -> B -> C. The 409 names only B (the direct child), the server's children_affected counts only B,
+    // but the cascade removes B and C: the screen counts the whole branch.
+    const C = 'aaaaaaaa-0000-0000-0000-000000000003';
+    const deep = LIST.concat([ent(C, 'RIV_C', 'RIVERGATE SOUTH LLC', { parent_entity_id: B })]);
+    const d = await makeScreen({ role: 'owner', list: deep, api: api409 });
+    d.$('[data-del="' + A + '"]').click(); await settle();
+    ok(/still has 1 company under it:\s*RIVERGATE NORTH LLC/.test(d.txt('#ent-del-msg')), 'the 409 lists the direct child');
+    d.$('[data-del-cascade="' + A + '"]').click(); await settle();
+    ok(d.$('#ent-rows').textContent.indexOf('RIVERGATE') < 0, 'all three leave the roster');
+    ok(/Removed\. RIVERGATE HOLDINGS LLC and the 2 companies under it left the active list/.test(d.txt('#ent-del-msg')), 'the result counts the whole branch: ' + d.txt('#ent-del-msg'));
   }
 
   section('4. restore a removed company');
@@ -221,10 +237,15 @@ const writes = (s) => s.calls.filter((c) => c.method !== 'GET');
   section('6. filing details');
   {
     const s = await makeScreen({ role: 'owner' });
-    s.$('#ent-reg-ein').value = '123456789';
+    const ml = s.$('#ent-reg-ein').getAttribute('maxlength');
+    ok(ml === null || Number(ml) >= 11, 'the EIN box is wide enough for a pasted full EIN to reach the check (maxlength ' + ml + ')');
+    typeInto(s.$('#ent-reg-ein'), '123456789');
     s.$('#ent-reg-save').click(); await settle();
-    ok(/Only the last 4 digits of the EIN are kept/.test(s.txt('#ent-reg-msg')) && !writes(s).length, 'a full EIN is refused and nothing is sent');
-    ok(s.$('#ent-reg-ein').value === '123456789', 'what was typed stays on screen to correct');
+    ok(/Only the last 4 digits of the EIN are kept/.test(s.txt('#ent-reg-msg')) && !writes(s).length, 'a pasted full EIN is refused and nothing is sent');
+    ok(s.$('#ent-reg-ein').value === '123456789', 'what was pasted stays on screen to correct');
+    typeInto(s.$('#ent-reg-ein'), '12-3456789');
+    s.$('#ent-reg-save').click(); await settle();
+    ok(/Only the last 4 digits of the EIN are kept/.test(s.txt('#ent-reg-msg')) && !writes(s).length, 'a pasted dashed full EIN is refused too');
     s.$('#ent-reg-ein').value = '0099';
     s.$('#ent-reg-due').value = '2027-05-15';
     s.$('#ent-reg-save').click(); await settle();
@@ -248,12 +269,18 @@ const writes = (s) => s.calls.filter((c) => c.method !== 'GET');
 
   section('7. registry missing: the screen says so, never a guess');
   {
-    const s404 = await makeScreen({ role: 'owner', api: (m, p) => (p === '/api/entities/registry' ? { ok: false, status: 404, data: { detail: 'Not Found' } } : null) });
-    const det = s404.txt('#ent-detail-rows');
+    // a server without the registry route answers 405 (GET matches PATCH/DELETE /api/entities/{id} by path)
+    const s405 = await makeScreen({ role: 'owner', api: (m, p) => (p === '/api/entities/registry' ? { ok: false, status: 405, data: { detail: 'Method Not Allowed' } } : null) });
+    const det = s405.txt('#ent-detail-rows');
     ok(/EIN \(last 4\)\s*—/.test(det) && /Doors owned\s*—/.test(det), 'unknowns stay "—"');
-    ok(/aren’t available on this server yet/.test(s404.txt('#ent-reg-note')), 'the note says the server does not have it yet');
-    ok(s404.$('#ent-reg-save').disabled, 'the filing editor cannot save');
-    ok(/TOTAL DOORS\s*—\s*not available yet/.test(s404.txt('#ent-kpis')), 'no made-up door total');
+    ok(/aren’t available on this server yet/.test(s405.txt('#ent-reg-note')), 'the 405 note says the server does not have it yet: ' + s405.txt('#ent-reg-note'));
+    ok(!/Reload to try again/.test(s405.txt('#ent-reg-note')), 'and does not send the person to reload');
+    ok(s405.$('#ent-reg-save').disabled, 'the filing editor cannot save');
+    ok(/TOTAL DOORS\s*—\s*not available yet/.test(s405.txt('#ent-kpis')), 'no made-up door total');
+    const s404 = await makeScreen({ role: 'owner', api: (m, p) => (p === '/api/entities/registry' ? { ok: false, status: 404, data: { detail: 'Not Found' } } : null) });
+    ok(/aren’t available on this server yet/.test(s404.txt('#ent-reg-note')), 'a 404 reads the same');
+    const s500 = await makeScreen({ role: 'owner', api: (m, p) => (p === '/api/entities/registry' ? { ok: false, status: 500, data: null } : null) });
+    ok(/couldn’t be loaded just now \(error 500\)\. Reload to try again/.test(s500.txt('#ent-reg-note')), 'a real failure still says so');
     const nodb = await makeScreen({ role: 'owner', registry: registry({ registry_available: false, registry_detail: 'Filing details need a database update that has not been applied yet.',
       entities: registry().entities.map((x) => Object.assign({}, x, { ein_last4: null, formation_state: null, formation_date: null, registered_agent: null, sos_file_number: null, annual_report_due: null, annual_report: { status: null, next_due: null } })) }) });
     ok(/database update that has not been applied yet/.test(nodb.txt('#ent-reg-note')), 'a missing database update is named');
@@ -271,6 +298,29 @@ const writes = (s) => s.calls.filter((c) => c.method !== 'GET');
     const escSrc = /function esc\(s\)\{[^\n]*\}/.exec(tileScript())[0];
     const esc = vm.runInNewContext('(' + escSrc + ')');
     eq(esc('&<>"\''), '&amp;&lt;&gt;&quot;&#39;', 'esc() escapes all five characters');
+  }
+
+  section('9. saving one editor keeps the other editor’s unsaved typing');
+  {
+    const s = await makeScreen({ role: 'owner' });
+    s.$('#ent-reg-agent').value = 'New Agent Typed Co';               // typed, not saved
+    s.$('#ent-ed-name').value = 'RIVERGATE HOLDINGS II LLC';
+    s.$('#ent-ed-save').click(); await settle();
+    ok(/Saved/.test(s.txt('#ent-ed-msg')), 'the name save landed');
+    eq(s.$('#ent-ed-name').value, 'RIVERGATE HOLDINGS II LLC', 'the saved box shows the echo');
+    eq(s.$('#ent-reg-agent').value, 'New Agent Typed Co', 'the unsaved registered agent is still in its box');
+    eq(s.$('#ent-reg-sos').value, '0801234567', 'an untouched filing box shows the stored value');
+    s.$('#ent-ed-bank').value = 'Typed Bank';                          // typed, not saved
+    s.$('#ent-reg-save').click(); await settle();
+    const w = writes(s).pop();
+    eq(w.body, { registered_agent: 'New Agent Typed Co' }, 'the kept typing is what the filing save sends');
+    eq(s.$('#ent-reg-agent').value, 'New Agent Typed Co', 'the filing box shows the echo');
+    eq(s.$('#ent-ed-bank').value, 'Typed Bank', 'the unsaved bank is still in its box');
+    eq(s.$('#ent-ed-name').value, 'RIVERGATE HOLDINGS II LLC', 'an untouched basics box shows the stored value');
+    // switching company drops nothing into the other company's boxes
+    s.$('#ent-picker').value = '1'; s.$('#ent-picker').dispatchEvent(new Event('change')); await settle();
+    ok(/RIVERGATE NORTH LLC/.test(s.txt('#ent-head')), 'the picker switched company');
+    eq(s.$('#ent-ed-bank').value, 'Sample Bank', 'another company shows its own stored bank, not the typed one');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

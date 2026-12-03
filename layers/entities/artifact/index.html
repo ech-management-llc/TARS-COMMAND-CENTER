@@ -307,7 +307,8 @@
   function registryNoteHtml(){
     if(!REG.loaded){
       if(REG.status === null) return '';
-      if(REG.status === 404) return '<span class="muted">Filing details and door counts aren’t available on this server yet.</span>';
+      // 404, or 405 — what a server without the registry route answers (GET matches PATCH/DELETE /api/entities/{id} by path)
+      if(REG.status === 404 || REG.status === 405) return '<span class="muted">Filing details and door counts aren’t available on this server yet.</span>';
       return '<span class="muted">Filing details and door counts couldn’t be loaded just now'+(REG.status ? ' (error '+esc(REG.status)+')' : '')+'. Reload to try again.</span>';
     }
     var parts = [];
@@ -733,12 +734,15 @@
       r = r || {ok:false, status:0, data:null};
       var det = (r.data && typeof r.data.detail === 'string') ? r.data.detail : '';
       if(r.ok){
-        var gone = {}; gone[id] = 1;
-        if(cascade){ var d = descendantIds(id); for(var k in d){ if(Object.prototype.hasOwnProperty.call(d,k)) gone[k] = 1; } }
+        var gone = {}, under = 0; gone[id] = 1;
+        if(cascade){ var d = descendantIds(id); for(var k in d){ if(Object.prototype.hasOwnProperty.call(d,k)){ gone[k] = 1; under++; } } }
         ENTS = ENTS.filter(function(x){ return !gone[x.id]; });
         if(current >= ENTS.length) current = 0;
         boot(); loadRemoved();
-        var n = (r.data && typeof r.data.children_affected === 'number') ? r.data.children_affected : 0;
+        // the cascade removes the whole branch; the server's children_affected counts only the direct children,
+        // so the count shown is the branch on this person's list (never fewer than the server's direct count)
+        var srv = (r.data && typeof r.data.children_affected === 'number') ? r.data.children_affected : 0;
+        var n = Math.max(under, srv);
         delSay('<span class="ok">✓ Removed.</span> '+who+(cascade && n ? ' and the '+esc(n)+' compan'+(n===1?'y':'ies')+' under it' : '')+' left the active list.');
         return;
       }
@@ -755,7 +759,7 @@
     var n = kids.length;
     var list = '<ul style="margin:6px 0 6px 18px">'+kids.map(function(k){ return '<li>'+esc((k && (k.name || k.code)) || 'a company')+'</li>'; }).join('')+'</ul>';
     var offer = isOwnerRole()
-      ? '<button type="button" class="ent-del" data-del-cascade="'+esc(ent.id)+'">Remove '+esc(ent.name)+' and the '+esc(n)+' compan'+(n===1?'y':'ies')+' under it</button>'
+      ? '<button type="button" class="ent-del" data-del-cascade="'+esc(ent.id)+'">Remove '+esc(ent.name)+' and every company under it</button>'
       : '<span class="muted">Only the account’s owner can remove a company together with the companies under it. Move those companies to another parent (or remove them) first.</span>';
     delSay('<span class="err">Not removed.</span> <b>'+esc(ent.name)+'</b> still has '+esc(n)+' compan'+(n===1?'y':'ies')+' under it:'+list+offer);
   }
@@ -842,11 +846,39 @@
   }
 
   // ── EDIT NAME, TYPE, BANK (PATCH /api/entities/{id}) and FILING DETAILS (PATCH …/registry) ──────────
+  // Both editors share #ent-edit and are rebuilt by every render(). What a person typed but has not saved survives the
+  // rebuild: ED_SHOWN remembers the stored values the boxes were last drawn with, and a box whose value differs from that
+  // (for the same company) gets its typed value back. ED_FRESH names the editor whose save just landed ('ent-ed-' or
+  // 'ent-reg-'): its boxes take the server's echo instead.
+  var ED_SHOWN = null, ED_FRESH = '';
+  function editorTyped(e){
+    var out = {};
+    if(!ED_SHOWN || !e || ED_SHOWN.id !== e.id) return out;
+    Object.keys(ED_SHOWN.vals).forEach(function(k){
+      var el = document.getElementById(k);
+      if(el && String(el.value==null?'':el.value) !== ED_SHOWN.vals[k]) out[k] = String(el.value);
+    });
+    return out;
+  }
   function renderEditors(e){
     var box = document.getElementById('ent-edit');
     if(!box) return;
+    var typed = editorTyped(e);
+    ED_SHOWN = null;
     if(!e || e._sample){ box.innerHTML = ''; return; }
     if(!canEdit()){ box.innerHTML = '<div class="small muted" style="margin-top:12px">Only the account’s owner can change a company’s details.</div>'; return; }
+    drawEditors(e);
+    var vals = {};
+    box.querySelectorAll('input, select').forEach(function(el){ if(el.id) vals[el.id] = String(el.value==null?'':el.value); });
+    ED_SHOWN = { id: e.id, vals: vals };
+    Object.keys(typed).forEach(function(k){
+      if(ED_FRESH && k.indexOf(ED_FRESH) === 0) return;
+      var el = document.getElementById(k);
+      if(el && !el.disabled) el.value = typed[k];
+    });
+  }
+  function drawEditors(e){
+    var box = document.getElementById('ent-edit');
     var dis = EDIT_INFLIGHT[e.id] ? ' disabled' : '';
     var regOk = REG.loaded && REG.available;
     var rdis = (dis || !regOk) ? ' disabled' : '';
@@ -869,7 +901,7 @@
         '<div class="ent-field"><span class="ent-lab">Secretary of State file number</span><input class="ent-in" id="ent-reg-sos" maxlength="40" autocomplete="off" value="'+esc(e.sos_file_number||'')+'"'+rdis+'></div>'+
         '<div class="ent-field"><span class="ent-lab">Next annual report due</span><input class="ent-in" id="ent-reg-due" type="date" value="'+esc(e.annual_report_due||'')+'"'+rdis+'>'+
           '<div class="ent-hint">Goes on your calendar. Change it after each filing.</div></div>'+
-        '<div class="ent-field"><span class="ent-lab">EIN — last 4 digits only</span><input class="ent-in" id="ent-reg-ein" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234" value="'+esc(e.ein_last4||'')+'"'+rdis+'>'+
+        '<div class="ent-field"><span class="ent-lab">EIN — last 4 digits only</span><input class="ent-in" id="ent-reg-ein" maxlength="20" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234" value="'+esc(e.ein_last4||'')+'"'+rdis+'>'+
           '<div class="ent-hint">Never the full number — only the last four digits are kept.</div></div>'+
       '</div>'+
       '<button type="button" class="ent-save" id="ent-reg-save"'+rdis+'>Save filing details</button><div class="ent-msg" id="ent-reg-msg"></div>';
@@ -921,7 +953,8 @@
       }
       e.name = r.data.name; e.type = r.data.legal_form || e.type; e.bank = r.data.primary_bank || null;   // trust the echo
       buildPicker(); buildParentSelect(); renderKpis();
-      if(ENTS[current] === e) render(); else renderRoster();
+      ED_FRESH = 'ent-ed-';   // the name/type/bank boxes take the echo; unsaved filing-detail typing is kept
+      try{ if(ENTS[current] === e) render(); else renderRoster(); } finally { ED_FRESH = ''; }
       edMsg('ent-ed-msg', '<span class="ok">✓ Saved.</span> <b>'+esc(e.name)+'</b> updated.');
     });
   }
@@ -973,7 +1006,8 @@
       }
       applyFacts(e, r.data);   // trust the echo (it carries no door count, so doors are left as they were)
       renderKpis();
-      if(ENTS[current] === e) render(); else renderRoster();
+      ED_FRESH = 'ent-reg-';  // the filing boxes take the echo; unsaved name/type/bank typing is kept
+      try{ if(ENTS[current] === e) render(); else renderRoster(); } finally { ED_FRESH = ''; }
       edMsg('ent-reg-msg', '<span class="ok">✓ Saved.</span> Filing details for <b>'+esc(e.name)+'</b> updated'+(e.annual_report_due ? ' — the annual report is on your calendar for '+esc(e.annual_report_due)+'.' : '.'));
     });
   }
