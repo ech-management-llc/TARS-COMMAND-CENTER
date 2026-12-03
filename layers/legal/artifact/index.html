@@ -132,11 +132,18 @@
   function renderKpis(){
     var k = L.kpis(MATTERS, LEASES);
     var next = k.next ? L.dueTag(k.next.date) : null;
+    var leasesKpi = '<div class="rule"><div class="rn">LEASES</div><div class="rv">'+(k.activeLeases==null?'—':k.activeLeases)+'</div><div class="rt">'+(k.activeLeases==null?'could not be read':'active')+'</div></div>';
+    if(LOAD_ERROR){
+      // the matters list did not load: its counts are unknown, never zero
+      var unread = function(name){ return '<div class="rule"><div class="rn">'+name+'</div><div class="rv">—</div><div class="rt">could not be read</div></div>'; };
+      $('lg-kpis').innerHTML = unread('OPEN') + unread('NEXT ACTION') + unread('CONTRACTS') + leasesKpi;
+      return;
+    }
     $('lg-kpis').innerHTML =
       '<div class="rule '+(k.open?'ry':'rg')+'"><div class="rn">OPEN</div><div class="rv">'+k.open+'</div><div class="rt">matter'+(k.open===1?'':'s')+(k.pending?' · '+k.pending+' pending':'')+'</div></div>'+
       '<div class="rule '+(k.overdue?'rr':'rg')+'"><div class="rn">NEXT ACTION</div><div class="rv" style="font-size:15px">'+(k.next?esc(k.next.date):'—')+'</div><div class="rt">'+(k.next?esc(k.next.title)+(next&&next.cls==='rr'?' · overdue':''):'nothing scheduled')+'</div></div>'+
       '<div class="rule"><div class="rn">CONTRACTS</div><div class="rv">'+k.contracts+'</div><div class="rt">contracts &amp; closings not closed</div></div>'+
-      '<div class="rule"><div class="rn">LEASES</div><div class="rv">'+(k.activeLeases==null?'—':k.activeLeases)+'</div><div class="rt">'+(k.activeLeases==null?'could not be read':'active')+'</div></div>';
+      leasesKpi;
   }
 
   function renderFilter(){
@@ -173,6 +180,7 @@
   }
 
   function renderClosing(){
+    if(LOAD_ERROR){ $('lg-closing').innerHTML = '<div class="small muted">The list could not be read, so open contracts and closings are not shown.</div>'; return; }
     var list = MATTERS.filter(function(m){ return m.kind==='contract' && m.status!=='closed'; });
     $('lg-closing').innerHTML = list.length
       ? '<table><tr><th>CONTRACT</th><th>NEXT STEP</th><th>DATE</th></tr>'+list.map(function(m){

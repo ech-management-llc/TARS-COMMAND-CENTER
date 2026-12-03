@@ -26,7 +26,7 @@
   <div class="card" data-view-section="envelopes"><div class="section-label">SIGNED DOCUMENTS</div>
     <div id="sign-msg" class="small" style="margin-bottom:6px"></div>
     <div id="sign-list" style="display:none"></div>
-    <div id="sign-empty" style="font-size:13px;line-height:1.5">No signed documents yet. When a lease or closing package is signed, drop the signed copy below. It is stored in your account and shows in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>.</div>
+    <div id="sign-empty" style="display:none;font-size:13px;line-height:1.5">No signed documents yet. When a lease or closing package is signed, drop the signed copy below. It is stored in your account and shows in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>.</div>
     <div style="font-size:11px;color:var(--dim);margin-top:8px">Leases and closing docs start in <button class="xref" type="button" onclick="flOpen('legal')" title="Open Legal">Legal</button>. A signed lease belongs with the tenant in <button class="xref" type="button" onclick="flOpen('rent-roll')" title="Open Rent Roll">Rent Roll</button>.</div>
   </div>
 
@@ -96,7 +96,7 @@
   }
 
   function load(){
-    if(!(window.flApi && flApi.authed && flApi.authed())){ showAuth(); DOCS = []; render(); return Promise.resolve(); }
+    if(!(window.flApi && flApi.authed && flApi.authed())){ showAuth(); DOCS = []; render(); $('sign-empty').style.display = 'none'; return Promise.resolve(); }
     $('sg-auth').style.display = 'none';
     $('sign-msg').innerHTML = '<span class="muted">Loading…</span>';
     var props = window.flProperties && flProperties.list ? flProperties.list() : Promise.resolve(null);

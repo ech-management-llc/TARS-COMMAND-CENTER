@@ -346,6 +346,18 @@ const M3 = { id: 'aaaaaaaa-0000-0000-0000-000000000003', title: '<img src=x oner
     ok(/could not be read/.test(txt(w.$('lg-rows'))), 'the list says it could not be read (not "no matters")');
   }
   {
+    // C-1: a list that did not load must not turn into zeros in the KPI row or "none" in the closings card
+    const w = await pageWorld(LEGAL_HTML, { api: (m, p) => (p === '/api/legal-matters' ? { ok: false, status: 503, data: null }
+      : p === '/api/leases?status=active' ? { ok: true, status: 200, data: [] } : null) });
+    const kp = txt(w.$('lg-kpis'));
+    ok(!/OPEN 0/.test(kp) && /OPEN — could not be read/.test(kp), 'failed load: OPEN is a dash, not 0: ' + kp);
+    ok(!/nothing scheduled/.test(kp) && /NEXT ACTION — could not be read/.test(kp), 'failed load: NEXT ACTION is not "nothing scheduled": ' + kp);
+    ok(!/CONTRACTS 0/.test(kp) && /CONTRACTS — could not be read/.test(kp), 'failed load: CONTRACTS is a dash, not 0: ' + kp);
+    ok(/LEASES 0 active/.test(kp), 'the lease count that did load still shows: ' + kp);
+    const cl = txt(w.$('lg-closing'));
+    ok(!/No open contracts/.test(cl) && /could not be read/.test(cl), 'failed load: the closings card says it could not be read: ' + cl);
+  }
+  {
     const w = await pageWorld(LEGAL_HTML, { signedOut: true });
     eq(w.calls.length, 0, 'signed out: nothing is called');
     ok(/SIGN IN REQUIRED/.test(txt(w.$('lg-auth'))) && w.$('lg-live').style.display === 'none', 'signed out: the sign-in note shows');
@@ -412,7 +424,10 @@ const M3 = { id: 'aaaaaaaa-0000-0000-0000-000000000003', title: '<img src=x oner
     const w = await pageWorld(SIGN_HTML, { signedOut: true });
     eq(w.calls.length, 0, 'signed out: nothing is called');
     ok(/SIGN IN REQUIRED/.test(txt(w.$('sg-auth'))), 'signed out: the sign-in note shows');
+    eq(w.$('sign-empty').style.display, 'none', 'signed out: no "No signed documents yet" claim');
   }
+  // C-3: while the list is loading, the empty claim is not shown (it starts hidden)
+  ok(/<div id="sign-empty" style="display:none;/.test(SIGN_HTML), 'the empty note starts hidden until a list has loaded');
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
