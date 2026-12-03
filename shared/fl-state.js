@@ -59,6 +59,9 @@
   var timers = {};     // key -> timeout id
   var queued = {};     // key -> latest value awaiting PUT
   var queuedAs = {};   // key -> the account the queued value was typed as
+  var gens = {};       // key -> how many saves this window has made of it (a read sent before a save is older)
+  function gen(key) { return gens[key] || 0; }
+  function bump(key) { gens[key] = gen(key) + 1; }
 
   function rawGet(name) { try { return localStorage.getItem(name); } catch (e) { return null; } }
   function rawSet(name, s) { try { localStorage.setItem(name, s); } catch (e) {} }
@@ -173,9 +176,12 @@
   // load() plus ONE named exception to the no-resurrection rule above, for a caller that owns legacy browser keys
   // which predate this file and never went through it (the board's first-run setup flags: TD-262). adopt() is asked
   // ONLY when the server answered 404 for the person the request was sent for; whatever it returns (null = nothing to
-  // adopt) is that person's first server row — saved through save() as if they had just made the change — and the
-  // answer is labelled 'migrated'. The caller clears its legacy keys once it has the 'migrated' answer, so this happens
-  // once. The legacy keys are ASSUMED to belong to the first person who signs in on this browser after the change
+  // adopt) is that person's first server row — written through saveNow() — and the answer is labelled 'migrated' ONLY
+  // once that PUT has answered ok. The caller clears its legacy keys on the 'migrated' answer, so this happens once. A
+  // PUT that fails answers { value: legacy, source: 'local' }: the account does not have it, the caller keeps its legacy
+  // keys, and the next visit tries the adoption again (C-1). A save of the same key made in this window while the read
+  // was out is newer than the read's answer: then the answer is neither mirrored into the browser copy nor adopted, and
+  // the browser copy (that newer save) comes back as 'local', marked superseded (C-2). The legacy keys are ASSUMED to belong to the first person who signs in on this browser after the change
   // ships (the owner's ruling for TD-262, assumption recorded in the program); every later account gets the honest
   // empty answer. Signed out, API down, or another account signed in meanwhile: exactly what load() answers.
   async function loadOrAdopt(key, lsKey, adopt) {
@@ -184,8 +190,13 @@
       return { value: local, source: local != null ? 'local' : 'none' };
     }
     var as = account();
+    var g0 = gen(key);
     var r = await flTileState.get(key);
     if (account() !== as) return { value: null, source: 'none' };
+    if (gen(key) !== g0) {
+      var newer = lsKey ? lsGet(lsKey) : null;
+      return { value: newer, source: newer != null ? 'local' : 'none', superseded: true };
+    }
     if (r && r.ok) {
       if (lsKey) lsSet(lsKey, r.data.state);
       return { value: r.data.state, source: 'server' };
@@ -194,8 +205,9 @@
       var legacy = null;
       try { legacy = adopt ? adopt() : null; } catch (e) { legacy = null; }
       if (legacy == null) return { value: null, source: 'none' };
-      save(key, lsKey, legacy);
-      return { value: legacy, source: 'migrated' };
+      var w = await saveNow(key, lsKey, legacy);
+      if (w && w.ok) return { value: legacy, source: 'migrated' };
+      return { value: legacy, source: 'local' };
     }
     return { value: local, source: local != null ? 'local' : 'none' };
   }
@@ -203,6 +215,7 @@
   function save(key, lsKey, value) {
     reconcile();
     if (lsKey) lsSet(lsKey, value);                     // cache immediately, never lose input
+    bump(key);
     if (!authed() || !api()) return;
     queued[key] = value;
     queuedAs[key] = account();
@@ -223,6 +236,7 @@
   async function saveNow(key, lsKey, value) {
     reconcile();
     if (lsKey) lsSet(lsKey, value);
+    bump(key);
     if (timers[key]) { clearTimeout(timers[key]); delete timers[key]; }
     delete queued[key]; delete queuedAs[key];
     if (!authed() || !api()) return { ok: false, status: 0, local: true };

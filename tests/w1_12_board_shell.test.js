@@ -290,7 +290,133 @@ async function main() {
     await w.run('loadEmployees()');
     eq(w.run('areaHire("admin")'), null, 'the board said hired, the server says not: not hired');
     eq(w.run('areaHire("build")'), 'hire', 'the server says hired: hired');
-    eq(w.run('areaHire("legal")'), null, 'an employee the server does not list keeps the board\'s own flag');
+    eq(w.run('areaHire("legal")'), null, 'an employee the server does not list, with no flag of the board\'s: nothing');
+  }
+
+  section('7b. S-3: once the roster is read, a lead the server does not list is never shown "hired"; "skip" still shows');
+  {
+    const w = makeWorld();
+    w.acts.signIn('user-g2', 'g2@rivergate.test');
+    w.server.rows['user-g2'] = { board_setup: { v: 1, areas: { financial: { active: true, hire: 'hire' }, build: { active: false, hire: 'skip' } }, explored: false, setup_complete: false } };
+    await w.run('loadBoardSetup()');
+    eq(w.run('areaHire("financial")'), 'hire', 'roster not read yet (signed out / not answered): the board\'s own flag stands');
+    w.server.employees = [{ key: 'quinn', hired: false, always_on: false, available: true }];   // a server before W1-02
+    await w.run('loadEmployees()');
+    eq(w.run('areaHire("financial")'), null, 'the server lists no Margo: Margo is not shown as hired');
+    eq(w.run('areaHire("build")'), 'skip', 'the board\'s "skip" (doing it by hand) still shows');
+  }
+
+  section('7c. C-4/S-3: "Skip — do it manually" works before W1-02; the server is asked to un-hire only when it has the lead hired');
+  {
+    const w = makeWorld();
+    w.acts.signIn('user-g3', 'g3@rivergate.test');
+    await w.run('loadBoardSetup()');
+    w.server.employees = [{ key: 'quinn', hired: true, always_on: false, available: true }];
+    w.server.hireAnswer = (key) => (key === 'quinn' ? { ok: true, status: 200, data: { key } } : { ok: false, status: 404, data: { detail: 'no such AI employee' } });
+    await w.run('loadEmployees()');
+    const r = await w.run('hireArea("market", "skip")');
+    eq(w.server.hires.length, 0, 'the server holds no Scout hire, so it is not asked to un-hire Scout');
+    ok(r.ok === true && /Scout skipped/.test(r.msg), 'the skip is taken: ' + r.msg);
+    eq(w.run('areaHire("market")'), 'skip', 'and the board shows Scout skipped');
+    eq(w.server.rows['user-g3'].board_setup.areas.market.hire, 'skip', 'saved on the account\'s board_setup');
+    const r2 = await w.run('hireArea("market", null)');
+    ok(r2.ok === true && w.server.hires.length === 0, 'clearing the skip needs no server call either');
+    eq(w.run('areaHire("market")'), null, 'and the skip is cleared');
+
+    // the server has Quinn hired: skipping Quinn un-hires on the server first
+    const r3 = await w.run('hireArea("admin", "skip")');
+    eq(w.server.hires[0], { key: 'quinn', hired: false }, 'skipping a lead the server has hired asks the server to un-hire');
+    ok(r3.ok === true, 'and goes through when the server agrees');
+    w.server.employees = [{ key: 'quinn', hired: true, always_on: false, available: true }];
+    await w.run('loadEmployees()');
+    w.server.hireAnswer = () => ({ ok: false, status: 503, data: { detail: 'try again shortly' } });
+    const r4 = await w.run('hireArea("admin", null)');
+    eq(r4.ok, false, 'a refused un-hire of a hired lead is not a success');
+    ok(/Quinn wasn’t changed — the server said: “try again shortly”/.test(r4.msg), 'it is said plainly: ' + r4.msg);
+
+    // roster unread (the employee list did not answer): the server is asked; "no such AI employee" still records the skip
+    const u = makeWorld();
+    u.acts.signIn('user-g4', 'g4@rivergate.test');
+    await u.run('loadBoardSetup()');
+    u.server.hireAnswer = () => ({ ok: false, status: 404, data: { detail: 'no such AI employee' } });
+    const r5 = await u.run('hireArea("legal", "skip")');
+    eq(u.server.hires[0], { key: 'dean', hired: false }, 'with no roster read, the server is asked');
+    ok(r5.ok === true && /Dean skipped/.test(r5.msg) && /doesn’t have Dean yet/.test(r5.msg), 'its 404 means nothing to un-hire, said plainly: ' + r5.msg);
+    eq(u.run('areaHire("legal")'), 'skip', 'and the skip is recorded');
+    u.server.hireAnswer = () => ({ ok: false, status: 503, data: { detail: 'try again shortly' } });
+    const r6 = await u.run('hireArea("it", "skip")');
+    eq(r6.ok, false, 'any other refusal with no roster read changes nothing (the lead may be hired there)');
+    eq(u.run('areaHire("it")'), null, 'nothing recorded');
+  }
+
+  section('11. C-1/S-4: a migration PUT that fails keeps the old keys and is tried again next visit');
+  {
+    const storage = new FakeStorage();
+    const w = makeWorld({ storage });
+    w.localStorage.setItem('fl_area_active_legal', 'true');
+    w.localStorage.setItem('fl_setup_complete', 'true');
+    w.acts.signIn('user-m', 'm@rivergate.test');
+    w.server.tileFail = 503;
+    const r = await w.run('loadBoardSetup()');
+    eq(r && r.source, 'local', 'the account did not take the copy: not reported as migrated');
+    eq(legacyKeys(w).sort(), ['fl_area_active_legal', 'fl_setup_complete'], 'the old keys stay');
+    ok(w.run('setupComplete()') === true && w.run('areaActive("legal")') === true, 'the board still shows them this visit');
+    await sleep(900);
+    eq(w.server.rows['user-m'], undefined, 'nothing reached the account');
+
+    // the next visit, the server still refusing: the old keys still show (no fall back to the locked first run)
+    const w2 = makeWorld({ storage });
+    w2.server.tileFail = 503;
+    const r2 = await w2.run('loadBoardSetup()');
+    eq(r2 && r2.source, 'local', 'the retry fails the same way');
+    ok(w2.run('setupComplete()') === true, 'and the setup is not lost');
+
+    // the visit after, the server takes it
+    const w3 = makeWorld({ storage });
+    const r3 = await w3.run('loadBoardSetup()');
+    eq(r3 && r3.source, 'migrated', 'the adoption is tried again and lands');
+    eq(w3.server.rows['user-m'] && w3.server.rows['user-m'].board_setup, { v: 1, areas: { legal: { active: true, hire: null } }, explored: false, setup_complete: true }, 'the account holds it');
+    eq(legacyKeys(w3), [], 'only now are the old keys removed');
+  }
+
+  section('12. C-2: a setup click made while the first read is out is not overwritten');
+  {
+    const w = makeWorld();
+    w.localStorage.setItem('fl_area_active_legal', 'true');
+    w.acts.signIn('user-n', 'n@rivergate.test');
+    const p = w.run('loadBoardSetup()');
+    const s = await w.run('setBoard(b => { b.explored = true; })');
+    eq(s, { ok: true }, 'the click is saved');
+    await p; await sleep(900);
+    ok(w.run('explored()') === true, 'the click stands on screen after the read lands');
+    eq(w.server.rows['user-n'].board_setup, { v: 1, areas: { legal: { active: true, hire: null } }, explored: true, setup_complete: false }, 'and on the account (the adoption did not overwrite it)');
+    eq(JSON.parse(w.localStorage.getItem('fl_board_setup_v1::user-n')).explored, true, 'and in this person\'s browser copy');
+
+    // an account that already has a row: the older answer does not replace the click on screen or in the browser copy
+    const v = makeWorld();
+    v.server.rows['user-o'] = { board_setup: { v: 1, areas: {}, explored: false, setup_complete: false } };
+    v.acts.signIn('user-o', 'o@rivergate.test');
+    const q = v.run('loadBoardSetup()');
+    await v.run('setBoard(b => { b.explored = true; })');
+    await q;
+    ok(v.run('explored()') === true, 'the screen keeps the click');
+    eq(v.server.rows['user-o'].board_setup.explored, true, 'the account has the click');
+    eq(JSON.parse(v.localStorage.getItem('fl_board_setup_v1::user-o')).explored, true, 'the browser copy was not overwritten by the older answer');
+  }
+
+  section('13. C-3: a save the account refused says it lasts only until the page is reloaded (true: it does)');
+  {
+    const storage = new FakeStorage();
+    const w = makeWorld({ storage });
+    w.acts.signIn('user-p', 'p@rivergate.test');
+    await w.run('loadBoardSetup()');
+    w.server.tileFail = 503;
+    const r = await w.run('setBoard(b => { b.explored = true; })');
+    eq(r.msg, 'Not saved to your account just now (the server answered 503) — it shows here only until this page is reloaded, then it’s gone. Try again in a moment.', 'the words');
+    ok(!/on this browser only/.test(r.msg), 'it does not claim the browser keeps it');
+    const w2 = makeWorld({ storage });
+    await w2.run('loadBoardSetup()');
+    eq(w2.run('explored()'), false, 'after a reload the change is indeed gone (the account is the record)');
   }
 
   section('8. TD-101: the role is the server\'s, never a saved or default "owner"');

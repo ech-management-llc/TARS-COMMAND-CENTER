@@ -209,22 +209,31 @@ const ViewConfig = {
       return self.get(layerId);
     }, function(){ return self.get(layerId); });
   },
+  // Resolves to what the save did (FLState.saveNow: { ok, status, local? }), so the sentence the person reads can say it
+  // truthfully (S-2); null when only the older fire-and-forget FLState.save is on the page.
   save(layerId, cfg){
     VIEW_CACHE[layerId] = cleanOps(cfg);
+    if (window.FLState && FLState.saveNow){
+      return FLState.saveNow(this.key(layerId), this.lsKey(layerId), VIEW_CACHE[layerId])
+        .then(function(r){ return r || null; }, function(){ return { ok:false, status:0, local:true }; });
+    }
     if (window.FLState && FLState.save) FLState.save(this.key(layerId), this.lsKey(layerId), VIEW_CACHE[layerId]);
+    return Promise.resolve(null);
   },
-  apply(layerId, op){ const c = this.get(layerId); c.ops.push(op); this.save(layerId, c); return c; },
-  undo(layerId){ const c = this.get(layerId); const removed = c.ops.pop(); this.save(layerId, c); return { cfg:c, removed:removed }; },
+  apply(layerId, op){ const c = this.get(layerId); c.ops.push(op); return { cfg:c, saved:this.save(layerId, c) }; },
+  undo(layerId){ const c = this.get(layerId); const removed = c.ops.pop(); return { cfg:c, removed:removed, saved:this.save(layerId, c) }; },
   // Who may reshape a tile's view: the role the board holds (app.js — the SERVER's role for a real account, read from
   // /api/me; the picked role for a local demo). Only the demo's Read-only and Field roles may not: a view edit changes
   // that person's own view of the tile, never the data, so an owner, a member, or a role the server has not answered
   // yet ('unknown', which keeps today's board) may.
   canEdit(){ const role = (TENANT && TENANT.current_role) || 'unknown'; return role !== 'viewer' && role !== 'field' && role !== 'tenant'; },
-  // the truthful sentence about where a view edit is kept
-  whereSaved(){
-    return (window.flApi && flApi.authed && flApi.authed())
-      ? 'It’s saved to your account, so it sticks on any device you sign in on'
-      : 'It’s saved on this browser only — sign in to keep it on your account';
+  // the truthful sentence about where a view edit is kept, from what its save answered (r; null = no answer to read)
+  whereSaved(r){
+    if (r && r.ok) return 'It’s saved to your account, so it sticks on any device you sign in on';
+    if (!(window.flApi && flApi.authed && flApi.authed())) return 'It’s saved on this browser only — sign in to keep it on your account';
+    if (!r) return 'It’s being saved to your account';
+    return 'It isn’t saved to your account (' + (r.status ? 'the server answered ' + r.status : 'the server couldn’t be reached') +
+      '), so it lasts only until this page is reloaded — say it again in a moment to keep it';
   }
 };
 
@@ -263,7 +272,7 @@ function pushViewConfig(layerId){
 }
 
 // route a layer-chat message: view-edit command first, else a normal reply
-function handleLayerMessage(layer, emp, text){
+async function handleLayerMessage(layer, emp, text){
   const cmd = parseViewCommand(text);
   if (!cmd) return layerReply(layer, emp, text);
   if (!ViewConfig.canEdit())
@@ -271,17 +280,20 @@ function handleLayerMessage(layer, emp, text){
   const off = (window.flOffline && flOffline.refusal) ? flOffline.refusal() : '';
   if (off) return esc(off);
   if (cmd.type === 'undo'){
-    const { removed } = ViewConfig.undo(layer.id);
+    const u = ViewConfig.undo(layer.id), removed = u.removed;
     pushViewConfig(layer.id);
     if (!removed) return 'Nothing to undo on the ' + esc(layer.title) + ' view.';
     const back = removed.type === 'add' ? 'removed' : 'restored';
-    return 'Reverted — ' + back + ' the <b>' + esc(removed.label) + '</b> ' + removed.target_type + '.';
+    const ur = await u.saved;
+    const note = (ur && !ur.ok && window.flApi && flApi.authed && flApi.authed()) ? ' ' + esc(ViewConfig.whereSaved(ur)) + '.' : '';
+    return 'Reverted — ' + back + ' the <b>' + esc(removed.label) + '</b> ' + removed.target_type + '.' + note;
   }
-  ViewConfig.apply(layer.id, cmd);
-  pushViewConfig(layer.id);
+  const applied = ViewConfig.apply(layer.id, cmd);
+  pushViewConfig(layer.id);                     // the tile changes at once; the reply waits for the save's answer
+  const saved = await applied.saved;
   const did = cmd.type === 'add' ? 'Added' : 'Removed';
   return did + ' the <b>' + esc(cmd.label) + '</b> ' + cmd.target_type + ' on your ' + esc(layer.title) +
-    ' view. ' + esc(ViewConfig.whereSaved()) +
+    ' view. ' + esc(ViewConfig.whereSaved(saved)) +
     '. It changes only the view — never the underlying data — and you can say “undo” to revert.' +
     ' <span style="color:var(--dim)">(If a field has no data yet it shows blank until it does.)</span>';
 }
@@ -351,10 +363,10 @@ function injectLayerEmployee(panel, layer){
     // lands after it on screen and continues that thread instead of opening a second one
     await cappedHistory(loadHist());
     msgs.insertAdjacentHTML('beforeend','<div class="emsg u">'+escd(v)+'</div>');
-    // A view-edit command ("add a late-fee column", "undo") is handled locally + synchronously —
+    // A view-edit command ("add a late-fee column", "undo") is handled locally (the reply waits for its save, S-2) —
     // it reshapes the tile view, not a question for the advisor.
     if (parseViewCommand(v)){
-      msgs.insertAdjacentHTML('beforeend','<div class="emsg a">'+handleLayerMessage(layer, emp, v)+'</div>');
+      msgs.insertAdjacentHTML('beforeend','<div class="emsg a">'+(await handleLayerMessage(layer, emp, v))+'</div>');
       msgs.scrollTop=msgs.scrollHeight; return;
     }
     // Otherwise ask the live area advisor (falls back to the honest stub when signed out / offline).

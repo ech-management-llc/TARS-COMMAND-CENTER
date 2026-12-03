@@ -81,6 +81,11 @@ function makeWorld(opts) {
     local(k) { rec.locals++; return null; },
     load: async () => ({ value: null, source: 'none' }),
     save(key, lsKey, value) { rec.saves.push({ key, lsKey, value: JSON.parse(JSON.stringify(value)) }); },
+    async saveNow(key, lsKey, value) {
+      rec.saves.push({ key, lsKey, value: JSON.parse(JSON.stringify(value)) });
+      if (!signedIn) return { ok: false, status: 0, local: true };
+      return rec.putFail != null ? { ok: false, status: rec.putFail, local: true } : { ok: true, status: 200 };
+    },
   };
   win.FLSetup = {
     areas: () => [], areaEmployee: () => null, areaHire: () => null,
@@ -123,11 +128,12 @@ async function main() {
     ok(/^[a-z0-9_:.\-]{1,80}$/.test(VC.key('Weird Layer/Id!')), 'any layer id becomes a key the server accepts');
     VC.apply('rent-roll', { type: 'add', target_type: 'col', target: 'late-fee', label: 'late fee' });
     eq(w.rec.saves[0], { key: 'viewcfg::rent-roll', lsKey: 'tcc_viewcfg_rent-roll', value: { ops: [{ type: 'add', target_type: 'col', target: 'late-fee', label: 'late fee' }] } },
-       'the change goes through FLState.save');
+       'the change goes through FLState (saveNow, so its answer can be told)');
     eq(VC.get('rent-roll').ops.length, 1, 'and reads back this visit');
-    eq(VC.whereSaved(), 'It’s saved to your account, so it sticks on any device you sign in on', 'signed in, it says the account');
+    eq(VC.whereSaved({ ok: true, status: 200 }), 'It’s saved to your account, so it sticks on any device you sign in on', 'the account took it: it says the account');
+    eq(VC.whereSaved(null), 'It’s being saved to your account', 'no answer to read: it does not claim the account has it');
     w.setSignedIn(false);
-    eq(VC.whereSaved(), 'It’s saved on this browser only — sign in to keep it on your account', 'signed out, it says this browser only');
+    eq(VC.whereSaved({ ok: false, status: 0, local: true }), 'It’s saved on this browser only — sign in to keep it on your account', 'signed out, it says this browser only');
 
     // the sentence the person reads, from the tile's chat
     const t = makeWorld({ historyDelay: 0 });
@@ -140,6 +146,30 @@ async function main() {
     const said = dock.querySelector('.emsgs').inserted.join('\n');
     ok(/It’s saved to your account, so it sticks on any device you sign in on/.test(said), 'the reply says where the edit is kept: ' + said.slice(-200));
     eq(t.rec.saves.length && t.rec.saves[t.rec.saves.length - 1].key, 'viewcfg::rent-roll', 'and it was saved under the tile-state key');
+  }
+
+  section('2b. S-2: the sentence follows what the save actually did — a refused PUT is not called "saved to your account"');
+  {
+    async function say(opts, text, putFail) {
+      const t = makeWorld(Object.assign({ historyDelay: 0 }, opts));
+      t.rec.putFail = putFail;
+      const panel = new FakeEl('panel');
+      t.win.Agents.injectLayerEmployee(panel, { id: 'rent-roll', title: 'Rent Roll', employee: { name: 'Reed', role: 'Portfolio lead', avatar: 'R' } });
+      const dock = (panel.kids || []).pop();
+      dock.querySelector('.einput input').value = text;
+      await dock.querySelector('.einput button').onclick();
+      return dock.querySelector('.emsgs').inserted.join('\n');
+    }
+    const bad = await say({}, 'add a late fee column', 503);
+    ok(!/It’s saved to your account|sticks on any device/.test(bad), 'a refused save never claims the account has it: ' + bad.slice(-260));
+    ok(/It isn’t saved to your account \(the server answered 503\), so it lasts only until this page is reloaded — say it again in a moment to keep it/.test(bad),
+       'it says what happened, in plain words');
+    const gone = await say({}, 'add a late fee column', 0);
+    ok(/It isn’t saved to your account \(the server couldn’t be reached\)/.test(gone), 'an unreachable server is said as such');
+    const out = await say({ signedIn: false }, 'add a late fee column');
+    ok(/It’s saved on this browser only — sign in to keep it on your account/.test(out), 'signed out: this browser only');
+    const und = await say({}, 'undo', 503);
+    ok(/Nothing to undo/.test(und), 'undo with nothing to undo still answers');
   }
 
   section('3. canEdit follows the role the board holds (the server\'s for a real account)');

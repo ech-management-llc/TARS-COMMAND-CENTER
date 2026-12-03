@@ -465,10 +465,12 @@ function loadBoardSetup(){
 // repaints at once and the account's copy is written; resolves to what happened, for the screen to say:
 //   { ok:true }                              saved to the account
 //   { ok:false, offline:true, msg }          refused: offline, nothing changed
-//   { ok:false, local:true, status, msg }    shown on this browser only (signed out, or the account refused / was unreachable)
+//   { ok:false, local:true, status, msg }    signed out: kept on this browser only; signed in and the account refused / was
+//                                            unreachable: shown until the page is reloaded (the account is the record)
 function setBoard(mutate){
   const off = offlineRefusal();
   if (off) return Promise.resolve({ ok:false, offline:true, msg: off });
+  ++boardSeq;                                       // a read asked for before this change never lands over it (C-2)
   const next = normalizeBoard(JSON.parse(JSON.stringify(boardNow())));
   mutate(next);
   BOARD = normalizeBoard(next);
@@ -484,7 +486,7 @@ function boardSaveWords(r){
   if (!boardSignedIn()) return 'Saved on this browser only — you’re not signed in, so it isn’t on your account.';
   const st = r && r.status;
   return 'Not saved to your account just now'+(st ? ' (the server answered '+st+')' : ' (the server couldn’t be reached)')+
-    ' — it shows on this browser only. Try again in a moment.';
+    ' — it shows here only until this page is reloaded, then it’s gone. Try again in a moment.';
 }
 function boardArea(b, g){ return b.areas[g] || (b.areas[g] = { active:false, hire:null }); }
 
@@ -553,13 +555,15 @@ function loadEmployees(){
 }
 function serverEmployee(key){ return (SERVER_EMP && key && SERVER_EMP[key]) || null; }
 function areaActive(g){ const a = boardNow().areas[g]; return !!(a && a.active); }
-// 'hire' | 'skip' | null. The server's roster decides "hired" whenever it lists the employee (so the board and the
-// Quinn tile never disagree); "skip" (do it by hand) is the board's own choice and has no server meaning.
+// 'hire' | 'skip' | null. Once the server's roster is read it alone decides "hired" (so the board and the Quinn tile
+// never disagree): a lead it does not list, or lists as not hired, is never shown hired from the board's own flag (S-3).
+// "skip" (do it by hand) is the board's own choice and has no server meaning. Before the roster is read (signed out, a
+// local demo, or no answer) the board's own flag stands.
 function areaHire(g){
   const a = boardNow().areas[g], own = (a && a.hire) || null;
+  if (!SERVER_EMP) return own;
   const s = serverEmployee(employeeKey(g));
-  if (!s) return own;
-  if (s.hired) return 'hire';
+  if (s && s.hired) return 'hire';
   return own === 'hire' ? null : own;
 }
 
@@ -592,22 +596,33 @@ async function hireEmployee(key, hired, name){
   return { ok:true, msg: hired ? name+' is hired on your account. Nothing is billed — billing for employees isn’t turned on.'
                                : name+' is not hired on your account.' };
 }
-// An area's hire/skip (val 'hire' | 'skip' | null). Signed in, the server hire comes first and a refusal changes
-// nothing; then the board keeps the choice ('skip' — doing it by hand — exists only on the board). A local demo keeps
-// it on this browser only, and says so.
+// An area's hire/skip (val 'hire' | 'skip' | null). Signed in, hiring asks the server first and a refusal changes
+// nothing. 'skip' (doing it by hand) and clearing are the board's own choices: the server is asked to UN-hire only when
+// its roster lists the lead as hired (then a refusal changes nothing, or the board and the server would disagree). With
+// no roster read, the server is asked; its 404 ("no such AI employee": a server that does not have this lead yet) means
+// there is nothing to un-hire, and the choice is recorded with that said plainly (C-4). A local demo keeps the choice on
+// this browser only, and says so.
 async function hireArea(g, val){
   const off = offlineRefusal();
   if (off) return { ok:false, offline:true, msg: off };
   const emp = areaEmployee(g), key = employeeKey(g), name = emp ? emp.name : 'This employee';
-  let said = '';
+  let said = '', serverDid = false;
   if (key && boardSignedIn()){
-    const r = await hireEmployee(key, val === 'hire', name);
-    if (!r.ok) return r;
-    said = r.msg;
+    const se = serverEmployee(key);
+    const ask = val === 'hire' || !SERVER_EMP || !!(se && se.hired);
+    if (ask){
+      const r = await hireEmployee(key, val === 'hire', name);
+      const unknownHere = val !== 'hire' && !SERVER_EMP && r.refused && r.status === 404;
+      if (!r.ok && !unknownHere) return r;
+      serverDid = !!r.ok;
+      said = r.ok ? r.msg
+        : (val === 'skip' ? name+' skipped — these tiles work by hand. ' : '')+
+          'The server doesn’t have '+name+' yet, so there was nothing to un-hire there.';
+    }
   }
   const s = await setBoard(b => { boardArea(b, g).hire = val || null; });
   if (s.offline) return s;
-  if (!s.ok) return { ok: !!said, local:true, msg: (said ? said+' ' : '')+(said ? 'Your board’s note of it: ' : '')+s.msg };
+  if (!s.ok) return { ok: serverDid, local:true, msg: (serverDid ? said+' Your board’s note of it: ' : '')+s.msg };
   return { ok:true, msg: said || (val === 'skip' ? name+' skipped — these tiles work by hand.' : '') };
 }
 

@@ -117,6 +117,29 @@ async function main() {
       '/api/me': { status: 200, body: { role: 'genesis', tenant_id: null, entity_codes: [] } },
     }, true);
     eq((await p.win.flAccess.mayCreateNow('more')).a.role, 'owner', 'the platform account counts as an owner, as the roster probe had it (400)');
+    const pg = makeWorld({
+      '/api/entities': { status: 200, body: [{ id: 'e1', code: 'RIV_A' }] },
+      '/api/me': { status: 200, body: { role: 'owner', tenant_id: null, is_genesis: true, entity_codes: [] } },
+    }, true);
+    eq((await pg.win.flAccess.mayCreateNow('more')).a.why, 'owner-holds-me', 'is_genesis with no tenant is the platform account: an owner');
+  }
+
+  section('3b. S-1: an owner /api/me names with NO tenant is not trusted as an owner; the roster probe answers (409 -> nothing offered)');
+  {
+    const w = makeWorld({
+      '/api/entities': { status: 200, body: [{ id: 'e1', code: 'RIV_A' }] },
+      '/api/me': { status: 200, body: { role: 'owner', tenant_id: null, is_genesis: false, entity_codes: ['RIV_A'] } },
+      '/api/team': { status: 409, body: { detail: 'your account has no tenant yet' } },
+    }, true);
+    const g = await w.win.flAccess.mayCreateNow('more');
+    eq([g.ok, g.a.kind, g.a.why], [false, 'unknown', 'role-409'], 'an owner with no account is offered no company create');
+    eq(count(w, '/api/team'), 1, 'the roster probe was asked');
+    const e = makeWorld({
+      '/api/entities': { status: 200, body: [{ id: 'e1', code: 'RIV_A' }] },
+      '/api/me': { status: 200, body: { role: 'owner', tenant_id: '', is_genesis: false } },
+      '/api/team': { status: 409, body: { detail: 'your account has no tenant yet' } },
+    }, true);
+    eq((await e.win.flAccess.mayCreateNow('more')).ok, false, 'an empty tenant_id counts as none');
   }
 
   section('4. fl-access: /api/me not deployed (404), or naming no known role — the roster probe answers, as before');

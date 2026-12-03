@@ -124,12 +124,16 @@
   // platform account) is 'owner', an invited member is 'member'. It says nothing about who may create a company (that
   // route is not commissioned), so the roster estimate above stays the rule for 'empty'. When /api/me is not deployed
   // (404), cannot be read, or names a role this file does not know, the roster probe below answers as before.
+  // An owner with NO tenant (tenant_id null or empty: set up by hand) is not taken as an owner here: a company she
+  // created would belong to no account, so the roster probe answers instead (its 409 gives 'unknown', nothing offered).
+  // The platform account (role 'genesis', or is_genesis) has no tenant by design and stays an owner (S-1).
   function roleFromMe() {
     if (!(window.flMe && window.flMe.read)) return Promise.resolve(null);
     return window.flMe.read().then(function (r) {
       if (!r || !r.ok || !r.data || typeof r.data.role !== 'string') return null;
       var role = r.data.role;
-      if (role === 'owner' || role === 'genesis') return 'owner';
+      if (role === 'genesis' || r.data.is_genesis === true) return 'owner';
+      if (role === 'owner') return (typeof r.data.tenant_id === 'string' && r.data.tenant_id) ? 'owner' : null;
       if (role === 'user') return 'member';
       return null;
     }, function () { return null; });
