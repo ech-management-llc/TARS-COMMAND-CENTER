@@ -38,6 +38,7 @@ const ASSETS = [
   './shared/docdrop.js',
   './shared/fl-access.js',
   './shared/fl-api.js',
+  './shared/fl-api-legal.js',
   './shared/fl-auth.js',
   './shared/fl-brief-router.js',
   './shared/fl-coach-companion.js',
