@@ -1,0 +1,11 @@
+{
+  "name": "tcc-board",
+  "private": true,
+  "description": "Foundation Layer Command Center board: static vanilla JavaScript, no build step. Tests run on plain node with no dependencies.",
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
