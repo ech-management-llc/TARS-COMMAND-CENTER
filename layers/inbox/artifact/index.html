@@ -6,7 +6,7 @@
 <title>Inbox — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-/* ── inbox v2 (pass #5, per the Jerry-approved concept) ── */
+/* ── inbox v2 (pass #5) ── */
 .split{display:flex;gap:12px;align-items:flex-start}
 .msgs{width:300px;flex-shrink:0}
 .msg{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:7px;cursor:pointer;font-size:12px}
@@ -33,7 +33,6 @@
 .step .av{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
 .av.nadia{background:var(--purplebg);color:var(--purple);border:1px solid var(--purpleln)}
 .av.sys{background:var(--surf2);color:var(--dim);border:1px solid var(--line)}
-.av.ash{background:var(--greenbg);color:var(--green);border:1px solid var(--greenln)}
 .step .bub{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.5;max-width:520px}
 .step .who{font-size:10px;font-weight:800;color:var(--dim);margin-bottom:2px;letter-spacing:.4px}
 .bub.sms{background:#0d1f16;border-color:var(--greenln)}
@@ -52,21 +51,7 @@
   <div class="art-head">✉️ Inbox — all locations</div>
 
   <div class="preview-banner" id="inbox-banner">
-    <b>PREVIEW — sample inbox.</b> Messages read from the shared sample source; the connected accounts (Zillow · Realtor.com · RentRedi · email) wire at the connector phase — see <button class="xref" type="button" onclick="flOpen('connections')" title="Open Connections">Connections</button>. The Nadia flow below is the real logic (slot search runs against the live calendar feed); only the transport (real SMS, real replies) is pending. Nothing fakes a live connection.
-  </div>
-
-  <div class="card" data-view-section="sendmode">
-    <div class="row-sb">
-      <div>
-        <div class="section-label" style="margin-bottom:2px">EXTERNAL SENDS</div>
-        <div class="small muted">Team SMS, client replies, applications — everything that leaves the building</div>
-      </div>
-      <div class="modetoggle" id="sendmode">
-        <button class="on" data-mode="draft" onclick="setMode(this)">Draft dispatch</button>
-        <button data-mode="auto" onclick="setMode(this)">Auto dispatch</button>
-      </div>
-    </div>
-    <div class="wire-note" id="modenote">Default: <b>draft dispatch</b> — external sends hold for your approval inside the flow. Flip to auto once you trust it.</div>
+    <b>No messages yet.</b> Your inbox is not connected, so there is nothing to show. Messages appear here once you connect an account — see <button class="xref" type="button" onclick="flOpen('connections')" title="Open Connections">Connections</button>. Nothing on this screen sends anything.
   </div>
 
   <div id="imp-host" style="display:none"></div>
@@ -79,19 +64,15 @@
       </div>
       <div class="flowbox">
         <div class="row-sb" style="margin-bottom:10px">
-          <div class="section-label" style="margin:0" id="flowtitle">NADIA'S FLOW — Zillow lead → booked tour</div>
+          <div class="section-label" style="margin:0" id="flowtitle">MESSAGE</div>
         </div>
         <div id="flow"></div>
-        <div class="flowctl" id="flowctl">
-          <button class="fbtn2 pri" id="nextbtn" onclick="advance()">▶ Play next step</button>
-          <button class="fbtn2" onclick="resetFlow()">↺ Reset</button>
-          <span class="small dim" id="flowhint"></span>
-        </div>
+        <div class="flowctl" id="flowctl" style="display:none"></div>
       </div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Leads run Nadia's tour flow. Tenant messages route to <button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance">Maintenance</button> · bank messages route to <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financial Dashboard">Financials</button> · screening hand-off via <button class="xref" type="button" onclick="flOpen('tenant-screening')" title="Open Tenant Screening">Screening</button>. Texting the TARS line (Rule 27) lands here too when it isn't a command.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">When connected: tenant messages route to <button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance">Maintenance</button> · bank messages route to <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financial Dashboard">Financials</button> · screening hand-off via <button class="xref" type="button" onclick="flOpen('tenant-screening')" title="Open Tenant Screening">Screening</button>.</div>
 </div>
 
 <!-- shared scripts BEFORE the tile script (TD-264): a fetch callback below can run while a later blocking
@@ -100,159 +81,11 @@
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script>
-  // ── the real seams (backend swaps the transport, NOT this logic) ──
-  // proposeSlots(feed, constraints) -> 3 conflict-free slots from the live calendar feed
-  // bookSlot(slot, lead)            -> writes the appointment into the shared deadline overlay
-  // shared overlay contract = same as the Calendar tile: localStorage fl_deadlines_overlay_v1
-  //   { added:[entry…], removed:["date|item"…], hard:{key:bool} } merged over data/STUB_DEADLINES.json
-  var OVKEY = 'fl_deadlines_overlay_v1';
-  var DLBASE = [], MSGS = [], selMsg = null, MODE = 'draft';
-
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  // No sample inbox and no scripted walkthrough: the old preview used made-up messages, booked fake
+  // tours into the calendar overlay and showed "sent" for texts that were never sent. Until an
+  // account is connected the tile says so plainly (bootEmpty). Outbound sending is not built here.
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  // TD-264: the overlay is this person's — FLState (loaded above this script) keys it by account and clears it
-  // at sign-out; the plain reads are the no-FLState fallback only.
-  function loadOverlay(){
-    try{ var ov=(window.FLState&&FLState.local) ? FLState.local(OVKEY) : JSON.parse(localStorage.getItem(OVKEY)); return ov || {added:[],removed:[],hard:{}}; }catch(e){ return {added:[],removed:[],hard:{}}; }
-  }
-  function saveOverlay(ov){ try{ if(window.FLState&&FLState.setLocal) FLState.setLocal(OVKEY, ov); else localStorage.setItem(OVKEY, JSON.stringify(ov)); }catch(e){} }
-  function mergedFeed(){
-    var ov = loadOverlay(), rm = {};
-    (ov.removed||[]).forEach(function(k){ rm[k]=1; });
-    return DLBASE.concat(ov.added||[]).filter(function(e){ return !rm[e.date+'|'+e.item]; });
-  }
-
-  function parseMin(t){ // "2:30 PM" -> minutes since midnight; null if blank
-    var m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(String(t||'').trim()); if(!m) return null;
-    var h = (+m[1])%12; if(/pm/i.test(m[3])) h += 12; return h*60 + (+m[2]);
-  }
-  function fmtDate(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-  function niceDay(ds){ return new Date(ds+'T00:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}); }
-
-  // real seam #1: find open slots against the live feed, avoiding existing appointments (±90 min)
-  function proposeSlots(feed, constraints){
-    var times = (constraints&&constraints.window==='afternoon') ? ['2:00 PM','2:30 PM','4:30 PM'] : ['10:00 AM','1:00 PM','3:00 PM'];
-    var out = [], day = new Date(); day.setDate(day.getDate()+1);
-    for(var d=0; d<10 && out.length<3; d++){
-      var ds = fmtDate(day);
-      for(var t=0; t<times.length; t++){
-        var cand = parseMin(times[t]);
-        var clash = feed.some(function(e){
-          if(e.date!==ds || e.type!=='appointment') return false;
-          var em = parseMin(e.time); return em!=null && Math.abs(em-cand) < 90;
-        });
-        if(!clash){ out.push({date:ds, time:times[t], label:niceDay(ds)+' · '+times[t]}); break; }
-      }
-      day.setDate(day.getDate()+1);
-    }
-    return out;
-  }
-
-  // real seam #2: book the slot into the shared deadline overlay -> it appears on the Calendar tile
-  function bookSlot(slot, lead){
-    var entry = { date:slot.date, time:slot.time, item:'Tour: '+lead.from+' · '+String(lead.property||'').split(' · ')[0]+' (Ashley)',
-      type:'appointment', hard:false, from:'Inbox · Zillow · booked by Nadia', state:'upcoming', assigned:'Ashley' };
-    var ov = loadOverlay(); ov.added = ov.added||[];
-    if(!ov.added.some(function(e){ return e.date===entry.date && e.item===entry.item; })) ov.added.push(entry);
-    saveOverlay(ov);
-    return entry;
-  }
-
-  /* ── message list ── */
-  function renderMsgs(){
-    document.getElementById('msglist').innerHTML = MSGS.map(function(m,i){
-      return '<div class="msg'+(i===selMsg?' sel':'')+'" onclick="selectMsg('+i+')">'+
-        '<div class="from">'+esc(m.from)+' <span class="srcpill2 '+esc(m.source)+'">'+esc(m.source.toUpperCase())+'</span></div>'+
-        '<div class="pv">"'+esc(m.preview)+'"'+(m.photos?' 📷'+m.photos:'')+(m.route?' → routes to '+esc(m.route==='maintenance'?'Maintenance':'Financials')+(m.drafted_wo?' ('+esc(m.drafted_wo)+' drafted)':''):'')+'</div></div>';
-    }).join('');
-  }
-  function selectMsg(i){ selMsg=i; renderMsgs(); startFlowFor(MSGS[i]); }
-
-  /* ── Nadia flow (scripted walkthrough over the real seams) ── */
-  var STEPS=[], stepIdx=0, SLOTS=[], LEAD=null;
-  function buildLeadSteps(lead){
-    SLOTS = proposeSlots(mergedFeed(), {window:'afternoon', property:lead.property});
-    var sl = SLOTS.map(function(s,i){ return '<span class="slot">'+String.fromCharCode(65+i)+' · '+esc(s.label)+'</span>'; }).join('');
-    var abc = SLOTS.map(function(s,i){ return '<b>'+String.fromCharCode(65+i)+')</b> '+esc(s.label); }).join(' ');
-    return [
-      {av:'sys',name:'INBOX',html:'New message from <b>'+esc(lead.source==='zillow'?'Zillow':lead.source)+'</b> → <b>'+esc(lead.from)+'</b>: "'+esc(lead.body||lead.preview)+'"'},
-      {av:'nadia',name:'NADIA (inbox employee)',html:'Lead parsed: wants <b>'+esc(String(lead.property||'').split(' · ')[0])+'</b> (status: vacant — ready ~1 mo ✓ listable). Checking the <b>Calendar</b> feed for open tour slots, avoiding existing appointments… <button class="xref" type="button" onclick="flOpen(\'calendar\')" title="Open Calendar">Calendar</button>'},
-      {av:'nadia',name:'NADIA',html:(SLOTS.length?SLOTS.length:'No')+' open options found (live slot search against the shared feed):<br>'+sl+'<br>Drafting text to <b>Ashley (903) 555-0142</b>…'},
-      {av:'nadia',name:'NADIA → ASHLEY (SMS)',sms:true,ext:true,html:'"New Zillow lead: '+esc(lead.from.split(' ')[0])+' M. wants a tour of '+esc(String(lead.property||'').split(' · ')[0])+' this week, afternoons. Open slots: '+abc+'. Reply A/B/C to book, X to pass to Jerry."'},
-      {av:'ash',name:'ASHLEY (SMS reply)',sms:true,html:'"B"'},
-      {av:'nadia',name:'NADIA',book:1,html:''},
-      {av:'nadia',name:'NADIA → SARAH (Zillow reply)',ext:true,html:'"Hi '+esc(lead.from.split(' ')[0])+' — yes, '+esc(String(lead.property||'').split(' · ')[0])+' is available! Ashley can show it <b>{SLOT}</b>. I\'ve attached our rental application so you can get a head start: <span class="slot">📎 ECH Rental Application (RentRedi)</span> See you then!"'},
-      {av:'sys',name:'DONE',html:'Logged: lead → live slot search → team confirm by SMS → calendar booked → client confirmed + application sent. Total Jerry involvement: <b>zero</b>. Open the <button class="xref" type="button" onclick="flOpen(\'calendar\')" title="Open Calendar">Calendar</button> — the tour is on it.'}
-    ];
-  }
-  function startFlowFor(m){
-    document.getElementById('flow').innerHTML='';
-    stepIdx=0;
-    if(m.kind==='lead'){
-      LEAD=m; STEPS=buildLeadSteps(m);
-      document.getElementById('flowtitle').textContent="NADIA'S FLOW — "+m.source.toUpperCase()+" lead → booked tour";
-      document.getElementById('flowctl').style.display='';
-      document.getElementById('flowhint').textContent='';
-      advance();
-    } else {
-      STEPS=[]; LEAD=null;
-      document.getElementById('flowtitle').textContent='ROUTING — non-lead message';
-      document.getElementById('flowctl').style.display='none';
-      var route = m.route==='maintenance'
-        ? 'Tenant message → becomes a work order in <button class="xref" type="button" onclick="flOpen(\'maintenance\')" title="Open Maintenance">Maintenance</button> (Jordan dispatches).'
-        : m.route==='financials'
-          ? 'Bank message → files to the <button class="xref" type="button" onclick="flOpen(\'financials\')" title="Open Financial Dashboard">Financial Dashboard</button> side (statements feed the ledger).'
-          : 'Inquiry → Nadia drafts a reply (deposit, terms, availability) and holds it for approval under draft dispatch.';
-      addStep({av:'sys',name:'ROUTE',html:'<b>'+esc(m.from)+'</b>: "'+esc(m.preview)+'"<br>'+route});
-    }
-  }
-  function addStep(s, draftHeld){
-    var d=document.createElement('div'); d.className='step';
-    var letter = s.av==='nadia'?'N':(s.av==='ash'?'A':'⚙');
-    d.innerHTML='<div class="av '+s.av+'">'+letter+'</div>'+
-      '<div><div class="who">'+s.name+(draftHeld?'<span class="draftb">DRAFT — held for approval</span>':'')+'</div>'+
-      '<div class="bub'+(s.sms?' sms':'')+(draftHeld?' draft':'')+'">'+s.html+
-      (draftHeld?'<br><button class="fbtn2 appr" onclick="approveSend(this)">✓ Approve &amp; send</button>':'')+'</div></div>';
-    document.getElementById('flow').appendChild(d);
-  }
-  function advance(){
-    if(stepIdx>=STEPS.length) return;
-    var s=STEPS[stepIdx];
-    if(s.book){ // the booking step writes through the real seam
-      var slot=SLOTS[1]; // Ashley replied "B"
-      var entry=bookSlot(slot, LEAD);
-      s={av:'nadia',name:'NADIA',html:'Booked ✔ <b>'+esc(slot.label)+' — '+esc(entry.item)+'</b> is now on the shared calendar feed (Ashley assigned). Open the <button class="xref" type="button" onclick="flOpen(\'calendar\')" title="Open Calendar">Calendar</button> tile — it\'s on '+esc(niceDay(slot.date))+'.'};
-    }
-    if(s.html.indexOf('{SLOT}')>=0) s={av:s.av,name:s.name,sms:s.sms,ext:s.ext,html:s.html.replace('{SLOT}', esc(SLOTS[1]?SLOTS[1].label:''))};
-    // the dispatch gate: external sends hold as drafts in draft mode
-    if(s.ext && MODE==='draft'){ addStep(s, true); }
-    else addStep(s);
-    stepIdx++;
-    document.getElementById('flowhint').textContent = stepIdx>=STEPS.length ? 'Flow complete — the tour is on the Calendar tile.' : (STEPS.length-stepIdx)+' step(s) left';
-  }
-  function approveSend(btn){
-    var bub=btn.closest('.bub'); bub.classList.remove('draft');
-    var who=bub.parentElement.querySelector('.who .draftb'); if(who) who.remove();
-    btn.outerHTML='<span class="small" style="color:var(--green);font-weight:700">✓ sent</span>';
-  }
-  function resetFlow(){
-    // pull this lead's booking back out of the shared overlay (front-end demo reset)
-    if(LEAD){
-      var ov=loadOverlay();
-      ov.added=(ov.added||[]).filter(function(e){ return String(e.item).indexOf(LEAD.from)===-1; });
-      saveOverlay(ov);
-    }
-    if(selMsg!=null) startFlowFor(MSGS[selMsg]);
-  }
-  function setMode(btn){
-    document.querySelectorAll('#sendmode button').forEach(function(b){ b.classList.remove('on'); });
-    btn.classList.add('on');
-    MODE = btn.getAttribute('data-mode');
-    try{ localStorage.setItem((window.FLState&&FLState.storageKey) ? FLState.storageKey('fl_inbox_dispatch') : 'fl_inbox_dispatch', MODE); }catch(e){}   // this person's setting (TD-264)
-    document.getElementById('modenote').innerHTML = MODE==='auto'
-      ? 'Auto dispatch — Nadia sends team texts, client replies, and applications on her own. Flip back to draft any time.'
-      : 'Default: <b>draft dispatch</b> — external sends hold for your approval inside the flow. Flip to auto once you trust it.';
-  }
 
   // In-tile view config from the core: show/hide sections. Never touches data.
   var viewOps=[];
@@ -267,14 +100,10 @@
   }
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
 
-  // The dispatch setting is this person's (TD-264): read through FLState, which is loaded above this script.
-  try{ MODE = localStorage.getItem((window.FLState&&FLState.storageKey) ? FLState.storageKey('fl_inbox_dispatch') : 'fl_inbox_dispatch')==='auto' ? 'auto' : 'draft'; }catch(e){}
-  if(MODE==='auto'){ document.querySelectorAll('#sendmode button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-mode')==='auto'); }); }
-
   /* ── LIVE Gmail (Google connector, brief 2026-07-11) ──
      When the tenant's Google connection is live, the INCOMING list shows the REAL mailbox
-     (read-only: metadata + snippet, click-through to Gmail to act). When it isn't, the
-     sample preview below runs unchanged — nothing fakes a live connection. */
+     (read-only: metadata + snippet, click-through to Gmail to act). When it isn't, the tile
+     shows an honest empty state (bootEmpty) — nothing fakes a live connection. */
   var GMSGS=[], gSel=null;
   // Build 3: the caller's importance rules (loaded from the server). Client-side steer mirrors
   // the server's email_ranking.steer for BADGING only — the authoritative float is server-side
@@ -353,10 +182,7 @@
       '<b>LIVE — Gmail connected.</b> Reading <b>'+esc(email)+'</b> (read-only scopes). '+
       'The Daily Brief carries the AI-ranked top 5; the full mailbox stays in Gmail. '+
       'Manage the connection in <button class="xref" type="button" onclick="flOpen(\'system-requirements\')" title="Open System Requirements">System Requirements</button>.';
-    // Read-only connector (v1) sends NOTHING — hide the EXTERNAL SENDS / Draft-vs-Auto dispatch
-    // card whose "Auto — Nadia sends on her own" copy would otherwise claim outbound is live
-    // (its sample-mode disclaimer lived in the banner we just replaced).
-    var sc=document.querySelector('[data-view-section="sendmode"]'); if(sc) sc.style.display='none';
+    // Read-only connector (v1) sends NOTHING; there is no send or auto-dispatch control on this tile.
     renderImpPanel();
     renderGmailList();
     if(GMSGS.length){ selectGmail(0); }
@@ -371,24 +197,21 @@
     b.innerHTML += ' <b>Email:</b> connect Google (email + calendar) from <button class="xref" type="button" onclick="flOpen(\'system-requirements\')" title="Open System Requirements">System Requirements</button> to make this inbox live.';
   }
 
-  // Sample preview. `bannerHtml` (optional) sets a context banner that MUST itself carry the
-  // sample label — passed on any live-context failure so the demo data below is never left
-  // sitting under a bare "Gmail connected" banner (honest-state: sample data always disclosed).
-  function bootSample(bannerHtml){
+  // Honest empty state (no sample messages). `bannerHtml` (optional) replaces the banner with the
+  // reason the mailbox could not be shown; the list itself is always empty here.
+  function bootEmpty(bannerHtml){
     if(bannerHtml){ var b=document.getElementById('inbox-banner'); if(b) b.innerHTML=bannerHtml; }
-    Promise.all([
-      fetch('../../../data/STUB_INBOX.json',{cache:'no-store'}).then(function(r){ if(!r.ok) throw 0; return r.json(); }),
-      fetch('../../../data/STUB_DEADLINES.json',{cache:'no-store'}).then(function(r){ if(!r.ok) throw 0; return r.json(); })
-    ]).then(function(res){
-      MSGS = res[0].messages||[]; DLBASE = res[1].deadlines||[];
-      if(!MSGS.length) throw 0;
-      selMsg = MSGS.findIndex(function(m){ return m.kind==='lead'; }); if(selMsg<0) selMsg=0;
-      renderMsgs(); startFlowFor(MSGS[selMsg]);
-      try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
-    }).catch(function(){
-      document.getElementById('msglist').innerHTML='<div class="muted small">Awaiting inbox record — shared source not reachable.</div>';
-      document.getElementById('flowctl').style.display='none';
-    });
+    document.getElementById('msglist').innerHTML='<div class="muted small">No messages yet.</div>';
+    document.getElementById('flowtitle').textContent='MESSAGE';
+    document.getElementById('flow').innerHTML='<div class="muted small">Pick a message to read it here once your inbox is connected.</div>';
+    document.getElementById('flowctl').style.display='none';
+    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  }
+  // Plain words for a failed mailbox pull (TD-173: a 403 is a clearance refusal, not a reload problem).
+  function pullFailText(status){
+    if(status===403) return 'The business mailbox is limited to cleared principals — ask an owner for access.';
+    if(status===502) return 'Google may have revoked access — reconnect from System Requirements.';
+    return 'Reload to retry.';
   }
 
   // DEFECT FIX (2026-07-13 live verify): this must NOT self-invoke here — fl-auth/fl-api load at
@@ -397,8 +220,7 @@
   // bootInbox() is called from a script tag AFTER the includes (end of body).
   function bootInbox(){
     var authed = !!(window.flApi && flApi.authed && flApi.authed());
-    if(!authed || !window.flGoogle){ bootSample(); return; }
-    var SAMPLE_TAG = ' Showing the labeled SAMPLE preview below — not your mailbox.';
+    if(!authed || !window.flGoogle){ bootEmpty(); return; }
     flGoogle.status().then(function(st){
       if(st && st.ok && st.data){
         if(st.data.connected){
@@ -408,20 +230,20 @@
           flGoogle.inbox(15).then(function(r){
             if(r && r.ok){ GMSGS=(r.data&&r.data.messages)||[]; initGmailLive(r.data.google_email||st.data.google_email||''); }
             else {
-              // connected, but the mailbox pull failed — keep the sample LABELED (never bare).
-              bootSample('<b>Gmail connected, but the inbox pull failed'+(r&&r.status?' ('+r.status+')':'')+'.</b> '+
-                (r&&r.status===502?'Google may have revoked access — reconnect from System Requirements.':'Reload to retry.')+SAMPLE_TAG);
+              // connected, but the mailbox pull failed — say why, show nothing made up.
+              bootEmpty('<b>Gmail connected, but the inbox could not be shown'+(r&&r.status?' ('+esc(r.status)+')':'')+'.</b> '+
+                pullFailText(r&&r.status));
             }
           });
           });   // end cfgP chain
-        } else { addConnectHint(); bootSample(); }   // genuinely not connected (status says so)
+        } else { addConnectHint(); bootEmpty(); }   // genuinely not connected (status says so)
       } else {
         // the status CHECK itself failed (API down / session expired) — do NOT claim "not
-        // connected" to a possibly-connected user; honest "couldn't check", labeled sample.
-        bootSample('<b>PREVIEW — sample inbox.</b> Couldn\'t check your Google connection'+
-          (st&&st.status?' ('+st.status+')':'')+' — reload to retry.'+SAMPLE_TAG);
+        // connected" to a possibly-connected user; honest "couldn't check".
+        bootEmpty('<b>Couldn\'t check your Google connection'+
+          (st&&st.status?' ('+esc(st.status)+')':'')+'.</b> Reload to retry.');
       }
-    }).catch(function(){ bootSample(); });
+    }).catch(function(){ bootEmpty(); });
   }
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>

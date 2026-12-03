@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "_note": "Per-OWNER, per-TILE settings — the platform pattern for tuning tile parameters. Every tile has a `params` schema (the tunable knobs, with sensible defaults). Values resolve in this order: per-owner override (owners[ownerName]) → tile default. ECH may manage for different owners, each with their own thresholds, so settings are keyed by owner with a shared default. SETUP has two paths: (1) the tile's AI EMPLOYEE walks the user through a guided Q&A (the `q` text is what the employee asks) and writes the answers here — available when employee_plugin_enabled; (2) a MANUAL settings form exposing the same params, always available, the only path when the employee plug-in isn't purchased. Front-end persists answers to localStorage per owner; backend replaces that at the connector phase. This file is the schema + defaults; nothing here is live tenant data.",
+  "_note": "Per-OWNER, per-TILE settings — the platform pattern for tuning tile parameters. Every tile has a `params` schema (the tunable knobs, with sensible defaults). Values resolve in this order: per-owner override (owners[ownerName]) → tile default. A manager may run properties for different owners, each with their own thresholds, so settings are keyed by owner with a shared default. SETUP has two paths: (1) the tile's AI EMPLOYEE walks the user through a guided Q&A (the `q` text is what the employee asks) and writes the answers here — available when employee_plugin_enabled; (2) a MANUAL settings form exposing the same params, always available, the only path when the employee plug-in isn't purchased. Front-end persists answers to localStorage per owner; backend replaces that at the connector phase. This file is the schema + defaults; nothing here is live tenant data.",
   "generated_at": "2026-06-12",
-  "default_owner": "ECH Management (self-managed)",
+  "default_owner": "Your company (self-managed)",
   "employee_plugin_enabled": true,
   "tiles": {
     "rent-roll": {

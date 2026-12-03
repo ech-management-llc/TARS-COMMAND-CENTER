@@ -11,26 +11,18 @@
   <div class="art-head">🏦 Lender Packet</div>
 
   <div class="preview-banner">
-    <b>PREVIEW — sample face sheet.</b> Photos + numbers normally pull from DealCheck for the typed address (manual fill where missing). The email-to-lender send respects the draft-for-approval / full-auto mode. Figures below are illustrative.
+    <b>No packet yet.</b> Enter your own property and numbers below to build a face sheet. Nothing is filled in for you, and sending a packet to a lender is not connected yet — nothing is emailed from this screen.
   </div>
 
   <!-- address + actions -->
   <div class="card">
     <div class="fgrid">
-      <div><label>Property address</label><input id="lp-addr" value="415 Skiles St, Malakoff TX" oninput="document.getElementById('lp-h').textContent=this.value"></div>
+      <div><label for="lp-addr">Property address</label><input id="lp-addr" placeholder="e.g. 123 Main St, Anytown ST"></div>
       <div style="display:flex;align-items:flex-end;gap:8px">
-        <button class="btn" style="flex:1" onclick="recompute()">Generate face sheet</button>
-        <button class="btn primary" id="emailbtn" onclick="emailLender()">📧 Email to lender</button>
+        <button class="btn" style="flex:1" type="button" onclick="recompute()">Update face sheet</button>
       </div>
     </div>
-    <div class="row-sb" style="margin-top:10px">
-      <div class="small muted">Email mode</div>
-      <div class="modetoggle" id="sendmode">
-        <button class="on" data-mode="draft" onclick="setMode(this)">Draft for approval</button>
-        <button data-mode="auto" onclick="setMode(this)">Full auto</button>
-      </div>
-    </div>
-    <div class="wire-note" id="emailnote">Type an address → one button builds the face sheet, one button emails it (PDF) to your lender. Default: draft for approval. Generated packets file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator — a packet is a document">Document Navigator</button>. Your <button class="xref" type="button" onclick="flOpen('business-plan')" title="Open Business Plan">Business Plan ↗</button> is meant to feed this packet (link in progress).</div>
+    <div class="wire-note" id="emailnote">Emailing the packet to your lender is not connected yet. Packets will file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator — a packet is a document">Document Navigator</button>. Your <button class="xref" type="button" onclick="flOpen('business-plan')" title="Open Business Plan">Business Plan ↗</button> is meant to feed this packet (link in progress).</div>
   </div>
 
   <!-- face sheet -->
@@ -38,79 +30,84 @@
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">
       <div style="width:118px;height:88px;background:var(--surf2);border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:30px">🏚️</div>
       <div>
-        <div id="lp-h" style="font-size:17px;font-weight:700">415 Skiles St, Malakoff TX</div>
-        <div style="font-size:12.5px;color:var(--mut)">3 bed · 1.5 bath · 1,180 sqft · single-family · built 1974</div>
-        <div style="margin-top:6px"><span class="tag b-green">BRRRR candidate</span> <span class="tag b-gray">Henderson Co.</span> <button class="xref" type="button" onclick="flOpen('property-file')" title="Open Property File">Property File</button></div>
+        <div id="lp-h" style="font-size:17px;font-weight:700">No property entered yet</div>
+        <div style="font-size:12.5px;color:var(--mut)">Beds, baths and square footage live in your Property File.</div>
+        <div style="margin-top:6px"><button class="xref" type="button" onclick="flOpen('property-file')" title="Open Property File">Property File</button></div>
       </div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-      <div class="lpx">front</div><div class="lpx">kitchen</div><div class="lpx">bath</div><div class="lpx">yard</div>
-    </div>
+    <div class="small muted" style="margin-bottom:14px">No photos yet. Photos will come from the documents linked to this property.</div>
 
     <!-- editable inputs that drive the scenarios -->
     <div class="fgrid" style="margin-bottom:6px">
-      <div><label>Purchase price</label><input id="i-purchase" type="number" value="95000" oninput="recompute()"></div>
-      <div><label>Rehab</label><input id="i-rehab" type="number" value="35000" oninput="recompute()"></div>
-      <div><label>After-reno value (ARV)</label><input id="i-arv" type="number" value="185000" oninput="recompute()"></div>
-      <div><label>Projected monthly rent</label><input id="i-rent" type="number" value="1600" oninput="recompute()"></div>
-      <div><label>Ask markover (over all-in)</label><input id="i-mark" type="number" value="10000" oninput="recompute()"></div>
+      <div><label for="i-purchase">Purchase price</label><input id="i-purchase" type="number" min="0" placeholder="$" oninput="recompute()"></div>
+      <div><label for="i-rehab">Rehab</label><input id="i-rehab" type="number" min="0" placeholder="$" oninput="recompute()"></div>
+      <div><label for="i-arv">After-reno value (ARV)</label><input id="i-arv" type="number" min="0" placeholder="$" oninput="recompute()"></div>
+      <div><label for="i-rent">Projected monthly rent</label><input id="i-rent" type="number" min="0" placeholder="$" oninput="recompute()"></div>
+      <div><label for="i-opex">Monthly operating costs (taxes, insurance, upkeep)</label><input id="i-opex" type="number" min="0" placeholder="$" oninput="recompute()"></div>
+      <div><label for="i-mark">Ask markover (over all-in)</label><input id="i-mark" type="number" min="0" placeholder="$" oninput="recompute()"></div>
     </div>
 
     <div class="ruleg">
-      <div class="rule"><div class="rn">ALL-IN</div><div class="rv" id="o-allin">$130K</div></div>
-      <div class="rule rg"><div class="rn">ARV (RENO)</div><div class="rv" id="o-arv">$185K</div></div>
-      <div class="rule"><div class="rn">PROJ RENT</div><div class="rv" id="o-rent">$1,600</div></div>
-      <div class="rule"><div class="rn">EST CAP @ ARV</div><div class="rv" id="o-cap">6.2%</div></div>
+      <div class="rule"><div class="rn">ALL-IN</div><div class="rv" id="o-allin">—</div></div>
+      <div class="rule"><div class="rn">ARV (RENO)</div><div class="rv" id="o-arv">—</div></div>
+      <div class="rule"><div class="rn">PROJ RENT</div><div class="rv" id="o-rent">—</div></div>
+      <div class="rule"><div class="rn">EST CAP @ ARV</div><div class="rv" id="o-cap">—</div></div>
     </div>
 
     <div class="card" style="background:var(--surf2)">
       <div class="section-label">REFINANCE — LTV AT PROJECTED RENO VALUE (ARV)</div>
       <table>
         <tr><th>SCENARIO</th><th>LOAN AMOUNT</th><th>VS ALL-IN</th></tr>
-        <tr><td>70% LTV</td><td id="o-l70">$129,500</td><td id="o-d70"></td></tr>
-        <tr><td>80% LTV</td><td id="o-l80">$148,000</td><td id="o-d80"></td></tr>
+        <tr><td>70% LTV</td><td id="o-l70">—</td><td id="o-d70"></td></tr>
+        <tr><td>80% LTV</td><td id="o-l80">—</td><td id="o-d80"></td></tr>
       </table>
     </div>
 
-    <div class="verdict" id="o-ask">THE ASK: $140,000
-      <span style="font-size:12px;font-weight:600;display:block;color:#7fe0bf;margin-top:4px" id="o-askmeta">all-in $130K + $10K · covered at 80% LTV with cushion</span>
+    <div class="verdict" id="o-ask">THE ASK: —
+      <span style="font-size:12px;font-weight:600;display:block;color:#7fe0bf;margin-top:4px" id="o-askmeta">Enter the purchase price and the after-reno value to see the ask.</span>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center">Source: DealCheck property numbers + photos (not yet wired) and manual fill where missing. <button class="xref" type="button" onclick="flOpen('deal-analyzer')" title="Open Deal Analyzer">Deal Analyzer</button></div>
+  <div class="wire-note" style="text-align:center">Every figure here comes from what you type. <button class="xref" type="button" onclick="flOpen('deal-analyzer')" title="Open Deal Analyzer">Deal Analyzer</button></div>
 </div>
 
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
   function money(n){ if(isNaN(n)) return '—'; var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(n%1000?1:0)+'K'; return '$'+Math.round(n).toLocaleString('en-US'); }
   function full(n){ return '$'+Math.round(n).toLocaleString('en-US'); }
+  // A typed number, or null when the box is empty (empty never reads as a real zero).
+  function val(id){ var v=document.getElementById(id).value; if(v===''||v==null) return null; v=+v; return isFinite(v)?v:null; }
+  function setT(id, t){ document.getElementById(id).textContent=t; }
   function recompute(){
-    var purchase=+document.getElementById('i-purchase').value||0;
-    var rehab=+document.getElementById('i-rehab').value||0;
-    var arv=+document.getElementById('i-arv').value||0;
-    var rent=+document.getElementById('i-rent').value||0;
-    var mark=+document.getElementById('i-mark').value||0;
-    var allin=purchase+rehab;
-    var l70=arv*0.7, l80=arv*0.8;
-    var noi=rent*12*0.6;                 // ~60% NOI margin
-    var cap=arv? (noi/arv*100):0;
-    var ask=allin+mark;
-    document.getElementById('o-allin').textContent=money(allin);
-    document.getElementById('o-arv').textContent=money(arv);
-    document.getElementById('o-rent').textContent=full(rent);
-    document.getElementById('o-cap').textContent=cap.toFixed(1)+'%';
-    document.getElementById('o-l70').textContent=full(l70);
-    document.getElementById('o-l80').textContent=full(l80);
-    var d70=l70-allin, d80=l80-allin;
-    document.getElementById('o-d70').innerHTML='<span class="tag '+(d70>=0?'b-green':'b-yellow')+'">'+(d70>=0?'+':'−')+full(Math.abs(d70)).slice(1)+'</span>';
-    document.getElementById('o-d80').innerHTML='<span class="tag '+(d80>=0?'b-green':'b-yellow')+'">'+(d80>=0?'+':'−')+full(Math.abs(d80)).slice(1)+'</span>';
-    var cushion=l80-ask;
+    var addr=document.getElementById('lp-addr').value.trim();
+    setT('lp-h', addr || 'No property entered yet');
+    var purchase=val('i-purchase'), rehab=val('i-rehab'), arv=val('i-arv'), rent=val('i-rent'), opex=val('i-opex'), mark=val('i-mark');
+    var allin = purchase!=null ? purchase+(rehab||0) : null;
+    setT('o-allin', allin!=null ? money(allin) : '—');
+    setT('o-arv', arv!=null ? money(arv) : '—');
+    setT('o-rent', rent!=null ? full(rent) : '—');
+    // cap rate only from the person's own rent AND operating costs — no assumed margin
+    setT('o-cap', (arv>0 && rent!=null && opex!=null) ? (((rent-opex)*12/arv*100).toFixed(1)+'%') : '—');
+    var l70 = arv!=null ? arv*0.7 : null, l80 = arv!=null ? arv*0.8 : null;
+    setT('o-l70', l70!=null ? full(l70) : '—');
+    setT('o-l80', l80!=null ? full(l80) : '—');
+    function diff(id, loan){
+      var el=document.getElementById(id);
+      if(loan==null || allin==null){ el.textContent=''; return; }
+      var d=loan-allin;
+      el.innerHTML='<span class="tag '+(d>=0?'b-green':'b-yellow')+'">'+(d>=0?'+':'−')+full(Math.abs(d)).slice(1)+'</span>';
+    }
+    diff('o-d70', l70); diff('o-d80', l80);
+    if(allin==null || l80==null){
+      document.getElementById('o-ask').childNodes[0].nodeValue='THE ASK: — ';
+      setT('o-askmeta', 'Enter the purchase price and the after-reno value to see the ask.');
+      return;
+    }
+    var ask=allin+(mark||0), cushion=l80-ask;
     document.getElementById('o-ask').childNodes[0].nodeValue='THE ASK: '+full(ask)+' ';
-    document.getElementById('o-askmeta').textContent='all-in '+money(allin)+' + '+money(mark)+' · '+(cushion>=0?('covered at 80% LTV with ~'+money(cushion)+' cushion'):('exceeds 80% LTV by '+money(-cushion)));
+    setT('o-askmeta', 'all-in '+money(allin)+' + '+money(mark||0)+' · '+(cushion>=0?('covered at 80% LTV with ~'+money(cushion)+' cushion'):('exceeds 80% LTV by '+money(-cushion))));
   }
-  var sendMode='draft';
-  function setMode(btn){ document.querySelectorAll('#sendmode button').forEach(b=>b.classList.remove('on')); btn.classList.add('on'); sendMode=btn.getAttribute('data-mode'); document.getElementById('emailnote').textContent = sendMode==='auto' ? 'Full auto — the packet emails to your lender as soon as it is generated.' : 'Default: draft for approval — the email is prepared for your OK before it sends.'; }
-  function emailLender(){ document.getElementById('emailnote').innerHTML = sendMode==='auto' ? '<b style="color:var(--green)">Would send now</b> (full auto). Live build: renders the PDF and sends to your lender in one click.' : '<b style="color:var(--green)">Draft prepared</b> for your approval. Live build: renders the PDF, you review, then it sends.'; }
+  document.getElementById('lp-addr').addEventListener('input', recompute);
   recompute();
 </script>
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>

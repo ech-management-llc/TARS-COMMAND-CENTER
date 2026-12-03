@@ -50,7 +50,7 @@
       </div>
       <div class="full">
         <label class="df-lab" for="df-where">Where (counties / cities / ZIP — like a Zillow search area)</label>
-        <input class="df-in" id="df-where" placeholder="e.g. Mabank, Athens, Malakoff · Henderson / Kaufman Co.">
+        <input class="df-in" id="df-where" placeholder="e.g. a city, a county, or a ZIP code">
       </div>
       <div>
         <label class="df-lab">Price range</label>
@@ -101,11 +101,11 @@
     <div class="df-form">
       <div class="full">
         <label class="df-lab" for="dm-addr">Address</label>
-        <input class="df-in" id="dm-addr" placeholder="118 Pierce, Mabank, TX">
+        <input class="df-in" id="dm-addr" placeholder="123 Main St, Anytown, ST">
       </div>
       <div>
         <label class="df-lab" for="dm-price">Asking / your price</label>
-        <input class="df-in" id="dm-price" inputmode="numeric" placeholder="e.g. 132000">
+        <input class="df-in" id="dm-price" inputmode="numeric" placeholder="e.g. 150000">
       </div>
       <div>
         <label class="df-lab" for="dm-src">Source</label>
@@ -117,17 +117,13 @@
     </div>
   </div>
 
-  <!-- SAMPLE CANDIDATES -->
+  <!-- CANDIDATES — honest empty state. No sample rows: a row here would become a real deal in
+       the account the moment someone pressed Analyze. Real matches arrive once a listing source
+       is connected. -->
   <div class="card" data-view-section="candidates">
-    <div class="row-sb" style="margin-bottom:8px"><div class="section-label" style="margin:0">SAMPLE CANDIDATES</div><span class="pill ry">illustrative — not live</span></div>
-    <table>
-      <tr><th>PROPERTY</th><th>PRICE</th><th>EST. CAP</th><th>SOURCE</th><th></th></tr>
-      <tr><td>118 Pierce, Mabank</td><td>$132,000</td><td>11.2%</td><td>Off-market</td><td><button class="xref df-analyze" type="button" data-addr="118 Pierce, Mabank, TX" data-price="132000" data-src="Off-market">Analyze</button></td></tr>
-      <tr><td>904 Tolleson, Athens</td><td>$119,500</td><td>9.8%</td><td>MLS</td><td><button class="xref df-analyze" type="button" data-addr="904 Tolleson, Athens, TX" data-price="119500" data-src="MLS">Analyze</button></td></tr>
-      <tr><td>22 Oak Hollow, Mabank</td><td>$145,000</td><td>8.6%</td><td>Wholesaler</td><td><button class="xref df-analyze" type="button" data-addr="22 Oak Hollow, Mabank, TX" data-price="145000" data-src="Wholesaler">Analyze</button></td></tr>
-      <tr><td>610 Larkin, Athens</td><td>$98,000</td><td>8.1%</td><td>County / tax</td><td><button class="xref df-analyze" type="button" data-addr="610 Larkin, Athens, TX" data-price="98000" data-src="County / tax">Analyze</button></td></tr>
-    </table>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Sample rows. <b>Analyze</b> carries that property (and your buy box) into the Deal Analyzer. Live matches replace these when Scout's scrape is wired.</div>
+    <div class="section-label" style="margin:0 0 8px">CANDIDATES</div>
+    <div id="df-candidates-empty" style="font-size:13px;line-height:1.5">No candidates yet. Connect a listing source or enter one by hand.</div>
+    <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property manually</b> above to send a property to the Deal Analyzer.</div>
   </div>
 
   <!-- DEAL PATH -->
@@ -236,9 +232,7 @@
     if(!addr && price==null){ $('dm-addr').focus(); return; }
     sendToAnalyzer(addr, price, $('dm-src').value.trim()||'manual');
   });
-  document.querySelectorAll('.df-analyze').forEach(function(b){
-    b.addEventListener('click', function(){ sendToAnalyzer(b.getAttribute('data-addr'), b.getAttribute('data-price'), b.getAttribute('data-src')); });
-  });
+
   document.querySelectorAll('.df-step').forEach(function(b){
     b.addEventListener('click', function(){ flOpen(b.getAttribute('data-step')); });
   });

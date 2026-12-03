@@ -31,14 +31,14 @@
     <div class="bp-mode">
       <span style="font-size:11px;font-weight:700;color:var(--mut,#9aa3b2);letter-spacing:.3px">HOW IT'S MAINTAINED</span>
       <span class="bp-seg" id="bp-seg">
-        <button type="button" data-mode="auto" class="on">🔄 Employee (auto-updates)</button>
-        <button type="button" data-mode="manual">✍️ Manual (you keep it current)</button>
+        <button type="button" data-mode="auto">🔄 Employee (auto-updates)</button>
+        <button type="button" data-mode="manual" class="on">✍️ Manual (you keep it current)</button>
       </span>
       <span class="bp-src" id="bp-persist" style="margin-left:auto"></span>
     </div>
     <div id="bp-mode-note" style="font-size:11.5px;color:var(--dim);margin-top:6px"></div>
     <div class="row-sb" style="margin-top:10px">
-      <button class="btn" type="button" id="bp-resync">🔄 Re-sync now</button>
+      <button class="btn" type="button" id="bp-resync" style="display:none">🔄 Re-sync now</button>
       <button class="xref" type="button" id="bp-to-lender" title="Open Lender Packet">📎 Open Lender Packet ↗</button>
     </div>
   </div>
@@ -46,7 +46,7 @@
   <div id="bp-body"></div>
 
   <div class="wire-note" style="text-align:center;margin-top:12px">
-    Manual edits save to this tile and stay put. With the employee add-on, Quinn refreshes each section from <b>Entities · Financials · Portfolio · Capital Rules · Market & Deals</b> as those change — live sync wires at the connector phase. Sample content until then.
+    Manual edits save to this tile and stay put. With the employee add-on, Quinn refreshes each section from <b>Entities · Financials · Portfolio · Capital Rules · Market & Deals</b> as those change — that automatic sync is not connected yet, so nothing here is written for you.
   </div>
 </div>
 
@@ -56,19 +56,20 @@
 <script>
   var MODE_KEY='fl_bizplan_mode', PLAN_KEY='fl_business_plan_v1', STATE_KEY='business_plan';
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
 
-  // section model: id, title, the live source the employee syncs from, a sample auto line, manual placeholder
+  // section model: id, title, the live source the employee would sync from, manual placeholder.
+  // There is no canned text: until automatic updates are connected, Employee mode says so plainly.
   var SECTIONS=[
-    ['exec','Executive Summary','Portfolio + Goals','ECH Management operates a Texas single-family + small-multi rental portfolio in Henderson/Kaufman counties, targeting 45–50% LTV, ~1.8 DSCR, and $400–500/door, scaling toward 200+ units.','Two or three sentences: who you are, what you own/buy, and the goal.'],
-    ['company','Company & Entities','Entities tile','Holding + management structure across the ECH LLCs (Mabank, Athens, Malakoff, Developments & Holdings), managed by ECH Management Services LLC.','List the entities, ownership, and management structure.'],
-    ['market','Market & Strategy','Market & Deals + Strategy','Buy below replacement and below market with forced-equity potential; East-TX lake + commuter markets; BRRRR + buy-and-hold.','Your market, buy box, and the strategy/edge.'],
-    ['portfolio','Portfolio & Pipeline','Portfolio + Deal pipeline','Current doors, occupancy, and the active acquisition pipeline from the Deal Finder/Analyzer.','Current holdings + what is under contract / in the pipeline.'],
-    ['financials','Financials & Capital Rules','Financial Dashboard + Capital Rules','Liquidity, NOI, DSCR, LTV, and per-door vs. the covenant floors — pulled live from the Financial Dashboard.','Revenue, NOI, debt, liquidity, and how you stack vs. your rules.'],
-    ['capital','Use of Funds / Capital Plan','Your ask','The capital ask, how it deploys (acquisition, rehab, reserves), and the expected return + exit.','How much you are raising/borrowing and exactly how it will be used.'],
-    ['team','Team','Team & Access','Principals + roles; property management, contractors, and advisors.','Who does what — principals, PM, contractors, lender, attorney, CPA.'],
-    ['risks','Risks & Mitigants','Risk Watchlist','Key risks (rate, vacancy, capex, concentration) and how each is mitigated + the reserve floor.','The honest risks and how you protect against each.']
+    ['exec','Executive Summary','Portfolio + Goals','Two or three sentences: who you are, what you own/buy, and the goal.'],
+    ['company','Company & Entities','Entities tile','List the entities, ownership, and management structure.'],
+    ['market','Market & Strategy','Market & Deals + Strategy','Your market, buy box, and the strategy/edge.'],
+    ['portfolio','Portfolio & Pipeline','Portfolio + Deal pipeline','Current holdings + what is under contract / in the pipeline.'],
+    ['financials','Financials & Capital Rules','Financial Dashboard + Capital Rules','Revenue, NOI, debt, liquidity, and how you stack vs. your rules.'],
+    ['capital','Use of Funds / Capital Plan','Your ask','How much you are raising/borrowing and exactly how it will be used.'],
+    ['team','Team','Team & Access','Who does what — principals, PM, contractors, lender, attorney, CPA.'],
+    ['risks','Risks & Mitigants','Risk Watchlist','The honest risks and how you protect against each.']
   ];
 
   // ── state: one {mode, sections:{...}} object — server-first via FLState key 'business_plan',
@@ -99,7 +100,9 @@
     }
     if(st.mode==null){
       var m=legacyMode();
-      st.mode=(m==='auto'||m==='manual')?m:'auto';
+      // Manual is the default: automatic updates are not connected, so a new plan starts as the
+      // person's own empty sections rather than text written for someone else.
+      st.mode=(m==='auto'||m==='manual')?m:'manual';
     }
     return st;
   }
@@ -131,20 +134,20 @@
     // segment active state
     $('bp-seg').querySelectorAll('[data-mode]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-mode')===m); });
     $('bp-mode-note').innerHTML = (m==='auto')
-      ? '<b>Employee mode.</b> Quinn keeps every section current from your live tiles — you do nothing. (Add-on; live sync at the connector phase.)'
+      ? '<b>Employee mode.</b> Automatic updates are not connected yet, so Quinn has not written anything. Switch to Manual to write your plan now; your text is kept.'
       : '<b>Manual mode.</b> You write each section and it stays exactly as you leave it — <b>it will not auto-update</b>. Buy the employee add-on to have it maintained for you.';
-    $('bp-resync').style.display = (m==='auto') ? '' : 'none';
+    $('bp-resync').style.display = 'none';   // nothing to re-sync until automatic updates exist
     var html = SECTIONS.map(function(s){
-      var id=s[0], title=s[1], src=s[2], auto=s[3], ph=s[4];
+      var id=s[0], title=s[1], src=s[2], ph=s[3];
       var body;
       if(m==='auto'){
-        body = '<div class="bp-auto">'+auto+' <span style="color:var(--dim);font-size:11px">— auto-synced (sample)</span></div>';
+        body = '<div class="bp-auto"><span style="color:var(--dim)">Quinn hasn&#39;t written this yet.</span></div>';
       } else {
         var val=(p[id]!=null?String(p[id]):'');
-        body = '<textarea class="bp-ta" rows="3" data-sec="'+id+'" placeholder="'+esc(ph)+'">'+esc(val)+'</textarea>';
+        body = '<textarea class="bp-ta" rows="3" data-sec="'+esc(id)+'" placeholder="'+esc(ph)+'">'+esc(val)+'</textarea>';
       }
-      return '<div class="card bp-sec"><div class="bp-h"><span class="bp-t">'+title+'</span>'+
-             (m==='auto'?'<span class="bp-src">🔄 '+src+'</span>':'<span class="bp-src">✍️ manual</span>')+'</div>'+body+'</div>';
+      return '<div class="card bp-sec"><div class="bp-h"><span class="bp-t">'+esc(title)+'</span>'+
+             (m==='auto'?'<span class="bp-src">🔄 '+esc(src)+'</span>':'<span class="bp-src">✍️ manual</span>')+'</div>'+body+'</div>';
     }).join('');
     $('bp-body').innerHTML = html;
     if(m==='manual'){
@@ -156,9 +159,6 @@
 
   $('bp-seg').querySelectorAll('[data-mode]').forEach(function(b){
     b.addEventListener('click', function(){ ST.mode=b.getAttribute('data-mode'); saveState(); render(); });
-  });
-  $('bp-resync').addEventListener('click', function(){
-    $('bp-mode-note').innerHTML='<b>Re-synced (sample).</b> In production Quinn re-pulls each section from its source tile; here it confirms the wiring without inventing live numbers.';
   });
   $('bp-to-lender').addEventListener('click', function(){
     // ensure the current plan is saved (LS immediately; force the pending server PUT) so the Lender Packet can attach it
