@@ -183,6 +183,24 @@ function selectedValue(sel) { const o = sel.querySelector('option[selected]'); r
   eq(calls.update[0][1].entity_code, 'ENT_RIVERGATE', 'missing company: sent back, never null');
   ok($(doc, 'rc_entity_hint').style.display === 'none', 'the add form shows no company hint after saving');
 
+  // ── 7. the banner tells the truth about the Calendar screen (review C-5) ──────────────────
+  // While the Calendar computes its own date for every recurring item (nextDue: getDay() with
+  // 0 = Sunday, no start date), it shows a second date that can disagree with the server's
+  // projection. The banner must say so instead of promising the two agree.
+  console.log('7. banner and the Calendar screen');
+  const CAL = fs.readFileSync(path.join(ROOT, 'layers', 'calendar', 'artifact', 'index.html'), 'utf8');
+  const calOwnDates = /RECS\.forEach\(function\(r\)\{\s*var nx=nextDue\(r\)/.test(CAL);
+  ({ doc } = boot());
+  const caveat = $(doc, 'rc-cal-caveat');
+  if (calOwnDates) {
+    ok(!!caveat && /second, estimated date/.test(caveat.textContent) &&
+       /weekly/.test(caveat.textContent) && /start later/.test(caveat.textContent),
+       'the banner warns that the Calendar shows a second date (weekday and start date)');
+  } else {
+    console.log('  note: the Calendar no longer computes its own recurring dates;' +
+      ' the rc-cal-caveat line in the Recurring banner can be removed');
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL: ' + (e && e.stack || e)); process.exit(1); });
