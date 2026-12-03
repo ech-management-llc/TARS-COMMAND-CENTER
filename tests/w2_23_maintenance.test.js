@@ -376,6 +376,19 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   patches = W.calls.filter((c) => c.method === 'PATCH');
   eq(patches[patches.length - 1].body, { notes: 'typed but not saved' }, 'saving afterwards sends the typed notes and not the status again');
 
+  // V1-1: another person's change that comes back with a status answer is not undone by the next save
+  W.$('ed_cost').value = '475';                                     // typed in the drawer, not saved
+  W.db.wos.find((x) => x.id === 'w1').priority = 'high';             // someone else raised the priority
+  change(W.$('wo-rows').querySelector('select[data-status-id="w1"]'), 'in_progress');
+  await settle();
+  eq(W.$('ed_priority').value, 'high', 'the drawer shows the priority the status answer carried');
+  eq(W.$('ed_cost').value, '475', 'the typed cost survives the status change');
+  eq(W.$('ed_status').value, 'in_progress', 'the drawer status follows the saved status');
+  W.$('wo-edit-save').click();
+  await settle();
+  patches = W.calls.filter((c) => c.method === 'PATCH');
+  eq(patches[patches.length - 1].body, { est_cost: 475 }, 'the save sends only the typed cost: the other person\'s priority is not reverted');
+
   // a link refusal is reported honestly
   W = world({ wos: clone(WOS), vendors: VENDORS, now: NOW, linkFail: 403 });
   await settle();

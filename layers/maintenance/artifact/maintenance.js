@@ -31,7 +31,7 @@
   var S = {
     wos: [], props: [], entities: [],
     vendors: null, vendorsNote: '', projects: null, projectsNote: '',
-    knobs: null, editId: null,
+    knobs: null, editId: null, editDrawn: null,
     listState: 'loading',          // 'loading' | 'ok' | 'error': rows and counts are drawn only when 'ok'
     bills: null, billsNote: '', billFormOpen: false, docs: null,
     now: null                      // tests pin "now"; the page uses the clock
@@ -262,11 +262,19 @@
         renderRows();                                   // put the select back to the stored status
         return;
       }
+      var open = String(S.editId) === String(id);
+      var typed = open ? typedEdits() : null;         // read before the stored row changes (V1-1)
       replaceRow(r.data);
       renderAll();
-      if (String(S.editId) === String(id)) {
-        // Only the status box and the bills follow; the other boxes keep what is being typed (C-3).
-        var es = $('ed_status'); if (es) es.value = r.data.status;
+      if (open) {
+        // Redraw the drawer from the saved row so later saves diff against what the server holds,
+        // then put back only what was typed and not saved yet (C-3). Status follows the save.
+        renderEditForm();
+        Object.keys(typed).forEach(function (k) {
+          if (k === 'status') return;
+          var el = $(EDIT_BOXES[k]); if (el) el.value = typed[k];
+        });
+        renderPapers('vendor_id' in typed ? (typed.vendor_id || null) : undefined);
         renderBills();
       }
       setHtml('wo-listmsg', msgHtml('ok', '✓ Status updated to ' + lbl('work_order_status', r.data.status) + '.'));
@@ -306,6 +314,7 @@
       '<button type="button" class="wo-save" id="wo-edit-save">Save changes</button> ' +
       '<button type="button" class="wo-ghost" data-close-drawer="1">Close</button>' +
       '<div class="wo-msg" id="wo-edit-msg"></div>');
+    S.editDrawn = readEditForm();
   }
 
   function approvalNote(w) {
@@ -316,16 +325,29 @@
     }).join(' ') + (f.needsOk ? '<div class="small muted" style="margin-top:4px">Over your approval line: give your OK before the vendor starts. Nothing is sent to the vendor from this screen.</div>' : '') + '</div>';
   }
 
+  // form key -> drawer box id
+  var EDIT_BOXES = {
+    summary: 'ed_summary', property_id: 'ed_property', entity_code: 'ed_entity', status: 'ed_status',
+    priority: 'ed_priority', due: 'ed_due', opened: 'ed_opened', assigned_to: 'ed_assigned',
+    est_cost: 'ed_cost', reported_by: 'ed_reporter', notes: 'ed_notes', vendor_id: 'ed_vendor',
+    reno_project_id: 'ed_project'
+  };
+
   function readEditForm() {
-    var f = {
-      summary: val('ed_summary'), property_id: val('ed_property'), entity_code: val('ed_entity'),
-      status: val('ed_status'), priority: val('ed_priority'), due: val('ed_due'), opened: val('ed_opened'),
-      assigned_to: val('ed_assigned'), est_cost: val('ed_cost'), reported_by: val('ed_reporter'),
-      notes: val('ed_notes')
-    };
-    if (S.vendors != null) f.vendor_id = val('ed_vendor');           // a list we could not load is never "cleared"
-    if (S.projects != null) f.reno_project_id = val('ed_project');
+    var f = {};
+    Object.keys(EDIT_BOXES).forEach(function (k) {
+      if (k === 'vendor_id' && S.vendors == null) return;            // a list we could not load is never "cleared"
+      if (k === 'reno_project_id' && S.projects == null) return;
+      f[k] = val(EDIT_BOXES[k]);
+    });
     return f;
+  }
+
+  // The boxes whose value differs from what the drawer was drawn with: the user's own unsaved typing.
+  function typedEdits() {
+    var cur = readEditForm(), drawn = S.editDrawn || {}, out = {};
+    Object.keys(cur).forEach(function (k) { if (cur[k] !== drawn[k]) out[k] = cur[k]; });
+    return out;
   }
 
   function saveEdit() {
