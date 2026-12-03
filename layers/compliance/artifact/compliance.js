@@ -134,8 +134,11 @@
      {item, kind, property_id, entity_code, due_date, status, notes, renews_every_months,
      remind_days_before}; `stored` is the item's current details when editing (every other key in
      it is kept, so the server's renewal links survive an edit). `editing` sends explicit nulls for
-     cleared fields; a new item leaves them out. Returns {payload} or {error} in plain words. */
-  function buildPayload(form, stored, editing) {
+     cleared fields; a new item leaves them out. `before` is the item as stored when editing: the
+     property and company are sent ONLY when the form's value differs from it, so an edit that
+     leaves those pickers alone can never move the item (a picker whose list failed to load, or
+     that lacks the stored value, must not read as "cleared"). Returns {payload} or {error}. */
+  function buildPayload(form, stored, editing, before) {
     form = form || {};
     var item = String(form.item || '').trim();
     if (!item) return { error: 'Give the item a name (for example "Rental registration").' };
@@ -158,14 +161,40 @@
       if (v) payload[key] = v;
       else if (editing) payload[key] = null;
     }
+    function parent(key, v) {
+      if (editing && before && String(v == null ? '' : v).trim() === String(before[key] == null ? '' : before[key])) return;
+      opt(key, v);
+    }
     opt('kind', form.kind);
-    opt('property_id', form.property_id);
-    opt('entity_code', form.entity_code);
+    parent('property_id', form.property_id);
+    parent('entity_code', form.entity_code);
     opt('due_date', due);
     opt('notes', form.notes);
     if (Object.keys(details).length) payload.details = details;
     else if (editing && stored) payload.details = null;
     return { payload: payload };
+  }
+
+  /* The <option>s of a property or company picker, escaped. `rows` is the loaded list, or null when
+     the list could not be loaded; `cfg` = {value(row), label(row), blank, current, kept, failed}.
+     The stored value (`current`) is always an option, selected, even when the list does not hold
+     it (a property outside the caller's list) or did not load, so the picker shows the item's real
+     link instead of silently reading as "none". When the list failed only the stored value (or a
+     "could not load" line) is offered; the page disables that picker. */
+  function pickerOptions(rows, cfg) {
+    var cur = String(cfg.current == null ? '' : cfg.current), seen = false, out = [];
+    function o(v, label, sel) { return '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(label) + '</option>'; }
+    if (rows) {
+      out.push(o('', cfg.blank, !cur));
+      rows.forEach(function (r) {
+        var v = String(cfg.value(r) == null ? '' : cfg.value(r));
+        if (v === cur && cur) seen = true;
+        out.push(o(v, cfg.label(r), v === cur && !!cur));
+      });
+    }
+    if (cur && !seen) out.push(o(cur, cfg.kept, true));
+    if (!rows && !cur) out.push(o('', cfg.failed, true));
+    return out.join('');
   }
 
   function detailText(data) {
@@ -195,7 +224,7 @@
     esc: esc, kindWord: kindWord, statusWord: statusWord, dayNum: dayNum, todayStr: todayStr,
     classify: classify, stateWords: stateWords, kpis: kpis, sortItems: sortItems,
     renewMonths: renewMonths, remindDays: remindDays, renewalWords: renewalWords,
-    buildPayload: buildPayload, errorWords: errorWords
+    buildPayload: buildPayload, pickerOptions: pickerOptions, errorWords: errorWords
   };
 
   // ── the API client ──────────────────────────────────────────────────────────

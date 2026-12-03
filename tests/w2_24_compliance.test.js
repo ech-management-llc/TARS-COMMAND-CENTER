@@ -110,6 +110,29 @@ eq(CM.buildPayload({ item: 'Reg', status: 'satisfied', renews_every_months: '', 
 eq(CM.buildPayload({ item: 'Reg' }, { renews_every_months: 6 }, true).payload.details, null,
   'an edit that clears the last detail sends details null');
 
+// C-1: an edit that leaves the property and company pickers alone never moves the item
+const BEFORE = { id: 'b1', item: 'Boiler cert', entity_code: 'RIVERGATE', property_id: 'p9', details: { renews_every_months: 12 } };
+const same = CM.buildPayload({ item: 'Boiler cert', status: 'open', entity_code: 'RIVERGATE', property_id: 'p9', due_date: '2027-03-01', renews_every_months: '12', notes: 'new note' },
+  BEFORE.details, true, BEFORE).payload;
+ok(!('entity_code' in same) && !('property_id' in same), 'an edit with unchanged pickers sends neither entity_code nor property_id (got ' + JSON.stringify(same) + ')');
+eq(same.notes, 'new note', 'the changed field is still sent');
+const moved = CM.buildPayload({ item: 'Boiler cert', entity_code: 'BRAMBLE', property_id: '' }, null, true, BEFORE).payload;
+eq([moved.entity_code, moved.property_id], ['BRAMBLE', null], 'a picker the user changed (or cleared on purpose) is sent');
+const none = CM.buildPayload({ item: 'x', entity_code: '', property_id: '' }, null, true, { id: 'n', entity_code: null, property_id: null }).payload;
+ok(!('entity_code' in none) && !('property_id' in none), 'an unlinked item edited with blank pickers sends neither key');
+
+// the picker always offers the stored value, even when the list lacks it or failed to load
+const PCFG = { value: (r) => r.code, label: (r) => r.name, blank: 'Not for one company', kept: 'Kept <co>', failed: 'Could not load' };
+eq(CM.pickerOptions([{ code: 'A', name: 'A & Co' }], Object.assign({ current: 'A' }, PCFG)),
+  '<option value="">Not for one company</option><option value="A" selected>A &amp; Co</option>', 'the stored value is selected');
+eq(CM.pickerOptions([{ code: 'A', name: 'A' }], Object.assign({ current: 'Z"' }, PCFG)),
+  '<option value="">Not for one company</option><option value="A">A</option><option value="Z&quot;" selected>Kept &lt;co&gt;</option>',
+  'a stored value missing from the list is still an option, selected, escaped');
+eq(CM.pickerOptions(null, Object.assign({ current: 'A' }, PCFG)), '<option value="A" selected>Kept &lt;co&gt;</option>',
+  'a failed list offers only the stored value, never "none"');
+eq(CM.pickerOptions(null, Object.assign({ current: null }, PCFG)), '<option value="" selected>Could not load</option>',
+  'a failed list on a new item says it could not load');
+
 eq(CM.errorWords({ status: 403, data: { detail: 'only the creator can edit it' } }, true, 'edit'),
   'You can see this item but cannot edit it. Ask the owner of this account for edit access. (only the creator can edit it)', '403 words');
 ok(/no longer there/.test(CM.errorWords({ status: 404, data: null }, true)), '404 words');
@@ -327,9 +350,40 @@ async function pageTests() {
   click(p.$('cm-save'));
   await settle();
   const ep = api2.calls.find((c) => c.method === 'PATCH');
-  eq(ep && ep.body, { item: 'Elevator permit', status: 'satisfied', kind: 'permit', property_id: null, entity_code: null, due_date: '2027-03-01', notes: null,
-    details: { next_item_id: 'x9', renews_every_months: 12, remind_days_before: 7 } }, 'edit sends the exact PATCH, the link kept');
+  eq(ep && ep.body, { item: 'Elevator permit', status: 'satisfied', kind: 'permit', due_date: '2027-03-01', notes: null,
+    details: { next_item_id: 'x9', renews_every_months: 12, remind_days_before: 7 } }, 'edit sends the exact PATCH, the link kept, the untouched pickers left out');
+
   ok(/Saved your changes/.test(p.$('cmp-msg').textContent), 'edit: plain success words');
+
+  // C-1: the company list fails to load and the item's property is not in the caller's list.
+  // Editing only the notes must not take the item out of its company or off its property.
+  const api3 = fakeApi([{ id: 'k1', item: 'Boiler cert', kind: 'other', status: 'open', due_date: '2027-03-01', entity_code: 'RIVERGATE', property_id: 'p-other', notes: null, details: { renews_every_months: 12 } }]);
+  p = await makePage({ api: api3, props: [{ id: 'p1', address: '1 Sample Way' }], entities: null });
+  ok(p.$('cm_entity').disabled && /Could not load your companies/.test(p.$('cm_entity_note').textContent) && shown(p.$('cm_entity_note')),
+    'a company list that failed to load: the picker is disabled and says so');
+  ok(!p.$('cm_property').disabled && !shown(p.$('cm_property_note')), 'the property list loaded: its picker is usable');
+  click(p.doc.querySelector('[data-edit="k1"]'));
+  for (const id of ['cm_entity', 'cm_property']) {
+    const opts = Array.from(p.$(id).querySelectorAll('option')).map((o) => o.getAttribute('value'));
+    ok(opts.indexOf(p.$(id).value) >= 0 && p.$(id).value !== '', id + ': the stored value is one of the options (a browser keeps it): ' + JSON.stringify(opts));
+  }
+  setVal(p, 'cm_notes', 'called the city');
+  click(p.$('cm-save'));
+  await settle();
+  const kp = api3.calls.find((c) => c.method === 'PATCH');
+  ok(kp && !('entity_code' in kp.body) && !('property_id' in kp.body) && kp.body.notes === 'called the city',
+    'a notes-only edit sends neither entity_code nor property_id (' + JSON.stringify(kp && kp.body) + ')');
+  eq([api3.rows[0].entity_code, api3.rows[0].property_id], ['RIVERGATE', 'p-other'], 'the item keeps its company and property');
+  // after the edit the form is back to "add": the failed picker offers no company, and stays disabled
+  ok(p.$('cm_entity').disabled && p.$('cm_entity').value === '', 'after the edit the failed company picker is empty and disabled');
+
+  // C-2: the inline status picker is disabled while its change is out
+  p = await makePage({ api: fakeApi(seed) });
+  const busy = p.doc.querySelector('[data-status-id="i2"]');
+  change(busy, 'expired');
+  ok(busy.disabled === true, 'the status picker is disabled until the change is answered');
+  await settle();
+  ok(p.doc.querySelector('[data-status-id="i2"]').disabled !== true, 'the redrawn picker is usable again');
 
   // a refused status change shows the reason and reverts
   p = await makePage({ api: fakeApi(seed, { fail: { 'PATCH /api/compliance/i2': 403 }, detail: 'view is read-only' }) });

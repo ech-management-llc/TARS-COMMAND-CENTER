@@ -64,8 +64,8 @@
         <div class="cm-field full"><span class="cm-lab">What has to be done *</span><input class="cm-in" id="cm_item" placeholder="e.g. Rental registration, Fire inspection, Business license"></div>
         <div class="cm-field"><span class="cm-lab">Kind</span><select class="cm-in" id="cm_kind"><option value="">Not set</option><option value="permit">Permit</option><option value="inspection">Inspection</option><option value="license">License</option><option value="registration">Registration</option><option value="other">Other</option></select></div>
         <div class="cm-field"><span class="cm-lab">Status</span><select class="cm-in" id="cm_status"><option value="open">Open</option><option value="satisfied">Done</option><option value="expired">Expired</option></select></div>
-        <div class="cm-field"><span class="cm-lab">Property</span><select class="cm-in" id="cm_property"><option value="">Not for one property</option></select></div>
-        <div class="cm-field"><span class="cm-lab">Company</span><select class="cm-in" id="cm_entity"><option value="">Not for one company</option></select></div>
+        <div class="cm-field"><span class="cm-lab">Property</span><select class="cm-in" id="cm_property"><option value="">Not for one property</option></select><span class="cm-hint" id="cm_property_note" style="display:none"></span></div>
+        <div class="cm-field"><span class="cm-lab">Company</span><select class="cm-in" id="cm_entity"><option value="">Not for one company</option></select><span class="cm-hint" id="cm_entity_note" style="display:none"></span></div>
         <div class="cm-field"><span class="cm-lab">Due date</span><input class="cm-in" id="cm_due" type="date"></div>
         <div class="cm-field"><span class="cm-lab">Repeats every (months)</span><input class="cm-in" id="cm_renew" inputmode="numeric" placeholder="12 = every year · blank = does not repeat"><span class="cm-hint">When you mark it done, the next one is added for you.</span></div>
         <div class="cm-field"><span class="cm-lab">Remind me (days before)</span><input class="cm-in" id="cm_remind" inputmode="numeric" placeholder="blank = 30 days"><span class="cm-hint">How early it shows as "due soon".</span></div>
@@ -112,8 +112,8 @@
   function okMsg(t){ msg('<span class="ok">'+esc(t)+'</span>'); }
   function errMsg(t){ msg('<span class="err">'+esc(t)+'</span>'); }
   function find(id){ for(var i=0;i<ITEMS.length;i++){ if(String(ITEMS[i].id)===String(id)) return ITEMS[i]; } return null; }
-  function propName(id){ for(var i=0;i<PROPS.length;i++){ if(String(PROPS[i].id)===String(id)) return PROPS[i].address||'a property'; } return id?'a property':''; }
-  function entName(code){ for(var i=0;i<ENTITIES.length;i++){ if(ENTITIES[i].code===code) return ENTITIES[i].name||code; } return code||''; }
+  function propName(id){ for(var i=0;i<(PROPS||[]).length;i++){ if(String(PROPS[i].id)===String(id)) return PROPS[i].address||'a property'; } return id?'a property':''; }
+  function entName(code){ for(var i=0;i<(ENTITIES||[]).length;i++){ if(ENTITIES[i].code===code) return ENTITIES[i].name||code; } return code||''; }
   function prettyDate(s){ var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||'')); if(!m) return ''; return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+' '+(+m[3])+', '+m[1]; }
 
   function showOnly(which){
@@ -174,9 +174,23 @@
   }
   function renderAll(){ renderKpis(); renderRows(); }
 
-  function fillSelects(){
-    $('cm_property').innerHTML='<option value="">Not for one property</option>'+PROPS.map(function(p){ return '<option value="'+esc(p.id)+'">'+esc(p.address||'a property')+'</option>'; }).join('');
-    $('cm_entity').innerHTML='<option value="">Not for one company</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name||e.code)+'</option>'; }).join('');
+  /* PROPS / ENTITIES are null when that list could not be loaded: the picker is then disabled and
+     keeps the item's stored link, so an edit never clears it by accident. `cur` is the item being
+     edited (its stored property and company are always offered, selected). */
+  function fillSelects(cur){
+    cur = cur || {};
+    function fill(id, rows, cfg, failedNote){
+      var sel=$(id), note=$(id+'_note');
+      sel.innerHTML=CM.pickerOptions(rows, cfg);
+      sel.disabled=!rows;
+      note.textContent=rows?'':failedNote; note.style.display=rows?'none':'';
+    }
+    fill('cm_property', PROPS, { value:function(p){ return p.id; }, label:function(p){ return p.address||'a property'; },
+      blank:'Not for one property', current:cur.property_id, kept:'The property it is on now', failed:'Could not load your properties' },
+      'Could not load your properties, so this stays as it is. Reload the page to change it.');
+    fill('cm_entity', ENTITIES, { value:function(e){ return e.code; }, label:function(e){ return e.name||e.code; },
+      blank:'Not for one company', current:cur.entity_code, kept:cur.entity_code?entName(cur.entity_code):'', failed:'Could not load your companies' },
+      'Could not load your companies, so this stays as it is. Reload the page to change it.');
   }
 
   function readForm(){
@@ -186,12 +200,12 @@
   }
   function clearForm(){
     ['cm_item','cm_due','cm_renew','cm_remind','cm_notes'].forEach(function(id){ $(id).value=''; });
-    $('cm_kind').value=''; $('cm_status').value='open'; $('cm_property').value=''; $('cm_entity').value='';
-    EDITING=null; $('cmp-form-title').textContent='ADD AN ITEM'; $('cm-save').textContent='Save item'; $('cm-cancel').style.display='none';
+    $('cm_kind').value=''; $('cm_status').value='open';
+    EDITING=null; fillSelects(null); $('cm_property').value=''; $('cm_entity').value=''; $('cmp-form-title').textContent='ADD AN ITEM'; $('cm-save').textContent='Save item'; $('cm-cancel').style.display='none';
   }
   function startEdit(id){
     var it=find(id); if(!it) return;
-    EDITING=it;
+    EDITING=it; fillSelects(it);
     $('cm_item').value=it.item||''; $('cm_kind').value=it.kind||''; $('cm_status').value=it.status||'open';
     $('cm_property').value=it.property_id||''; $('cm_entity').value=it.entity_code||''; $('cm_due').value=it.due_date||'';
     $('cm_renew').value=CM.renewMonths(it)||''; var d=it.details||{};
@@ -215,7 +229,7 @@
 
   function save(){
     if(!isAuthed()){ errMsg('Please sign in first.'); return; }
-    var editing=EDITING, built=CM.buildPayload(readForm(), editing&&editing.details, !!editing);
+    var editing=EDITING, built=CM.buildPayload(readForm(), editing&&editing.details, !!editing, editing);
     if(built.error){ errMsg(built.error); return; }
     var btn=$('cm-save'); btn.disabled=true; msg('Saving…');
     var call = editing ? window.flCompliance.update(editing.id, built.payload) : window.flCompliance.create(built.payload);
@@ -233,6 +247,7 @@
 
   function changeStatus(sel){
     var id=sel.getAttribute('data-status-id'), before=find(id), val=sel.value;
+    sel.disabled=true;   // one change at a time; the row is redrawn when the answer comes
     window.flCompliance.update(id, {status:val}).then(function(res){
       if(!res.ok){ errMsg(CM.errorWords(res, isAuthed(), 'change the status of')); renderRows(); return; }
       for(var i=0;i<ITEMS.length;i++){ if(String(ITEMS[i].id)===String(id)){ ITEMS[i]=res.data; break; } }
@@ -265,19 +280,24 @@
     var s=ev.target; if(s&&s.matches&&s.matches('[data-status-id]')) changeStatus(s);
   });
 
-  function listOrEmpty(p){ return p.then(function(r){ return Array.isArray(r)?r:[]; }, function(){ return []; }); }
+  // a lookup list, or null when it could not be loaded (never a silent empty list)
+  function listOrNull(api){
+    if(!api) return Promise.resolve(null);
+    return Promise.resolve().then(function(){ return api.list(); })
+      .then(function(r){ return Array.isArray(r)?r:null; }, function(){ return null; });
+  }
   function load(){
     if(!isAuthed()){ showAuth(); return; }
     showOnly('live');
     return Promise.all([
       window.flCompliance.list(),
-      listOrEmpty(window.flProperties ? window.flProperties.list() : Promise.resolve([])),
-      listOrEmpty(window.flEntities ? window.flEntities.list() : Promise.resolve([]))
+      listOrNull(window.flProperties),
+      listOrNull(window.flEntities)
     ]).then(function(out){
       var res=out[0];
       if(!res.ok){ if(res.status===0 && !isAuthed()) showAuth(); else showLoadError(res); return; }
       ITEMS=Array.isArray(res.data)?res.data:[]; PROPS=out[1]; ENTITIES=out[2];
-      fillSelects(); renderAll();
+      fillSelects(EDITING); renderAll();
     });
   }
 
