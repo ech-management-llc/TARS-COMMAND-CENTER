@@ -55,7 +55,7 @@ function makeWorld(opts) {
   opts = opts || {};
   const localStorage = opts.storage || new FakeStorage();
   const listeners = {};
-  const server = { rows: {}, puts: [], tileFail: null, hires: [], hireAnswer: null, employees: null };
+  const server = { rows: {}, puts: [], putDelays: [], tileFail: null, hires: [], hireAnswer: null, employees: null };
   const els = {};
   const body = new FakeEl('body');
   const document = {
@@ -103,12 +103,16 @@ function makeWorld(opts) {
       const row = (server.rows[a] || {})[key];
       return row === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, data: { state: row } };
     },
+    // server.putDelays: ms to hold each PUT in turn before it is applied (a slow request finishes, and writes, last)
     put: async (key, state) => {
-      const a = whoami(); server.puts.push({ as: a, key, state: JSON.parse(JSON.stringify(state)) });
+      const a = whoami(), snap = JSON.parse(JSON.stringify(state));
+      server.puts.push({ as: a, key, state: snap });
+      const d = server.putDelays.length ? server.putDelays.shift() : 0;
+      if (d) await sleep(d);
       if (!a) return { ok: false, status: 401 };
       if (server.tileFail) return { ok: false, status: server.tileFail };
-      (server.rows[a] = server.rows[a] || {})[key] = JSON.parse(JSON.stringify(state));
-      return { ok: true, status: 200, data: { state } };
+      (server.rows[a] = server.rows[a] || {})[key] = snap;
+      return { ok: true, status: 200, data: { state: snap } };
     },
   };
   win.flQuinn = {
@@ -417,6 +421,58 @@ async function main() {
     const w2 = makeWorld({ storage });
     await w2.run('loadBoardSetup()');
     eq(w2.run('explored()'), false, 'after a reload the change is indeed gone (the account is the record)');
+  }
+
+  section('14. V1-1: PUTs of one key go out one after another, so a click made during the adoption PUT is kept');
+  {
+    const storage = new FakeStorage();
+    const w = makeWorld({ storage });
+    w.localStorage.setItem('fl_area_active_legal', 'true');
+    w.acts.signIn('user-r', 'r@rivergate.test');
+    w.server.putDelays = [200];                     // the adoption PUT is slow: unordered, it would land after the click
+    const p = w.run('loadBoardSetup()');
+    await sleep(20);
+    eq(w.server.puts.length, 1, 'the adoption PUT is out when the click is made');
+    const sp = w.run('setBoard(b => { b.explored = true; })');
+    await sleep(20);
+    eq(w.server.puts.length, 1, 'the click\'s PUT waits for the adoption PUT to answer');
+    const s = await sp;
+    eq(s, { ok: true }, 'the click is saved');
+    await p;
+    eq(w.server.puts.length, 2, 'both PUTs went out');
+    eq(w.server.puts[1] && w.server.puts[1].state.explored, true, 'the click went second');
+    ok(w.run('explored()') === true, 'the click stands on screen');
+    eq(w.server.rows['user-r'].board_setup, { v: 1, areas: { legal: { active: true, hire: null } }, explored: true, setup_complete: false }, 'the account holds the adopted setup AND the click');
+    const w2 = makeWorld({ storage });
+    w2.server.rows = w.server.rows;                 // the same account, next visit
+    const r2 = await w2.run('loadBoardSetup()');
+    eq(r2 && r2.source, 'server', 'the next visit reads the account');
+    eq(w2.run('explored()'), true, 'and the click is still there');
+    eq(legacyKeys(w2), [], 'the old keys are gone');
+  }
+  {
+    // the same for view edits: two commands within one round trip land in the order they were given
+    const w = makeWorld();
+    w.acts.signIn('user-s', 's@rivergate.test');
+    w.server.putDelays = [150, 0];
+    const a = w.run('FLState.saveNow("view_k", "fl_view_k_v1", { ops: [1] })');
+    const b = w.run('FLState.saveNow("view_k", "fl_view_k_v1", { ops: [1, 2] })');
+    const ra = await a, rb = await b;
+    ok(ra.ok === true && rb.ok === true, 'both are saved');
+    eq(w.server.puts.map(x => x.state.ops.length), [1, 2], 'sent in order');
+    eq(w.server.rows['user-s'].view_k, { ops: [1, 2] }, 'the account holds the last command');
+    // a PUT waiting its turn is never sent as someone else
+    const v = makeWorld();
+    v.acts.signIn('user-t', 't@rivergate.test');
+    v.server.putDelays = [100];
+    const c = v.run('FLState.saveNow("view_k", "fl_view_k_v1", { ops: [1] })');
+    const d = v.run('FLState.saveNow("view_k", "fl_view_k_v1", { ops: [9] })');
+    await sleep(20);
+    v.acts.signIn('user-u', 'u@rivergate.test');
+    await c; const rd = await d;
+    eq(v.server.puts.length, 1, 'the waiting PUT was not sent once another person signed in');
+    eq(rd, { ok: false, status: 0, local: true }, 'and it says it did not reach the account');
+    eq(v.server.rows['user-u'], undefined, 'nothing reached the new person\'s account');
   }
 
   section('8. TD-101: the role is the server\'s, never a saved or default "owner"');

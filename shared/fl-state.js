@@ -233,6 +233,11 @@
   // written at once, any queued PUT for the key is dropped (this value supersedes it), and the PUT's answer comes back:
   //   { ok:true, status }            the account has it
   //   { ok:false, status, local:true } signed out (status 0, no request) or refused / unreachable — browser copy only
+  // One key's PUTs go out one after another (V1-1): each is sent only once the previous one for that key has answered,
+  // so the server applies them in the order they were made and the last change made is the one the account keeps (two
+  // concurrent PUTs could otherwise land in either order — e.g. the adoption PUT finishing after a click made during it).
+  // A PUT waiting its turn is sent only if the person it was made as is still the one signed in.
+  var chains = {};     // key -> settles when the last PUT sent through saveNow for that key has answered
   async function saveNow(key, lsKey, value) {
     reconcile();
     if (lsKey) lsSet(lsKey, value);
@@ -241,11 +246,20 @@
     delete queued[key]; delete queuedAs[key];
     if (!authed() || !api()) return { ok: false, status: 0, local: true };
     var as = account();
-    var r = null;
-    try { r = await flTileState.put(key, value); } catch (e) { r = null; }
-    if (account() !== as) return { ok: false, status: 0, local: true };
-    if (r && r.ok) return { ok: true, status: r.status || 200 };
-    return { ok: false, status: (r && r.status) || 0, local: true };
+    var body = value;
+    try { body = JSON.parse(JSON.stringify(value)); } catch (e) { body = value; }   // what was made now, not a later edit
+    var prev = chains[key] || Promise.resolve();
+    var mine = prev.then(function () {
+      if (account() !== as) return null;                // made as one person, never sent as another
+      return Promise.resolve().then(function () { return flTileState.put(key, body); })
+        .then(function (r) { return r || { ok: false, status: 0 }; }, function () { return { ok: false, status: 0 }; });
+    });
+    chains[key] = mine;
+    var r = await mine;
+    if (chains[key] === mine) delete chains[key];
+    if (!r || account() !== as) return { ok: false, status: 0, local: true };
+    if (r.ok) return { ok: true, status: r.status || 200 };
+    return { ok: false, status: r.status || 0, local: true };
   }
 
   function flush() {
