@@ -332,7 +332,12 @@
       var s = r ? r.status : 0;
       if(s===0) return signedIn() ? 'No answer came back from the server — check your connection and try again. Nothing was '+verb+'.' : 'Your session ended — sign in again. Nothing was '+verb+'.';
       if(s===401) return 'Your session ended — sign in again. Nothing was '+verb+'.';
-      if(s===403) return 'You do not have permission to do that here (view-only access, or the owner has not given you this company). Nothing was '+verb+'.';
+      if(s===403){
+        // the API's own plain sentence when it refuses an actual cost this person may not enter or remove
+        var d = r && r.data && r.data.detail;
+        if(typeof d==='string' && /access to financial figures/.test(d)) return d;
+        return 'You do not have permission to do that here (view-only access, or the owner has not given you this company). Nothing was '+verb+'.';
+      }
       if(s===404) return 'That record is no longer there (it may have been deleted). Nothing was '+verb+'.';
       if(s===422) return 'Some of the details were not accepted'+detailOf(r)+'. Nothing was '+verb+'.';
       if(s===503) return 'This needs a database update that has not been applied yet. Nothing was '+verb+'.';
@@ -401,7 +406,16 @@
       $('rp_entity').innerHTML = '<option value="">— not tied to a company (only you will see it) —</option>'+ENTITIES.map(function(e){
         return '<option value="'+esc(e.code)+'">'+esc(e.name||e.code)+' ('+esc(e.code)+')</option>'; }).join('');
     }
-    function actualsHidden(){ return !!(ROLL && ROLL.amounts_visible===false); }
+    // Whether this person may see (and enter) hand-entered actuals. Every project the API returns says so
+    // (actuals_visible), so the answer does not wait on the roll-up loading — or fail with it. Clearance is the
+    // person's, not the project's, so a new project reads it off any listed one. Not known at all (no project
+    // yet): the box is offered, and the API refuses a figure it will not keep in plain words (never a quiet drop).
+    function actualsHidden(){
+      if(ROLL && ROLL.amounts_visible===false) return true;
+      if(CUR && typeof CUR.actuals_visible==='boolean') return !CUR.actuals_visible;
+      for(var i=0;i<PROJECTS.length;i++){ if(PROJECTS[i] && typeof PROJECTS[i].actuals_visible==='boolean') return !PROJECTS[i].actuals_visible; }
+      return false;
+    }
     function renderLines(){
       var hidden = actualsHidden();
       $('rp-lines').innerHTML = LINE_ROWS.map(function(r, i){
@@ -581,8 +595,14 @@
       if(CUR.entity_code) w.entity_code = CUR.entity_code;
       return w;
     }
+    // one Seed run and one Add job request at a time: a second click while one runs does nothing
+    var BUSY = { seed:false, job:false };
+    function setBusy(kind, act, on){
+      BUSY[kind] = on;
+      var b = document.querySelector('[data-act="'+act+'"]'); if(b) b.disabled = on;
+    }
     function addJob(){
-      if(!CUR) return;
+      if(!CUR || BUSY.job) return;
       var summary = $('rj_summary').value.trim();
       if(!summary){ setMsg('rj-msg', '<span class="err">Say what needs doing first.</span>'); return; }
       var cost = R.parseMoney($('rj_cost').value);
@@ -592,31 +612,50 @@
       if(cost.value!==null) w.est_cost = cost.value;
       if($('rj_due').value) w.due = $('rj_due').value;
       setMsg('rj-msg', 'Adding…');
+      setBusy('job', 'add-job', true);
       R.addJob(w).then(function(r){
+        setBusy('job', 'add-job', false);
         if(!r || !r.ok){ setMsg('rj-msg', '<span class="err">'+esc(failWords(r,'added'))+'</span>'); return; }
         $('rj_summary').value=''; $('rj_cost').value=''; $('rj_due').value='';
         setMsg('rj-msg', '<span class="ok">✓ Job added.</span>');
         loadDetail();
       });
     }
+    // "Seed line items": the plan is built from a FRESH read of the project's jobs, never from the list on screen
+    // (which may still be loading, or may have failed to load) — a line that already has a job never gets a second.
+    // If the jobs cannot be read, nothing is opened.
     function seed(){
-      if(!CUR) return;
-      var plan = R.seedPlan(CUR, JOBS);
-      if(!plan.length){
-        var hasLines = CUR.details && Array.isArray(CUR.details.lines) && CUR.details.lines.length;
-        setMsg('rj-msg', hasLines ? 'Every saved budget line already has a job. Nothing new was opened.' : 'This project has no saved budget lines yet. Add lines and save the project first.');
-        return;
-      }
-      setMsg('rj-msg', 'Opening '+plan.length+' job'+(plan.length===1?'':'s')+'…');
-      var made = 0, bad = null, i = 0;
-      (function next(){
-        if(i>=plan.length){
-          setMsg('rj-msg', bad ? '<span class="err">'+made+' of '+plan.length+' jobs opened. '+esc(failWords(bad,'opened for the rest'))+'</span>'
-                               : '<span class="ok">✓ '+made+' job'+(made===1?'':'s')+' opened from the budget lines</span> (estimates carried as estimated cost; no money moved).');
-          loadDetail(); return;
+      if(!CUR || BUSY.seed) return;
+      var p = CUR;
+      setBusy('seed', 'seed', true);
+      setMsg('rj-msg', 'Checking which budget lines already have a job…');
+      R.jobs(p.id).then(function(jr){
+        if(!jr || !jr.ok || !Array.isArray(jr.data)){
+          setBusy('seed', 'seed', false);
+          if(CUR===p) setMsg('rj-msg', '<span class="err">Could not check which budget lines already have a job, so no job was opened (this keeps a line from getting a second job). '+esc(failWords(jr,'opened'))+'</span>');
+          return;
         }
-        R.addJob(plan[i++]).then(function(r){ if(r && r.ok) made++; else if(!bad) bad = r || {status:0}; next(); });
-      })();
+        if(CUR===p) JOBS = jr.data;
+        var plan = R.seedPlan(p, jr.data);
+        if(!plan.length){
+          setBusy('seed', 'seed', false);
+          var hasLines = p.details && Array.isArray(p.details.lines) && p.details.lines.length;
+          if(CUR===p) setMsg('rj-msg', hasLines ? 'Every saved budget line already has a job. Nothing new was opened.' : 'This project has no saved budget lines yet. Add lines and save the project first.');
+          return;
+        }
+        setMsg('rj-msg', 'Opening '+plan.length+' job'+(plan.length===1?'':'s')+'…');
+        var made = 0, bad = null, i = 0;
+        (function next(){
+          if(i>=plan.length){
+            setBusy('seed', 'seed', false);
+            if(CUR!==p) return;                              // another project was opened meanwhile
+            setMsg('rj-msg', bad ? '<span class="err">'+made+' of '+plan.length+' jobs opened. '+esc(failWords(bad,'opened for the rest'))+'</span>'
+                                 : '<span class="ok">✓ '+made+' job'+(made===1?'':'s')+' opened from the budget lines</span> (estimates carried as estimated cost; no money moved).');
+            loadDetail(); return;
+          }
+          R.addJob(plan[i++]).then(function(r){ if(r && r.ok) made++; else if(!bad) bad = r || {status:0}; next(); });
+        })();
+      });
     }
     function sendToAnalyzer(){
       if(!CUR) return;

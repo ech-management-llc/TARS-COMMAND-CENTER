@@ -145,7 +145,7 @@ async function main() {
           calls.push({ m, p, b });
           const h = (opts.routes || {})[m + ' ' + p];
           if (!h) return { ok: false, status: 404, data: { detail: 'Not Found' } };
-          const r = typeof h === 'function' ? h(b) : h;
+          const r = await (typeof h === 'function' ? h(b) : h);   // a handler may answer later (a promise)
           return { ok: r.status >= 200 && r.status < 300, status: r.status, data: r.body };
         }
       },
@@ -255,6 +255,62 @@ async function main() {
     eq(posted.length, 2, 'a job with no description is not sent');
   }
 
+  section('4b. Seed and Add job never open a job twice (C-1)');
+  {
+    // both lines already have a job
+    const BOTH = [JOBS[0], { id: 'j-tile', status: 'open', reno_project_id: P1, details: { summary: 'Tile', reno_line_id: 'tile' } }];
+    const jobsPath = 'GET /api/work-orders?reno_project_id=' + P1;
+    const postTo = (posted) => (b) => { posted.push(b); return { status: 201, body: Object.assign({ id: 'new-' + posted.length }, b) }; };
+
+    // (A) the jobs read failed: Seed re-reads, and opens nothing while the jobs cannot be read
+    let p1 = [];
+    const a = await boot({ routes: liveRoutes({ [jobsPath]: { status: 500, body: { detail: 'x' } }, 'POST /api/work-orders': postTo(p1) }) });
+    await a.click(a.doc.querySelector('[data-act="open"]'));
+    await a.click(a.doc.querySelector('[data-act="seed"]'));
+    eq(p1.length, 0, 'jobs read failed: no job is opened');
+    ok(/no job was opened/.test(a.text('rj-msg')) && /second job/.test(a.text('rj-msg')), 'and it says why: ' + a.text('rj-msg'));
+    ok(!a.doc.querySelector('[data-act="seed"]').disabled, 'Seed can be tried again');
+
+    // (A2) the screen's jobs read failed but the jobs are there by the time Seed is clicked
+    let failFirst = true, p2 = [];
+    const a2 = await boot({ routes: liveRoutes({ [jobsPath]: () => { if (failFirst) { failFirst = false; return { status: 500, body: {} }; } return { status: 200, body: BOTH }; },
+      'POST /api/work-orders': postTo(p2) }) });
+    await a2.click(a2.doc.querySelector('[data-act="open"]'));
+    await a2.click(a2.doc.querySelector('[data-act="seed"]'));
+    eq(p2.length, 0, 'a failed screen read is not taken as "no jobs": the fresh read finds both lines seeded');
+    ok(/already has a job/.test(a2.text('rj-msg')), 'and it says every line already has a job: ' + a2.text('rj-msg'));
+
+    // (B) Seed clicked while the screen's jobs read is still pending
+    let release = null, p3 = [], n = 0;
+    const b = await boot({ routes: liveRoutes({ [jobsPath]: () => { n++; if (n === 1) return new Promise(res => { release = () => res({ status: 200, body: BOTH }); }); return { status: 200, body: BOTH }; },
+      'POST /api/work-orders': postTo(p3) }) });
+    await b.click(b.doc.querySelector('[data-act="open"]'));
+    await b.click(b.doc.querySelector('[data-act="seed"]'));
+    eq(p3.length, 0, 'Seed before the jobs arrive opens nothing twice');
+    if (release) release();
+    await settle();
+
+    // (C) a double-click on Seed runs once
+    const p4 = [];
+    const c = await boot({ routes: liveRoutes({ 'POST /api/work-orders': postTo(p4) }) });
+    await c.click(c.doc.querySelector('[data-act="open"]'));
+    const seedBtn = c.doc.querySelector('[data-act="seed"]');
+    seedBtn.click(); seedBtn.click();
+    await settle(20);
+    eq(p4.map(x => x.details.reno_line_id), ['tile'], 'a double-click on Seed opens the job once');
+
+    // (D) a double-click on Add job adds it once
+    const p5 = [];
+    const d = await boot({ routes: liveRoutes({ 'POST /api/work-orders': postTo(p5) }) });
+    await d.click(d.doc.querySelector('[data-act="open"]'));
+    d.$('rj_summary').value = 'Patch drywall';
+    const addBtn = d.doc.querySelector('[data-act="add-job"]');
+    addBtn.click(); addBtn.click();
+    await settle(20);
+    eq(p5.length, 1, 'a double-click on Add job adds one job');
+    ok(!addBtn.disabled, 'and the button is usable again afterwards');
+  }
+
   section('5. withheld actuals and a missing database update');
   {
     const hidden = Object.assign({}, ROLLUP, { amounts_visible: false, actual_total: null, paid_total: null, unpaid_total: null, variance: null,
@@ -269,6 +325,45 @@ async function main() {
     const g = await boot({ routes: liveRoutes({ ['GET /api/reno-projects/' + P1 + '/rollup']: { status: 503, body: { detail: 'x' } } }) });
     await g.click(g.doc.querySelector('[data-act="open"]'));
     ok(/database update that has not been applied yet/.test(g.text('rp-rollup')), 'a 503 roll-up says the database update is missing');
+  }
+
+  section('5b. clearance comes from the project, not the roll-up (C-4, S-3)');
+  {
+    const UNCLEARED = Object.assign({}, PROJECT, { actuals_visible: false,
+      details: { lines: PROJECT.details.lines.map(l => Object.assign({}, l, { actual_override: null })) } });
+    const actualBoxes = (w) => Array.from(w.doc.querySelectorAll('#rp-lines input[data-line="actual"]'));
+    // the roll-up never loads (503): the boxes are still closed for this person
+    let pending = null;
+    const patches = [];
+    const w = await boot({ routes: liveRoutes({ 'GET /api/reno-projects': { status: 200, body: [UNCLEARED] },
+      ['GET /api/reno-projects/' + P1 + '/rollup']: () => new Promise(res => { pending = res; }),
+      ['PATCH /api/reno-projects/' + P1]: (b) => { patches.push(b); return { status: 200, body: Object.assign({}, UNCLEARED, b) }; } }) });
+    await w.click(w.doc.querySelector('[data-act="open"]'));
+    ok(actualBoxes(w).length === 2 && actualBoxes(w).every(i => i.disabled), 'while the roll-up is loading, the actual boxes are closed');
+    await w.click(w.doc.querySelector('[data-act="save"]'));
+    eq(patches.length, 1, 'saved once');
+    ok(patches[0].details.lines.every(l => !('actual_override' in l)), 'no actual is sent by a person who cannot see them');
+    pending({ status: 503, body: { detail: 'x' } });
+    await settle();
+    ok(actualBoxes(w).every(i => i.disabled), 'a failed roll-up does not open them either');
+    // a new project reads the person's clearance off the listed one
+    await w.click(w.doc.querySelector('[data-act="new"]'));
+    ok(actualBoxes(w).every(i => i.disabled), 'a new project: closed too (clearance is the person\'s)');
+    // a cleared person keeps them open even when the roll-up fails
+    const cl = await boot({ routes: liveRoutes({ 'GET /api/reno-projects': { status: 200, body: [Object.assign({}, PROJECT, { actuals_visible: true })] },
+      ['GET /api/reno-projects/' + P1 + '/rollup']: { status: 503, body: { detail: 'x' } } }) });
+    await cl.click(cl.doc.querySelector('[data-act="open"]'));
+    ok(actualBoxes(cl).every(i => !i.disabled) && actualBoxes(cl)[1].value === '2500', 'cleared: open, with the entered figure');
+    // nothing known yet (no project listed): the API refuses an actual it will not keep, and the tile says so
+    const refusal = 'Actual costs can only be entered or changed by someone with access to financial figures. Nothing was saved.';
+    const e = await boot({ routes: { 'GET /api/reno-projects': { status: 200, body: [] },
+      'POST /api/reno-projects': { status: 403, body: { detail: refusal } } } });
+    await e.click(e.doc.querySelector('[data-act="new"]'));
+    e.$('rp_name').value = 'Porch';
+    e.doc.querySelector('#rp-lines input[data-line="label"]').value = 'Boards';
+    e.doc.querySelector('#rp-lines input[data-line="actual"]').value = '900';
+    await e.click(e.doc.querySelector('[data-act="save"]'));
+    ok(e.text('rp-msg').indexOf(refusal) >= 0 && !/Saved\./.test(e.text('rp-msg')), 'the refusal is shown in plain words, never "Saved": ' + e.text('rp-msg'));
   }
 
   section('6. saving a new project and deep-linking one');
