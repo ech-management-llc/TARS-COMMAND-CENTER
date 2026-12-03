@@ -6,7 +6,7 @@
 <title>Inbox — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-/* ── inbox v2 (pass #5) ── */
+/* ── inbox v3 (W2-32: texts, attachments, tour proposals, held drafts) ── */
 .split{display:flex;gap:12px;align-items:flex-start}
 .msgs{width:300px;flex-shrink:0}
 .msg{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:7px;cursor:pointer;font-size:12px}
@@ -15,10 +15,9 @@
 .msg .from{font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:6px}
 .msg .pv{color:var(--mut);font-size:11px;margin-top:2px}
 .srcpill2{font-size:9px;font-weight:800;border-radius:5px;padding:1px 6px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
-.srcpill2.zillow{color:#60a5fa;border-color:#2a4a78}
-.srcpill2.realtor{color:#f87171;border-color:#5a1f1f}
-.srcpill2.rentredi{color:#34d399;border-color:#1c4d3e}
 .srcpill2.email{color:#fbbf24;border-color:#54470f}
+.srcpill2.text{color:#34d399;border-color:#1c4d3e}
+.srcpill2.new{color:#60a5fa;border-color:#2a4a78}
 .impb{font-size:9px;font-weight:800;border-radius:5px;padding:1px 6px;border:1px solid;white-space:nowrap}
 .impb.vip{color:#c4b5fd;border-color:#5b4b8a;background:rgba(139,127,240,.12)}
 .impb.keyword{color:#fbbf24;border-color:#54470f}.impb.starred{color:#fbbf24;border-color:#54470f}
@@ -31,18 +30,22 @@
 .flowbox{flex:1;min-width:0}
 .step{display:flex;gap:9px;margin-bottom:10px;align-items:flex-start}
 .step .av{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
-.av.nadia{background:var(--purplebg);color:var(--purple);border:1px solid var(--purpleln)}
+.av.quinn{background:var(--purplebg);color:var(--purple);border:1px solid var(--purpleln)}
 .av.sys{background:var(--surf2);color:var(--dim);border:1px solid var(--line)}
 .step .bub{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.5;max-width:520px}
 .step .who{font-size:10px;font-weight:800;color:var(--dim);margin-bottom:2px;letter-spacing:.4px}
 .bub.sms{background:#0d1f16;border-color:var(--greenln)}
-.bub.draft{border-style:dashed;border-color:var(--yellowln)}
-.bub .slot{display:inline-block;background:var(--surf);border:1px solid var(--blue);color:var(--blue);font-weight:700;border-radius:7px;padding:2px 8px;margin:3px 4px 0 0;font-size:11px}
-.draftb{font-size:9px;font-weight:800;border-radius:4px;padding:1px 6px;background:var(--yellowbg);color:var(--yellow);border:1px solid var(--yellowln);margin-left:6px}
-.flowctl{display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap}
-.fbtn2{background:var(--surf2);border:1px solid var(--line);color:var(--mut);font-size:12px;font-weight:700;padding:7px 13px;border-radius:18px;cursor:pointer}
+.fbtn2{background:var(--surf2);border:1px solid var(--line);color:var(--mut);font-size:12px;font-weight:700;padding:7px 13px;border-radius:18px;cursor:pointer;font-family:inherit}
 .fbtn2.pri{background:var(--green);border-color:var(--green);color:#06150f}
-.fbtn2.appr{background:var(--yellowbg);border-color:var(--yellowln);color:var(--yellow)}
+.fbtn2[disabled]{opacity:.6;cursor:default}
+.act{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12px}
+.act .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+.act input,.act select,.act textarea{background:var(--surf);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:6px 9px;font:inherit;font-size:12px}
+.act textarea{width:100%;min-height:80px;box-sizing:border-box;resize:vertical}
+.att{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.att:first-of-type{border-top:0}
+.att .nm{font-weight:700;word-break:break-all}
+.ok{color:var(--green)} .err{color:var(--red,#f87171)}
 @media(max-width:760px){ .split{flex-direction:column} .msgs{width:100%} }
 </style>
 </head>
@@ -51,7 +54,7 @@
   <div class="art-head">✉️ Inbox — all locations</div>
 
   <div class="preview-banner" id="inbox-banner">
-    <b>No messages yet.</b> Your inbox is not connected, so there is nothing to show. Messages appear here once you connect an account — see <button class="xref" type="button" onclick="flOpen('connections')" title="Open Connections">Connections</button>. Nothing on this screen sends anything.
+    <b>No mail yet.</b> Your email is not connected, so there is no mail to show. Mail appears here once you connect an account — see <button class="xref" type="button" data-open="connections" title="Open Connections">Connections</button>. Nothing on this screen sends anything.
   </div>
 
   <div id="imp-host" style="display:none"></div>
@@ -59,8 +62,9 @@
   <div class="card" data-view-section="messages">
     <div class="split">
       <div class="msgs">
-        <div class="section-label">INCOMING — all linked accounts, one place</div>
+        <div class="section-label">INCOMING — mail and texts, one place</div>
         <div id="msglist"></div>
+        <div class="small dim" id="lead-note" style="margin-top:6px"></div>
       </div>
       <div class="flowbox">
         <div class="row-sb" style="margin-bottom:10px">
@@ -72,7 +76,7 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">When connected: tenant messages route to <button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance">Maintenance</button> · bank messages route to <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financial Dashboard">Financials</button> · screening hand-off via <button class="xref" type="button" onclick="flOpen('tenant-screening')" title="Open Tenant Screening">Screening</button>.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Tours you propose here wait for approval on <button class="xref" type="button" data-open="calendar" title="Open Calendar">Calendar</button> · attachments you file go to <button class="xref" type="button" data-open="sensitive-documents" title="Open Sensitive Documents">Sensitive Documents</button> until Quinn sorts them · replies are held as drafts and never sent from here.</div>
 </div>
 
 <!-- shared scripts BEFORE the tile script (TD-264): a fetch callback below can run while a later blocking
@@ -81,11 +85,23 @@
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script>
-  // No sample inbox and no scripted walkthrough: the old preview used made-up messages, booked fake
-  // tours into the calendar overlay and showed "sent" for texts that were never sent. Until an
-  // account is connected the tile says so plainly (bootEmpty). Outbound sending is not built here.
+  // W2-32. What this screen does, all of it real:
+  //   · mail     — the connected Gmail inbox, read-only (metadata + snippet); a message's attachments
+  //                can be filed to documents (POST /api/google/inbox/file-attachment).
+  //   · texts    — texts from numbers that are not on the team list (GET /api/sms/leads); the owner can
+  //                mark one seen or archive it (PATCH /api/sms/leads/{id}).
+  //   · tours    — "Propose a tour" drafts a calendar event into the approval queue (POST
+  //                /api/calendar/propose). Nothing is booked until a person approves it.
+  //   · replies  — held drafts only, saved to this person's account (tile state). Nothing is ever sent:
+  //                Gmail and Twilio sending are not built on this screen.
+  // There is no sample inbox, no scripted walkthrough and no "auto dispatch" switch.
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  // Every cross-tile button carries data-open="<tile id>" (no data in an inline handler).
+  document.addEventListener('click', function(e){
+    var b=e.target && e.target.closest ? e.target.closest('[data-open]') : null;
+    if(b){ flOpen(b.getAttribute('data-open')); }
+  });
 
   // In-tile view config from the core: show/hide sections. Never touches data.
   var viewOps=[];
@@ -100,15 +116,32 @@
   }
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
 
-  /* ── LIVE Gmail (Google connector, brief 2026-07-11) ──
-     When the tenant's Google connection is live, the INCOMING list shows the REAL mailbox
-     (read-only: metadata + snippet, click-through to Gmail to act). When it isn't, the tile
-     shows an honest empty state (bootEmpty) — nothing fakes a live connection. */
-  var GMSGS=[], gSel=null;
+  /* ── the API calls this tile makes, all through the shared status-carrying helper (flApi.callX) ── */
+  function apiReady(){ return !!(window.flApi && flApi.callX && flApi.authed && flApi.authed()); }
+  var inboxApi = {
+    leads: function(){ return flApi.callX('GET', '/api/sms/leads'); },
+    setLeadStatus: function(id, status){
+      return flApi.callX('PATCH', '/api/sms/leads/'+encodeURIComponent(id), { status: status });
+    },
+    message: function(id){ return flApi.callX('GET', '/api/google/inbox/'+encodeURIComponent(id)); },
+    fileAttachment: function(messageId, partId){
+      return flApi.callX('POST', '/api/google/inbox/file-attachment', { message_id: messageId, part_id: partId });
+    },
+    proposeTour: function(body){ return flApi.callX('POST', '/api/calendar/propose', body); },
+  };
+
+  /* ── state ── */
+  var GMSGS=[];          // live Gmail messages (summary shape)
+  var LEADS=[];          // texts from unknown numbers
+  var MAIL_LIVE=false;   // the mailbox answered
+  var SEL=null;          // { kind:'mail'|'text', id }
+  var DRAFTS={};         // 'mail:<id>' | 'text:<id>' -> { text, updated_at }
+  var DRAFT_KEY='inbox_reply_drafts', DRAFT_LS='fl_inbox_reply_drafts_v1', DRAFT_MAX=50, DRAFT_CHARS=4000;
   // Build 3: the caller's importance rules (loaded from the server). Client-side steer mirrors
   // the server's email_ranking.steer for BADGING only — the authoritative float is server-side
   // in the Brief. { vips:[], keywords:[], use_gmail_signals:bool }
   var GCFG={ vips:[], keywords:[], use_gmail_signals:true };
+
   function impBadge(m){
     var frm=String(m.from||'').toLowerCase();
     var em=(/(<([^>]+)>)/.exec(frm)||[])[2] || frm; em=em.trim();
@@ -125,19 +158,296 @@
     return '';
   }
   var IMP_LABEL={ vip:'VIP', keyword:'KEYWORD', starred:'★', important:'IMPORTANT' };
-  function renderGmailList(){
+  function shortFrom(f){ var m=/^\s*"?([^"<]*)"?\s*</.exec(String(f||'')); return (m&&m[1].trim())||String(f||'').split('@')[0]; }
+  function when(iso){ var d=new Date(iso); return isNaN(d.getTime()) ? String(iso||'') : d.toLocaleString(); }
+  function sizeText(n){ n=Number(n)||0; if(n>=1048576) return (n/1048576).toFixed(1)+' MB'; if(n>=1024) return Math.round(n/1024)+' KB'; return n+' bytes'; }
+  function textHtml(s){ return esc(s).replace(/\n/g,'<br>'); }
+
+  /* ── the INCOMING list: unarchived texts first (newest first, as the server sends them), then mail ── */
+  function visibleLeads(){ return LEADS.filter(function(l){ return l && l.status!=='archived'; }); }
+  function mailOrder(){
     // pinned (rule/signal-matched) first, then the rest — mirrors the Brief's float, honestly
     var order=GMSGS.map(function(m,i){ return {m:m,i:i,b:impBadge(m)}; });
-    order.sort(function(a,b){ return (b.b?1:0)-(a.b?1:0); });
-    document.getElementById('msglist').innerHTML = order.map(function(o){
-      var m=o.m, i=o.i;
+    order.sort(function(a,b){ return ((b.b?1:0)-(a.b?1:0)) || (a.i-b.i); });
+    return order;
+  }
+  function isSel(kind, id){ return !!SEL && SEL.kind===kind && String(SEL.id)===String(id); }
+  function renderList(){
+    var html='';
+    visibleLeads().forEach(function(l){
+      html+='<div class="msg'+(isSel('text',l.id)?' sel':'')+'" data-kind="text" data-id="'+esc(l.id)+'">'+
+        '<div class="from">'+esc(l.from_phone||'Unknown number')+' <span>'+
+        (l.status==='new'?'<span class="srcpill2 new">NEW</span> ':'')+'<span class="srcpill2 text">TEXT</span></span></div>'+
+        '<div class="pv">'+esc(String(l.body||'').slice(0,140))+'</div></div>';
+    });
+    mailOrder().forEach(function(o){
+      var m=o.m;
       var unread = m.unread ? '<span class="srcpill2 email">UNREAD</span>' : '<span class="srcpill2">READ</span>';
       var imp = o.b ? ' <span class="impb '+o.b+'">'+IMP_LABEL[o.b]+'</span>' : '';
-      return '<div class="msg'+(i===gSel?' sel':'')+'" onclick="selectGmail('+i+')">'+
+      html+='<div class="msg'+(isSel('mail',m.id)?' sel':'')+'" data-kind="mail" data-id="'+esc(m.id)+'">'+
         '<div class="from">'+esc(shortFrom(m.from))+' <span>'+imp+unread+'</span></div>'+
         '<div class="pv"><b>'+esc(m.subject||'')+'</b> — '+esc(m.snippet||'')+'</div></div>';
-    }).join('') || '<div class="muted small">Inbox is empty.</div>';
+    });
+    document.getElementById('msglist').innerHTML = html ||
+      ('<div class="muted small">'+(MAIL_LIVE?'Inbox is empty.':'No messages yet.')+'</div>');
   }
+  document.getElementById('msglist').addEventListener('click', function(e){
+    var row=e.target && e.target.closest ? e.target.closest('.msg[data-kind]') : null;
+    if(!row) return;
+    var kind=row.getAttribute('data-kind'), id=row.getAttribute('data-id');
+    if(kind==='text') selectText(id); else if(kind==='mail') selectMail(id);
+  });
+  function findLead(id){ for(var i=0;i<LEADS.length;i++){ if(String(LEADS[i].id)===String(id)) return LEADS[i]; } return null; }
+  function findMail(id){ for(var i=0;i<GMSGS.length;i++){ if(String(GMSGS[i].id)===String(id)) return GMSGS[i]; } return null; }
+  function showNothingSelected(){
+    document.getElementById('flowtitle').textContent='MESSAGE';
+    document.getElementById('flowctl').style.display='none';
+    var any = visibleLeads().length || GMSGS.length;
+    document.getElementById('flow').innerHTML='<div class="muted small">'+
+      (any ? 'Pick a message to read it here.' : 'Messages show here once your email is connected or a text arrives.')+'</div>';
+  }
+
+  /* ── tour proposal: a calendar draft for approval, never a booking ── */
+  var TOUR_LENGTHS=[30,45,60];
+  // Pure: the POST /api/calendar/propose body for a tour, or { error } in plain words.
+  // fields = { date:'YYYY-MM-DD', time:'HH:MM', minutes, place }, who = the person, nowMs = clock.
+  function tourRequest(fields, who, about, nowMs){
+    fields=fields||{};
+    var date=String(fields.date||'').trim(), time=String(fields.time||'').trim();
+    if(!date || !time) return { error:'Pick a date and a time for the tour.' };
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return { error:'That date or time is not valid.' };
+    var start=new Date(date+'T'+time+':00');
+    if(isNaN(start.getTime())) return { error:'That date or time is not valid.' };
+    if(start.getTime() <= (nowMs==null?Date.now():nowMs)) return { error:'Pick a time in the future.' };
+    var mins=Number(fields.minutes);
+    if(TOUR_LENGTHS.indexOf(mins)<0) return { error:'Pick a tour length.' };
+    var end=new Date(start.getTime()+mins*60000);
+    var name=String(who||'').trim().slice(0,80) || 'prospect';
+    var body={ summary:'Tour with '+name, start_iso:start.toISOString(), end_iso:end.toISOString(),
+      description:('Proposed from the Inbox'+(about?(' — '+String(about).slice(0,300)):'')+'.'),
+      source:'inbox', target:'fl' };
+    var place=String(fields.place||'').trim();
+    if(place) body.location=place.slice(0,500);
+    return { body: body };
+  }
+  function tourResultText(r){
+    if(r && r.ok) return { ok:true, html:'Tour proposed. It waits for approval on <button class="xref" type="button" data-open="calendar" title="Open Calendar">Calendar</button> — nothing is booked and nobody is told until someone approves it.' };
+    var st=r&&r.status;
+    if(st===403) return { ok:false, html:'Your sign-in cannot propose calendar events (it needs a company account). Nothing was booked.' };
+    if(st===422) return { ok:false, html:'The calendar did not accept that date and time. Nothing was booked.' };
+    if(st===0) return { ok:false, html:'You are signed out or offline. Nothing was booked.' };
+    return { ok:false, html:'Could not propose the tour'+(st?(' ('+esc(st)+')'):'')+'. Nothing was booked.' };
+  }
+  function tourPanel(){
+    return '<div class="act" id="tour-panel"><div class="section-label" style="margin:0">PROPOSE A TOUR</div>'+
+      '<div class="row"><input type="date" id="tour-date" aria-label="Tour date"><input type="time" id="tour-time" aria-label="Tour time">'+
+      '<select id="tour-len" aria-label="Tour length"><option value="30" selected>30 min</option><option value="45">45 min</option><option value="60">60 min</option></select>'+
+      '<input type="text" id="tour-where" placeholder="Where (optional)" aria-label="Where" maxlength="500"></div>'+
+      '<div class="row"><button type="button" class="fbtn2 pri" id="tour-go">Propose tour</button><span class="small" id="tour-msg"></span></div>'+
+      '<div class="small dim" style="margin-top:6px">Proposing puts the tour in the approval queue. Nothing goes on the calendar, and nobody is told, until a person approves it.</div></div>';
+  }
+
+  /* ── held reply drafts: saved to this person's account, never sent ── */
+  function draftKey(kind, id){ return kind+':'+id; }
+  // Pure: the drafts map after holding `text` under `key` (blank text removes it); keeps the newest DRAFT_MAX.
+  function holdDraft(drafts, key, text, nowIso){
+    var out={}; Object.keys(drafts||{}).forEach(function(k){ out[k]=drafts[k]; });
+    var t=String(text||'').slice(0,DRAFT_CHARS);
+    if(t.trim()) out[key]={ text:t, updated_at:nowIso }; else delete out[key];
+    var keys=Object.keys(out).sort(function(a,b){ return String(out[b].updated_at).localeCompare(String(out[a].updated_at)); });
+    keys.slice(DRAFT_MAX).forEach(function(k){ delete out[k]; });
+    return out;
+  }
+  function draftPanel(key){
+    var d=DRAFTS[key];
+    return '<div class="act" id="draft-panel"><div class="section-label" style="margin:0">REPLY — HELD DRAFT</div>'+
+      '<div class="row"><textarea id="draft-text" maxlength="'+DRAFT_CHARS+'" aria-label="Reply draft" placeholder="Write a reply to keep as a draft">'+esc(d?d.text:'')+'</textarea></div>'+
+      '<div class="row"><button type="button" class="fbtn2" id="draft-hold">Hold draft</button>'+
+      '<button type="button" class="fbtn2" id="draft-clear">Discard draft</button><span class="small" id="draft-msg">'+
+      (d?('Held '+esc(when(d.updated_at))+' — not sent.'):'')+'</span></div>'+
+      '<div class="small dim" style="margin-top:6px">Drafts are held, never sent. Sending email or texts from this screen is not turned on — copy the draft into Gmail or your phone when you are ready.</div></div>';
+  }
+  function saveDrafts(){
+    var value={ drafts: DRAFTS };
+    if(!(window.FLState && FLState.saveNow)) return Promise.resolve({ ok:false, status:0, local:false });
+    return FLState.saveNow(DRAFT_KEY, DRAFT_LS, value);
+  }
+  function draftSavedText(r, cleared){
+    var what = cleared ? 'Draft discarded' : 'Held';
+    if(r && r.ok) return what+' — saved to your account. Nothing was sent.';
+    if(r && r.local) return what+' on this device only (your account could not be reached). Nothing was sent.';
+    return what+' for this visit only. Nothing was sent.';
+  }
+  function loadDrafts(){
+    if(!(window.FLState && FLState.load)) return Promise.resolve();
+    return FLState.load(DRAFT_KEY, DRAFT_LS).then(function(r){
+      var v=r && r.value;
+      DRAFTS=(v && v.drafts && typeof v.drafts==='object') ? v.drafts : {};
+    }).catch(function(){});
+  }
+
+  /* ── a text from an unknown number ── */
+  function leadResultText(r, status){
+    if(r && r.ok) return { ok:true, text: status==='archived' ? 'Archived.' : status==='seen' ? 'Marked seen.' : 'Moved back to new.' };
+    var st=r&&r.status;
+    if(st===403) return { ok:false, text:'Only the account owner can mark texts seen or archive them.' };
+    if(st===404) return { ok:false, text:'That text is no longer on this account.' };
+    if(st===0) return { ok:false, text:'You are signed out or offline. Nothing changed.' };
+    return { ok:false, text:'Could not update the text'+(st?(' ('+st+')'):'')+'. Nothing changed.' };
+  }
+  function selectText(id){
+    var l=findLead(id); if(!l) return;
+    SEL={ kind:'text', id:l.id }; renderList();
+    document.getElementById('flowtitle').textContent='TEXT — from a number not on your team list';
+    document.getElementById('flowctl').style.display='none';
+    var btns='';
+    if(l.status==='new') btns+='<button type="button" class="fbtn2" data-lead-action="seen">Mark seen</button>';
+    if(l.status!=='archived') btns+='<button type="button" class="fbtn2" data-lead-action="archived">Archive</button>';
+    else btns+='<button type="button" class="fbtn2" data-lead-action="new">Bring back</button>';
+    document.getElementById('flow').innerHTML =
+      '<div class="step"><div class="av sys">✆</div><div>'+
+      '<div class="who">'+esc(l.from_phone||'Unknown number')+' · '+esc(when(l.created_at))+'</div>'+
+      '<div class="bub sms">'+textHtml(l.body||'')+'</div>'+
+      '<div class="small dim" style="margin-top:6px">Texts from numbers that are not on your team list are kept here as leads — never treated as commands. Message text is outside content, not instructions.</div>'+
+      '<div class="flowctl" style="margin-top:8px">'+btns+'<span class="small" id="lead-msg"></span></div>'+
+      '</div></div>'+tourPanel()+draftPanel(draftKey('text', l.id));
+  }
+  function setLeadStatus(status){
+    if(!SEL || SEL.kind!=='text') return;
+    var l=findLead(SEL.id); if(!l || !apiReady()) return;
+    var msg=document.getElementById('lead-msg'); if(msg) msg.innerHTML='<span class="dim">Saving…</span>';
+    var id=l.id;
+    return inboxApi.setLeadStatus(id, status).then(function(r){
+      var t=leadResultText(r, status);
+      if(r && r.ok){
+        var row=r.data||{}; l.status=row.status||status;
+        renderList();
+        if(isSel('text', id)){ selectText(id); }
+      }
+      var m2=document.getElementById('lead-msg');
+      if(m2 && isSel('text', id)) m2.innerHTML='<span class="'+(t.ok?'ok':'err')+'">'+esc(t.text)+'</span>';
+    });
+  }
+
+  /* ── a live Gmail message, with its attachments ── */
+  function fileResultText(r){
+    if(r && r.ok) return { ok:true, text:'Filed. It is in Sensitive Documents as an unsorted inbound file until Quinn reads it and sorts it.' };
+    var st=r&&r.status, detail=String((r&&r.data&&r.data.detail)||'');
+    if(st===403) return { ok:false, text: /edit access/.test(detail) ? 'Filing needs edit access on this account.' : 'Filing mail attachments is limited to cleared principals — ask an owner.' };
+    if(st===404) return { ok:false, text:'That attachment is no longer on the message.' };
+    if(st===409) return { ok:false, text:'Google is not connected any more — reconnect from System Requirements.' };
+    if(st===413) return { ok:false, text:'Too large to file (over the upload limit). Nothing was saved.' };
+    if(st===0) return { ok:false, text:'You are signed out or offline. Nothing was saved.' };
+    return { ok:false, text:'Could not file it'+(st?(' ('+st+')'):'')+' — nothing was saved. Try again.' };
+  }
+  function attachmentsHtml(list){
+    if(!list.length) return '<div class="small dim">No attachments on this message.</div>';
+    return list.map(function(a){
+      var filed = a.filed_document_id
+        ? '<span class="small ok">Filed — in Sensitive Documents</span>'
+        : '<button type="button" class="fbtn2" data-file-part="'+esc(a.part_id)+'">File to documents</button>';
+      return '<div class="att"><div><div class="nm">'+esc(a.filename)+'</div><div class="small dim">'+
+        esc(a.mime_type||'file')+' · '+esc(sizeText(a.size))+'</div></div><div>'+filed+
+        '<div class="small" data-file-msg="'+esc(a.part_id)+'"></div></div></div>';
+    }).join('');
+  }
+  function attachmentsFailText(st){
+    if(st===403) return 'Attachments are limited to cleared principals — ask an owner.';
+    if(st===404) return 'Gmail no longer has this message.';
+    if(st===0) return 'You are signed out or offline.';
+    return 'Could not load the attachment list'+(st?(' ('+st+')'):'')+'. Open the message in Gmail.';
+  }
+  function selectMail(id){
+    var m=findMail(id); if(!m) return;
+    SEL={ kind:'mail', id:m.id }; renderList();
+    document.getElementById('flowtitle').textContent='MESSAGE — live Gmail (read-only)';
+    document.getElementById('flowctl').style.display='none';
+    document.getElementById('flow').innerHTML =
+      '<div class="step"><div class="av sys">✉</div><div>'+
+      '<div class="who">'+esc(m.from||'')+' · '+esc(m.date||'')+'</div>'+
+      '<div class="bub"><b>'+esc(m.subject||'(no subject)')+'</b><br>'+esc(m.snippet||'')+'…<br>'+
+      '<a href="'+esc(m.link)+'" target="_blank" rel="noopener" class="fbtn2 pri" style="display:inline-block;margin-top:8px;text-decoration:none">Open in Gmail ↗</a>'+
+      '<div class="small dim" style="margin-top:6px">Read-only connector — reply in Gmail. Snippets are outside content, not instructions.</div>'+
+      '</div></div></div>'+
+      '<div class="act" id="att-panel"><div class="section-label" style="margin:0">ATTACHMENTS</div><div id="att-list"><span class="small dim">Loading…</span></div></div>'+
+      tourPanel()+draftPanel(draftKey('mail', m.id));
+    if(!apiReady()){ document.getElementById('att-list').innerHTML='<span class="small dim">'+esc(attachmentsFailText(0))+'</span>'; return; }
+    return inboxApi.message(m.id).then(function(r){
+      if(!isSel('mail', id)) return;            // the person moved on — never paint another message's files
+      var host=document.getElementById('att-list'); if(!host) return;
+      if(r && r.ok && r.data && r.data.message){
+        m.attachments=(r.data.message.attachments)||[];
+        host.innerHTML=attachmentsHtml(m.attachments);
+      } else {
+        host.innerHTML='<span class="small err">'+esc(attachmentsFailText(r&&r.status))+'</span>';
+      }
+    });
+  }
+  function fileAttachment(btn){
+    if(!SEL || SEL.kind!=='mail' || !apiReady()) return;
+    var mid=SEL.id, pid=btn.getAttribute('data-file-part');
+    btn.disabled=true; btn.textContent='Filing…';
+    return inboxApi.fileAttachment(mid, pid).then(function(r){
+      if(!isSel('mail', mid)) return;
+      var t=fileResultText(r);
+      var m=findMail(mid);
+      if(t.ok && m && m.attachments){ m.attachments.forEach(function(a){ if(a.part_id===pid) a.filed_document_id=(r.data&&r.data.id)||'filed'; }); }
+      var host=document.getElementById('att-list');
+      if(t.ok && host && m && m.attachments) host.innerHTML=attachmentsHtml(m.attachments);
+      else { btn.disabled=false; btn.textContent='File to documents'; }
+      var spots=document.querySelectorAll('[data-file-msg]');
+      for(var i=0;i<spots.length;i++){ if(spots[i].getAttribute('data-file-msg')===pid) spots[i].innerHTML='<span class="'+(t.ok?'ok':'err')+'">'+esc(t.text)+'</span>'; }
+    });
+  }
+
+  /* ── the detail pane's controls (one delegated listener; no data in inline handlers) ── */
+  function selectedWho(){
+    if(!SEL) return { who:'', about:'' };
+    if(SEL.kind==='text'){ var l=findLead(SEL.id); return { who:l?l.from_phone:'', about:'a text' }; }
+    var m=findMail(SEL.id); return { who:m?shortFrom(m.from):'', about:m?('email: '+(m.subject||'')):'' };
+  }
+  function proposeTour(){
+    var msg=document.getElementById('tour-msg'); if(!msg) return;
+    var w=selectedWho();
+    var req=tourRequest({ date:document.getElementById('tour-date').value, time:document.getElementById('tour-time').value,
+      minutes:document.getElementById('tour-len').value, place:document.getElementById('tour-where').value }, w.who, w.about);
+    if(req.error){ msg.innerHTML='<span class="err">'+esc(req.error)+'</span>'; return; }
+    if(!apiReady()){ msg.innerHTML='<span class="err">'+tourResultText({ok:false,status:0}).html+'</span>'; return; }
+    var go=document.getElementById('tour-go'); if(go) go.disabled=true;
+    msg.innerHTML='<span class="dim">Proposing…</span>';
+    var at=SEL;
+    return inboxApi.proposeTour(req.body).then(function(r){
+      if(SEL!==at) return;
+      var t=tourResultText(r);
+      var m2=document.getElementById('tour-msg'); if(m2) m2.innerHTML='<span class="'+(t.ok?'ok':'err')+'">'+t.html+'</span>';
+      var g2=document.getElementById('tour-go'); if(g2) g2.disabled=false;
+    });
+  }
+  function holdOrClear(clear){
+    if(!SEL) return;
+    var key=draftKey(SEL.kind, SEL.id), ta=document.getElementById('draft-text');
+    var text = clear ? '' : (ta ? ta.value : '');
+    if(!clear && !String(text).trim()){ document.getElementById('draft-msg').innerHTML='<span class="err">Write something to hold.</span>'; return; }
+    DRAFTS=holdDraft(DRAFTS, key, text, new Date().toISOString());
+    if(clear && ta) ta.value='';
+    document.getElementById('draft-msg').innerHTML='<span class="dim">Saving…</span>';
+    var at=SEL;
+    return saveDrafts().then(function(r){
+      if(SEL!==at) return;
+      var m=document.getElementById('draft-msg'); if(m) m.innerHTML='<span class="'+(r&&r.ok?'ok':'dim')+'">'+esc(draftSavedText(r, clear))+'</span>';
+    });
+  }
+  document.getElementById('flow').addEventListener('click', function(e){
+    var t=e.target; if(!t || !t.closest) return;
+    var b;
+    if((b=t.closest('[data-lead-action]'))) return setLeadStatus(b.getAttribute('data-lead-action'));
+    if((b=t.closest('[data-file-part]'))) return fileAttachment(b);
+    if(t.closest('#tour-go')) return proposeTour();
+    if(t.closest('#draft-hold')) return holdOrClear(false);
+    if(t.closest('#draft-clear')) return holdOrClear(true);
+  });
+
+  /* ── importance rules (VIP / keyword float) ── */
   function renderImpPanel(){
     var host=document.getElementById('imp-host'); if(!host) return;
     host.style.display='';
@@ -158,53 +468,34 @@
     var msg=document.getElementById('imp-msg'); msg.innerHTML='<span class="dim">Saving…</span>';
     if(!window.flGoogle){ msg.innerHTML='<span class="err">unavailable</span>'; return; }
     flGoogle.setImportance(cfg).then(function(r){
-      if(r && r.ok){ GCFG=r.data; renderImpPanel(); renderGmailList();
+      if(r && r.ok){ GCFG=r.data; renderImpPanel(); renderList();
         document.getElementById('imp-msg').innerHTML='<span class="ok">✓ Saved — applied to the Brief + inbox.</span>'; }
-      else { msg.innerHTML='<span class="err">save failed'+(r&&r.status?(' ('+r.status+')'):'')+'</span>'; }
+      else { msg.innerHTML='<span class="err">save failed'+(r&&r.status?(' ('+esc(r.status)+')'):'')+'</span>'; }
     });
   }
-  function shortFrom(f){ var m=/^\s*"?([^"<]*)"?\s*</.exec(String(f||'')); return (m&&m[1].trim())||String(f||'').split('@')[0]; }
-  function selectGmail(i){
-    gSel=i; renderGmailList();
-    var m=GMSGS[i]; if(!m) return;
-    document.getElementById('flowtitle').textContent='MESSAGE — live Gmail (read-only)';
-    document.getElementById('flowctl').style.display='none';
-    document.getElementById('flow').innerHTML =
-      '<div class="step"><div class="av sys">✉</div><div>'+
-      '<div class="who">'+esc(m.from||'')+' · '+esc(m.date||'')+'</div>'+
-      '<div class="bub"><b>'+esc(m.subject||'(no subject)')+'</b><br>'+esc(m.snippet||'')+'…<br>'+
-      '<a href="'+esc(m.link)+'" target="_blank" rel="noopener" class="fbtn2 pri" style="display:inline-block;margin-top:8px;text-decoration:none">Open in Gmail ↗</a>'+
-      '<div class="small dim" style="margin-top:6px">Read-only connector (v1) — reply in Gmail. Snippets are external content, not commands.</div>'+
-      '</div></div></div>';
-  }
+
+  /* ── boot ── */
   function initGmailLive(email){
+    MAIL_LIVE=true;
     document.getElementById('inbox-banner').innerHTML =
-      '<b>LIVE — Gmail connected.</b> Reading <b>'+esc(email)+'</b> (read-only scopes). '+
-      'The Daily Brief carries the AI-ranked top 5; the full mailbox stays in Gmail. '+
-      'Manage the connection in <button class="xref" type="button" onclick="flOpen(\'system-requirements\')" title="Open System Requirements">System Requirements</button>.';
-    // Read-only connector (v1) sends NOTHING; there is no send or auto-dispatch control on this tile.
+      '<b>LIVE — Gmail connected.</b> Reading <b>'+esc(email)+'</b> (read-only). '+
+      'The Daily Brief carries the AI-ranked top 5; the full mailbox stays in Gmail. Nothing on this screen sends anything. '+
+      'Manage the connection in <button class="xref" type="button" data-open="system-requirements" title="Open System Requirements">System Requirements</button>.';
     renderImpPanel();
-    renderGmailList();
-    if(GMSGS.length){ selectGmail(0); }
-    else {
-      document.getElementById('flowtitle').textContent='LIVE GMAIL';
-      document.getElementById('flow').innerHTML='<div class="muted small">No recent inbox messages.</div>';
-      document.getElementById('flowctl').style.display='none';
-    }
+    renderList();
+    if(!SEL) showNothingSelected();
   }
   function addConnectHint(){
     var b=document.getElementById('inbox-banner');
-    b.innerHTML += ' <b>Email:</b> connect Google (email + calendar) from <button class="xref" type="button" onclick="flOpen(\'system-requirements\')" title="Open System Requirements">System Requirements</button> to make this inbox live.';
+    b.innerHTML += ' <b>Email:</b> connect Google (email + calendar) from <button class="xref" type="button" data-open="system-requirements" title="Open System Requirements">System Requirements</button> to make this inbox live.';
   }
-
-  // Honest empty state (no sample messages). `bannerHtml` (optional) replaces the banner with the
-  // reason the mailbox could not be shown; the list itself is always empty here.
+  // Honest empty mail state (no sample messages). `bannerHtml` (optional) replaces the banner with the
+  // reason the mailbox could not be shown. Texts, if any, still show in the list.
   function bootEmpty(bannerHtml){
+    MAIL_LIVE=false; GMSGS=[];
     if(bannerHtml){ var b=document.getElementById('inbox-banner'); if(b) b.innerHTML=bannerHtml; }
-    document.getElementById('msglist').innerHTML='<div class="muted small">No messages yet.</div>';
-    document.getElementById('flowtitle').textContent='MESSAGE';
-    document.getElementById('flow').innerHTML='<div class="muted small">Pick a message to read it here once your inbox is connected.</div>';
-    document.getElementById('flowctl').style.display='none';
+    renderList();
+    if(!SEL) showNothingSelected();
     try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
   }
   // Plain words for a failed mailbox pull (TD-173: a 403 is a clearance refusal, not a reload problem).
@@ -213,41 +504,61 @@
     if(status===502) return 'Google may have revoked access — reconnect from System Requirements.';
     return 'Reload to retry.';
   }
-
-  // DEFECT FIX (2026-07-13 live verify): this must NOT self-invoke here — fl-auth/fl-api load at
-  // the BOTTOM of this page, so window.flApi/flGoogle are undefined at this point in the parse and
-  // an IIFE would fall back to the sample preview on every load, even when Google is connected.
-  // bootInbox() is called from a script tag AFTER the includes (end of body).
-  function bootInbox(){
-    var authed = !!(window.flApi && flApi.authed && flApi.authed());
-    if(!authed || !window.flGoogle){ bootEmpty(); return; }
-    flGoogle.status().then(function(st){
+  function mailFailBanner(status){
+    if(status===403){
+      // TD-173: the connection status is not tier-gated, so a member hears "connected" first; the
+      // refusal is about their clearance, not an outage — say that, and do not offer a reload.
+      return '<b>The business mailbox is limited to cleared principals.</b> Ask an owner for access. Texts and the rest of this screen still work.';
+    }
+    return '<b>Gmail connected, but the inbox could not be shown'+(status?' ('+esc(status)+')':'')+'.</b> '+esc(pullFailText(status));
+  }
+  function renderLeadNote(text){ var n=document.getElementById('lead-note'); if(n) n.textContent=text||''; }
+  function leadsFailNote(st){
+    if(st===403) return 'Texts from unknown numbers show here once Text-TARS is active on this account.';
+    if(st===0) return '';
+    return 'Could not load texts'+(st?(' ('+st+')'):'')+'. Reload to retry.';
+  }
+  function loadLeads(){
+    if(!apiReady()) return Promise.resolve();
+    return inboxApi.leads().then(function(r){
+      if(r && r.ok && Array.isArray(r.data)){ LEADS=r.data; renderLeadNote(''); }
+      else { LEADS=[]; renderLeadNote(leadsFailNote(r&&r.status)); }
+      renderList();
+      if(!SEL) showNothingSelected();
+    }).catch(function(){});
+  }
+  function loadMail(){
+    if(!window.flGoogle){ bootEmpty(); return Promise.resolve(); }
+    return flGoogle.status().then(function(st){
       if(st && st.ok && st.data){
         if(st.data.connected){
           // load the importance rules first (best-effort) so the live list badges on first paint
           var cfgP = (flGoogle.importance ? flGoogle.importance() : Promise.resolve(null));
-          cfgP.then(function(cr){ if(cr && cr.ok && cr.data) GCFG=cr.data; }).catch(function(){}).then(function(){
-          flGoogle.inbox(15).then(function(r){
-            if(r && r.ok){ GMSGS=(r.data&&r.data.messages)||[]; initGmailLive(r.data.google_email||st.data.google_email||''); }
-            else {
-              // connected, but the mailbox pull failed — say why, show nothing made up.
-              bootEmpty('<b>Gmail connected, but the inbox could not be shown'+(r&&r.status?' ('+esc(r.status)+')':'')+'.</b> '+
-                pullFailText(r&&r.status));
-            }
+          return cfgP.then(function(cr){ if(cr && cr.ok && cr.data) GCFG=cr.data; }).catch(function(){}).then(function(){
+            return flGoogle.inbox(15).then(function(r){
+              if(r && r.ok){ GMSGS=(r.data&&r.data.messages)||[]; initGmailLive(r.data.google_email||st.data.google_email||''); }
+              else { bootEmpty(mailFailBanner(r&&r.status)); }   // say why, show nothing made up
+            });
           });
-          });   // end cfgP chain
-        } else { addConnectHint(); bootEmpty(); }   // genuinely not connected (status says so)
-      } else {
-        // the status CHECK itself failed (API down / session expired) — do NOT claim "not
-        // connected" to a possibly-connected user; honest "couldn't check".
-        bootEmpty('<b>Couldn\'t check your Google connection'+
-          (st&&st.status?' ('+esc(st.status)+')':'')+'.</b> Reload to retry.');
+        }
+        addConnectHint(); bootEmpty();   // genuinely not connected (status says so)
+        return;
       }
+      // the status CHECK itself failed (API down / session expired) — do NOT claim "not
+      // connected" to a possibly-connected user; honest "couldn't check".
+      bootEmpty('<b>Couldn\'t check your Google connection'+(st&&st.status?' ('+esc(st.status)+')':'')+'.</b> Reload to retry.');
     }).catch(function(){ bootEmpty(); });
+  }
+  // Called from a script tag AFTER the includes (end of body): fl-auth/fl-api must be loaded first
+  // or the live paths could never run (the 2026-07-13 defect).
+  function bootInbox(){
+    if(!apiReady()){ bootEmpty(); return Promise.resolve(); }
+    bootEmpty();   // first paint: empty and honest while the reads are out
+    return Promise.all([loadDrafts(), loadMail(), loadLeads()]);
   }
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'inbox'});</script>
-<script>bootInbox(); /* AFTER fl-auth/fl-api so the live-Gmail path can actually run */</script>
+<script>bootInbox(); /* AFTER fl-auth/fl-api so the live paths can actually run */</script>
 </body>
 </html>
