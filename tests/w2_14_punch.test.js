@@ -275,6 +275,43 @@ async function main() {
     ok(/not on this account's team/.test(refused.$('pl-form-msg').textContent), 'a 422 says which value was refused');
   }
 
+  section('4b. editing a task whose company or property is not in the pickers (review C-2)');
+  {
+    // a real <select> drops a value no option carries; mini_dom keeps any value, so do what the browser does
+    const asBrowser = el => {
+      const has = Array.from(el.querySelectorAll('option')).some(o => o.getAttribute('value') === el.value);
+      if (!has) el.value = '';
+    };
+    const OTHER_PROP = '99999999-0000-0000-0000-000000000002';
+    const routes = baseRoutes([task({ id: 'z1', title: 'Fix gate', entity_code: 'OLDCO_X', property_id: OTHER_PROP })], {
+      '/api/entities': { status: 500, body: { detail: 'blip' } },
+      'PATCH /api/punch-tasks/z1': body => ({ status: 200, body: task(Object.assign({ id: 'z1', title: 'Fix gate', entity_code: 'OLDCO_X', property_id: OTHER_PROP }, body)) }),
+    });
+    const w = await openPage(routes);
+    w.doc.querySelector('[data-act="edit"][data-id="z1"]').click(); await settle();
+    ['t_entity', 't_property', 't_assignee', 't_track', 't_priority'].forEach(id => asBrowser(w.$(id)));
+    eq(w.$('t_entity').value, 'OLDCO_X', 'the company picker keeps the task\'s company');
+    eq(w.$('t_property').value, OTHER_PROP, 'the property picker keeps the task\'s property');
+    w.$('t_title').value = 'Fix the side gate';
+    w.$('pl-save').click(); await settle();
+    eq(w.calls.filter(c => c.method === 'PATCH').pop().body, { title: 'Fix the side gate' },
+      'changing only the title sends only the title — the company and property stay linked');
+  }
+
+  section('4c. the done date is the viewer\'s own calendar day (review C-5)');
+  {
+    const saved = process.env.TZ;
+    process.env.TZ = 'America/Chicago';
+    try {
+      // 8 pm Central on Dec 2 is 02:00 UTC on Dec 3
+      const w = await openPage(baseRoutes([task({ id: 'd1', title: 'Late finish', status: 'done', completed_at: '2026-12-03T02:00:00+00:00' })]));
+      const done = w.$('pl-done').innerHTML;
+      ok(done.indexOf('Done Dec 2, 2026') >= 0, 'finished on Dec 2 local time says Dec 2 (got ' + done.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() + ')');
+    } finally {
+      if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved;
+    }
+  }
+
   section('5. filters');
   {
     const tasks = [

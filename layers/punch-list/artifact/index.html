@@ -121,6 +121,11 @@
     var d=new Date(+m[1], +m[2]-1, +m[3]);
     return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
   }
+  // completed_at is a moment (UTC from the server), not a plain date: show the viewer's own calendar day
+  function stampLabel(iso){
+    var d=new Date(String(iso||'')); if(isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  }
   function labelFrom(pairs, v){ for(var i=0;i<pairs.length;i++){ if(pairs[i][0]===v) return pairs[i][1]; } return v; }
   function setMsg(id, text, good){ var el=$(id); if(!el) return; el.innerHTML=text?'<span class="'+(good?'ok':'err')+'">'+esc(text)+'</span>':''; }
 
@@ -173,7 +178,7 @@
     if(t.priority) pills.push('<span class="pill'+(t.priority==='high'?' rr':'')+'">'+esc(labelFrom(P().PRIORITIES,t.priority))+'</span>');
     if(late) pills.push('<span class="pill rr">Overdue · was due '+esc(dayLabel(t.due_date))+'</span>');
     else if(t.due_date && !done) pills.push('<span class="pill">Due '+esc(dayLabel(t.due_date))+'</span>');
-    if(done && t.completed_at) pills.push('<span class="pill rg">Done '+esc(dayLabel(t.completed_at))+'</span>');
+    if(done && t.completed_at) pills.push('<span class="pill rg">Done '+esc(stampLabel(t.completed_at))+'</span>');
     if(t.track) pills.push('<span class="pill">'+esc(labelFrom(P().TRACKS,t.track))+'</span>');
     if(t.assignee_user_id) pills.push('<span class="pill">For: '+esc(personName(t.assignee_user_id))+'</span>');
     if(t.property_id) pills.push('<span class="pill">'+esc(propertyName(t.property_id))+'</span>');
@@ -219,12 +224,15 @@
     TEAM.forEach(function(u){ if(String(u.id)!==ME && u.active!==false && u.status!=='disabled') people.push([String(u.id), u.full_name||u.email||'Team member']); });
     options($('t_assignee'),'Nobody yet',people);
   }
-  function ensureAssigneeOption(id){
-    var el=$('t_assignee'); if(!id||!el) return;
+  // A picker must hold the task's current value even when the list behind it failed to load or leaves it out
+  // (an inactive company, a person not on the roster) — else the browser drops the value and a save unlinks it.
+  function ensureOption(selId, v, label){
+    var el=$(selId); if(v==null||v===''||!el) return;
     var opts=el.querySelectorAll('option');
-    for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===String(id)) return; }
-    el.insertAdjacentHTML('beforeend','<option value="'+esc(id)+'">'+esc(personName(id))+'</option>');
+    for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===String(v)) return; }
+    el.insertAdjacentHTML('beforeend','<option value="'+esc(v)+'">'+esc(label)+'</option>');
   }
+  function ensureAssigneeOption(id){ ensureOption('t_assignee', id, personName(id)); }
 
   function val(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?null:v; }
   function readForm(){
@@ -269,6 +277,7 @@
     EDITING=t.id;
     $('t_title').value=t.title||''; $('t_priority').value=t.priority||''; $('t_due').value=t.due_date?String(t.due_date).slice(0,10):'';
     $('t_track').value=t.track||''; ensureAssigneeOption(t.assignee_user_id); $('t_assignee').value=t.assignee_user_id||'';
+    ensureOption('t_property', t.property_id, propertyName(t.property_id)); ensureOption('t_entity', t.entity_code, t.entity_code);
     $('t_property').value=t.property_id||''; $('t_entity').value=t.entity_code||''; $('t_notes').value=t.notes||'';
     $('pl-form-title').textContent='EDIT TASK'; $('pl-save').textContent='Save changes';
     $('pl-cancel').style.display=''; setMsg('pl-form-msg','');
