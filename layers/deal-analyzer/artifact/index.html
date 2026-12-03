@@ -739,7 +739,7 @@
         <span class="in-wrap"><input class="in-num" inputmode="decimal" data-key="capex" data-num="1"><span class="in-suf">%</span></span>
       </div>
     </div>
-    <button type="button" class="reset-btn" id="ana-reset">↺ Reset assumptions to ECH defaults</button>
+    <button type="button" class="reset-btn" id="ana-reset">↺ Reset assumptions to the starting defaults</button>
   </div>
 
   <!-- THE BIG THREE -->
@@ -812,7 +812,7 @@
   </div>
 
   <!-- CAPITAL GATES -->
-  <div class="section-label">Capital Gates <span class="sl-note">— ECH's 6 hard rules; a deal must clear all six</span></div>
+  <div class="section-label">Capital Gates <span class="sl-note">— 6 hard rules; a deal must clear all six</span></div>
   <div class="gates-card" id="ana-gates"></div>
 
   <!-- LOAD INTO DECIDER — next step made obvious (UX #5/#6) -->
@@ -824,8 +824,8 @@
   <!-- PORTFOLIO BENCHMARK -->
   <div class="section-label">How This Stacks Against Your Other Properties</div>
   <div class="benchmark">
-    <div class="benchmark-intro">
-      ECH currently owns <b>12 rentals</b>. Here's where <b id="bm-name">this deal</b> ranks on monthly cash flow:
+    <div class="benchmark-intro" id="ana-bm-intro">
+      Compare <b id="bm-name">this deal</b> against your own properties.
     </div>
     <div class="portfolio-list" id="ana-portfolio"></div>
     <div class="benchmark-intro" style="margin-top:14px; margin-bottom:0;" id="ana-rank"></div>
@@ -868,13 +868,13 @@
         <b>NOI (Net Operating Income)</b> <span>— Annual rent collected minus annual expenses (NOT including loan payments). Used to calculate cap rate.</span>
       </div>
       <div class="glossary-item">
-        <b>DSCR (Debt Service Coverage Ratio)</b> <span>— How many times your NOI covers your mortgage payment. ECH's covenant floor is 1.25×; the deal target is 1.8×.</span>
+        <b>DSCR (Debt Service Coverage Ratio)</b> <span>— How many times your NOI covers your mortgage payment. The covenant floor used here is 1.25×; the deal target is 1.8×.</span>
       </div>
       <div class="glossary-item">
-        <b>LTV (Loan-to-Value)</b> <span>— What percent of the property's value is borrowed. ECH's covenant caps this at 65%; the deal target is ≤50%.</span>
+        <b>LTV (Loan-to-Value)</b> <span>— What percent of the property's value is borrowed. The covenant cap used here is 65%; the deal target is ≤50%.</span>
       </div>
       <div class="glossary-item">
-        <b>Per-door</b> <span>— Cash flow expressed per rental unit. A 4-unit property earning $1,600/mo is $400 per door. ECH targets $400-500/door, $300 floor.</span>
+        <b>Per-door</b> <span>— Cash flow expressed per rental unit. A 4-unit property earning $1,600/mo is $400 per door. The target used here is $400-500/door, with a $300 floor.</span>
       </div>
       <div class="glossary-item">
         <b>BRRRR</b> <span>— Buy, Rehab, Rent, Refinance, Repeat. A strategy where you buy a fixer, improve it, rent it, refinance to pull cash back out, then repeat. Common path to scaling a portfolio with limited starting capital.</span>
@@ -891,12 +891,12 @@
 
   <!-- DISCLAIMER -->
   <div class="disclaimer">
-    Educational analysis only. Not investment advice. ECH Management is not a registered investment advisor. Numbers reflect the assumptions you enter and may not match your situation. Confirm comps and consult a qualified professional before committing capital.
+    Educational analysis only. Not investment advice. Foundation Layer is not a registered investment advisor. Numbers reflect the assumptions you enter and may not match your situation. Confirm comps and consult a qualified professional before committing capital.
   </div>
 
   <div class="footer" id="ana-footer">
     Deal Analyzer · live calculator · numbers derive from your inputs<br>
-    Underwriting math + ECH portfolio benchmarks + Capital Rules
+    Underwriting math + your own properties + Capital Rules
   </div>
 
 </div>
@@ -930,8 +930,9 @@
       return (window.FLState ? FLState.load(key, lsKey)
         : Promise.resolve({ value:(function(){ try{ return JSON.parse(localStorage.getItem(lsKey)); }catch(e){ return null; } })() }));
     }
-    // ECH defaults: 50% down lands on the LTV target by design; costs are East-TX class-B typical.
-    var DEF={ price:95000, rehab:0, closingPct:3, market:null, replacement:null,
+    // Starting defaults: no price and no rent until the person enters them (no made-up deal, no
+    // guessed rent). The cost assumptions are editable starting points; 50% down lands on the LTV target.
+    var DEF={ price:null, rehab:0, closingPct:3, market:null, replacement:null,
               rent:null, units:1, beds:'', baths:'', sqft:'',
               downPct:50, rate:7, term:30,
               taxPct:2, ins:1400, vac:5, mgmt:8, maint:8, capex:5,
@@ -939,18 +940,9 @@
     var NUMKEYS=['price','rehab','closingPct','market','replacement','rent','units','beds','baths','sqft','downPct','rate','term','taxPct','ins','vac','mgmt','maint','capex'];
     var S=load();
 
-    // static ECH portfolio benchmark (reference data — the existing 12 rentals)
-    var PORT=[
-      {n:'124 Pierce Dr (Mabank)', cf:1088, cap:0},
-      {n:'103 Mary Beth Ln EDU',   cf:750,  cap:0},
-      {n:'204 W Mount Vernon',     cf:728,  cap:18.0},
-      {n:'500 Reynolds Rd',        cf:649,  cap:15.2},
-      {n:'1301 E Royall Blvd',     cf:628,  cap:15.8},
-      {n:'410 W Scott St',         cf:412,  cap:12.2},
-      {n:'408 E Kaufman St',       cf:392,  cap:12.2},
-      {n:'103 Mary Beth Ln',       cf:110,  cap:1.1},
-      {n:'12451 St Hwy 198',       cf:0,    cap:0}
-    ];
+    // The benchmark compares against the signed-in account's OWN properties (GET /api/properties).
+    // Nothing is hard-coded: a new account sees an empty start. state: loading | signedout | error | ok
+    var PROPS={ state:'loading', list:[] };
 
     function load(){
       // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
@@ -995,7 +987,7 @@
       var cap = allIn>0 ? (noi/allIn*100) : 0;
       var dscr = ads>0 ? (noi/ads) : Infinity;
       // LTV = loan-to-VALUE: the denominator is market value / ARV (the gate), NOT purchase price.
-      // A below-market / forced-equity buy (value > price) is exactly ECH's target and must read a LOW LTV.
+      // A below-market / forced-equity buy (value > price) must read a LOW LTV.
       // Falls back to price only until a market value is entered (gate 2 prompts for it).
       var value = +o.market||0;
       var ltvBasis = value>0 ? 'value' : (price>0 ? 'price' : 'none');
@@ -1015,6 +1007,16 @@
     function html(id, h){ var e=document.getElementById(id); if(e) e.innerHTML=h; }
 
     // ── render ──
+    function ready(){ return (+S.price>0) && (+S.rent>0); }
+    function renderEmpty(){
+      var ids=['m-cap','m-cf','m-coc'];
+      for(var i=0;i<ids.length;i++){ txt(ids[i]+'-val','—'); setBar(ids[i]+'-bar','yellow',0); setLbl(ids[i]+'-lbl','yellow','—'); html(ids[i]+'-cmp',''); }
+      html('ana-gates', '<div class="gate-row"><div class="gate-main"><div class="gate-sub">Enter a purchase price and the monthly rent to score the gates.</div></div></div>');
+      var el=document.getElementById('ana-verdict'); if(el) el.className='verdict marginal';
+      txt('ana-verdict-title', 'Enter a price and the rent to see the numbers');
+      html('ana-verdict-body', '<p>Nothing is assumed: the verdict appears once you enter the purchase price and the real monthly rent below.</p>');
+      html('ana-risk', '');
+    }
     function render(){
       var c=calc();
 
@@ -1025,11 +1027,14 @@
       if(S.beds) meta.push('<b>'+esc(S.beds)+' bed</b>');
       if(S.baths) meta.push('<b>'+esc(S.baths)+' bath</b>');
       if(S.sqft) meta.push('<b>'+esc(Number(S.sqft).toLocaleString())+' sqft</b>');
-      var line2=[]; line2.push(money(c.price));
+      var line2=[]; if(c.price>0) line2.push(money(c.price));
       if(S.source) line2.push(esc(S.source));
-      var metaStr=(meta.length?meta.join(' / ')+' · ':'')+line2.join(' · ');
-      html('ana-meta', metaStr);
+      var metaStr=(meta.length?meta.join(' / ')+(line2.length?' · ':''):'')+line2.join(' · ');
+      html('ana-meta', metaStr || 'Enter the numbers below, or carry a property in from the Deal Finder.');
       txt('bm-name', S.address ? S.address : 'this deal');
+
+      // No price or no rent yet: an honest empty state, nothing scored, nothing written to the deal.
+      if(!ready()){ renderEmpty(); renderPortfolio(null); return; }
 
       // ── Big Three ──
       // Cap rate: <6 red, 6-8 yellow, >=8 green
@@ -1037,7 +1042,7 @@
       var capCls=rate(c.cap,6,8);
       setBar('m-cap-bar', capCls, c.cap/15*100);
       setLbl('m-cap-lbl', capCls, capCls==='green'?'Strong':capCls==='yellow'?'Fair':'Weak');
-      html('m-cap-cmp', '<b>How this compares:</b> East-TX class-B rentals average ~7.2%. This deal computes to <b>'+c.cap.toFixed(1)+'%</b> on an all-in basis of '+money(c.allIn)+' (price + rehab + closing).');
+      html('m-cap-cmp', '<b>How it is figured:</b> this deal computes to <b>'+c.cap.toFixed(1)+'%</b> on an all-in basis of '+money(c.allIn)+' (price + rehab + closing).');
 
       // Cash flow: rated per door — <300 red, 300-400 yellow, >=400 green
       txt('m-cf-val', money(c.cfMo)+'/mo');
@@ -1159,20 +1164,41 @@
       html('ana-verdict-body', p1+p2+pLtv+p3);
     }
 
+    // Your-own-properties benchmark. Ranks only properties that carry a real monthly cash flow
+    // figure (details.monthly_cash_flow); nothing is invented, and an empty account sees an empty start.
+    function propCf(p){
+      var d=(p&&p.details)||{}, v=d.monthly_cash_flow;
+      return (v===null||v===undefined||v==='')?null:(isFinite(+v)?+v:null);
+    }
     function renderPortfolio(c){
-      var list=PORT.slice();
-      list.push({ n:'⚠️ '+esc(S.address||'This deal')+' (this deal)', cf:c.cfMo, cap:c.cap, me:true });
-      list.sort(function(a,b){ return b.cf-a.cf; });
-      var rows='', rank=0, total=list.length;
-      for(var i=0;i<list.length;i++){
-        var r=list[i]; if(r.me) rank=i+1;
-        rows+='<div class="portfolio-row'+(r.me?' this-property':'')+'"><span class="row-name">'+r.n+'</span>'+
-              '<span class="row-cf">'+money(r.cf)+'/mo</span>'+
-              '<span class="row-cap">'+(r.cap?r.cap.toFixed(1)+'%':'—')+'</span></div>';
+      var st=PROPS.state, msg='';
+      if(st==='loading') msg='Loading your properties…';
+      else if(st==='signedout') msg='Sign in to compare this deal against your own properties.';
+      else if(st==='error') msg='Your properties could not be loaded just now, so there is nothing to compare against. Try again later.';
+      else if(!PROPS.list.length) msg='Add your properties to compare. You have none on file yet.';
+      var ranked=[];
+      for(var j=0;j<PROPS.list.length;j++){ var cf=propCf(PROPS.list[j]); if(cf!==null) ranked.push({ n:String(PROPS.list[j].address||'Property'), cf:cf }); }
+      if(!msg && !ranked.length) msg='You have '+PROPS.list.length+' propert'+(PROPS.list.length===1?'y':'ies')+' on file, but none has a monthly cash flow figure yet, so there is nothing to rank against.';
+      if(!msg && !c) msg='Enter a price and the rent to see where this deal would rank.';
+      if(msg){ html('ana-portfolio',''); html('ana-rank', esc(msg)); return; }
+      ranked.push({ n:'⚠️ '+String(S.address||'This deal')+' (this deal)', cf:c.cfMo, me:true });
+      ranked.sort(function(a,b){ return b.cf-a.cf; });
+      var rows='', rank=0, total=ranked.length;
+      for(var i=0;i<ranked.length;i++){
+        var r=ranked[i]; if(r.me) rank=i+1;
+        rows+='<div class="portfolio-row'+(r.me?' this-property':'')+'"><span class="row-name">'+esc(r.n)+'</span>'+
+              '<span class="row-cf">'+money(r.cf)+'/mo</span><span class="row-cap">—</span></div>';
       }
       html('ana-portfolio', rows);
       var pos=(rank<=Math.ceil(total/3))?'one of your stronger performers':(rank<=Math.ceil(2*total/3))?'middle of the pack':'one of your weaker performers';
-      html('ana-rank', '<b>Rank: '+rank+' of '+total+' by monthly cash flow.</b> On these numbers it would be '+pos+' in the portfolio.');
+      html('ana-rank', '<b>Rank: '+rank+' of '+total+' by monthly cash flow.</b> On these numbers it would be '+pos+' among the properties that have a cash flow figure.');
+    }
+    function loadProps(){
+      if(!(window.flProperties && window.flApi && flApi.authed())){ PROPS={ state:'signedout', list:[] }; render(); return; }
+      flProperties.list().then(function(d){
+        PROPS = Array.isArray(d) ? { state:'ok', list:d } : { state:'error', list:[] };
+        render();
+      });
     }
 
     function renderRisk(c){
@@ -1257,7 +1283,6 @@
         var addr=S.address, src=S.source; // keep the carried property identity
         S={}; for(var k in DEF){ S[k]=DEF[k]; }
         S.address=addr; S.source=src;
-        if(S.rent==null && S.price) S.rent=Math.round(S.price*0.013); // ~1.3% rent-to-price: realistic for sub-$100K East-TX SFR; user overrides with actual rent
         save(); syncInputs(); render();
       });
     }
@@ -1285,14 +1310,12 @@
         if(t&&w){ t.textContent=money(e.total)+' · '+e.label+' · '+e.property+' ('+(e.basis||'estimate')+', '+e.date+')'; w.style.display='block'; }
         save(); syncInputs(); render();
       }
+      // Only the person's own saved estimate (from Build & Renovate) carries in. There is no sample
+      // fallback: with no estimate, rehab stays whatever the person entered.
       stateLoad('reno_estimates', RENO).then(function(r){
         var ov=r?r.value:null;
         var active = ov && (ov.estimates||[]).filter(function(e){ return e.active; })[0];
-        if(active){ set(active); return; }
-        fetch('../../../data/STUB_RENO_ESTIMATES.json',{cache:'no-store'})
-          .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-          .then(function(d){ var es=d.estimates||[]; if(es.length) set(es[es.length-1]); })
-          .catch(function(){});
+        if(active) set(active);
       });
     }
 
@@ -1306,12 +1329,12 @@
       return stateLoad('deal_pipeline', PIPE);
     }).then(function(r){
       applyFinderCarry(r?r.value:null);
-      if(S.rent==null && S.price) S.rent=Math.round(S.price*0.013); // ~1.3% rent-to-price: realistic for sub-$100K East-TX SFR; user overrides with actual rent
       save();
       syncInputs();
       render();
       applyRenoCarry(); // async; re-renders when the estimate resolves
     });
+    loadProps(); // async; the benchmark re-renders when the account's properties arrive
   })();
 </script>
 </body>
