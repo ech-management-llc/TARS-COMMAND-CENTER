@@ -55,6 +55,21 @@
     return 'The document could not be unlocked (error ' + (s || '?') + ').';
   }
 
+  // The plain words for a sign-in that did not go through. The rate limit is tested first:
+  // Supabase words it "Request rate limit reached", and "reached" must not read as "reach".
+  function signInProblem(m) {
+    if (/invalid login|invalid credentials|invalid_grant/i.test(m)) {
+      return 'That password didn’t match. Try again.';
+    }
+    if (/rate.?limit|too many|\b429\b/i.test(m)) {
+      return 'Too many tries. Wait a minute, then try again.';
+    }
+    if (/could not reach|network|failed to fetch/i.test(m)) {
+      return 'Could not reach the sign-in service. Check your connection and try again.';
+    }
+    return 'The sign-in did not go through. Try again.';
+  }
+
   // ── the password dialog ──
   // Resolves { ok: true } after a successful fresh sign-in, or { cancelled: true }.
   var dialogOpen = null;
@@ -136,13 +151,7 @@
         ok.disabled = false; cancel.disabled = false; ok.textContent = 'Confirm and open';
         if (r && !r.error) { close({ ok: true }); return; }
         var m = String((r && r.error) || '');
-        err.textContent = /invalid login|invalid credentials|invalid_grant/i.test(m)
-          ? 'That password didn’t match. Try again.'
-          : /reach|network|fetch/i.test(m)
-            ? 'Could not reach the sign-in service. Check your connection and try again.'
-            : /rate|too many/i.test(m)
-              ? 'Too many tries. Wait a minute, then try again.'
-              : 'The sign-in did not go through. Try again.';
+        err.textContent = signInProblem(m);
         try { pw.focus(); } catch (e) {}
       }
       ok.addEventListener('click', submit);
@@ -189,7 +198,9 @@
   }
 
   // ── last opened ──
-  var trail = { mode: 'none', map: {} };   // mode: 'server' | 'device' | 'none'
+  // mode: 'server' | 'device' | 'none'; partial: the trail search stopped before reaching the
+  // oldest activity (page cap, or a later page failed), so "no open found" is not "never opened"
+  var trail = { mode: 'none', map: {}, partial: false };
   function deviceMap() {
     try {
       var v = window.FLState && FLState.local ? FLState.local(LAST_KEY) : null;
@@ -211,7 +222,8 @@
       if (t) {
         return 'Last opened ' + LD().fmtDateTime(t.at) + (t.by ? ' by ' + t.by : '');
       }
-      return 'No opens recorded yet';
+      return trail.partial ? 'Not opened recently (only the latest activity was checked)'
+        : 'No opens recorded yet';
     }
     var dev = deviceMap()[id];
     if (dev) return 'You last opened this on this device ' + LD().fmtDateTime(dev);
@@ -221,7 +233,7 @@
   // Owner: newest DOC_DOWNLOAD per document from the activity trail. Anyone else: device copy.
   // Resolves to the note to show under the list ('' when the trail is in use).
   async function loadTrail(docs, me) {
-    trail = { mode: 'device', map: {} };
+    trail = { mode: 'device', map: {}, partial: false };
     if (!docs || !docs.length) return '';
     if (!(me && me.role === 'owner')) {
       return 'Who opened each document is visible to the account owner. Below each document you '
@@ -229,7 +241,7 @@
     }
     var want = {};
     docs.forEach(function (d) { want[String(d.id)] = true; });
-    var left = docs.length, before = null, map = {};
+    var left = docs.length, before = null, map = {}, more = false, caveat = false;
     for (var page = 0; page < TRAIL_PAGES && left > 0; page++) {
       var r;
       try {
@@ -244,8 +256,10 @@
             : 'The open history could not be loaded just now. Below each document you see only '
               + 'when you opened it on this device.';
         }
+        more = true;   // a later page failed: older activity was not read
         break;
       }
+      if (Array.isArray(r.data.not_covered) && r.data.not_covered.length) caveat = true;
       r.data.events.forEach(function (ev) {
         if (!ev || ev.action !== 'DOC_DOWNLOAD') return;
         var id = String(ev.row_id || '');
@@ -253,16 +267,33 @@
         map[id] = { at: ev.at, by: ev.actor_email || '' };
         left--;
       });
-      if (!r.data.has_more || !r.data.next_before) break;
+      more = !!(r.data.has_more && r.data.next_before);
+      if (!more) break;
       before = r.data.next_before;
     }
-    trail = { mode: 'server', map: map };
-    return '';
+    trail = { mode: 'server', map: map, partial: left > 0 && more };
+    // the server says on its face what the trail does not hold (rows written before the account
+    // was stamped are not served); one plain line of it
+    return caveat
+      ? 'Open history comes from the activity trail. Opens recorded before your account was set '
+        + 'up for it are not included.'
+      : '';
+  }
+
+  // The shared component this screen needs (an older cached copy of fl-linked-docs.js lacks it).
+  function componentReady() {
+    var ld = LD();
+    return !!(ld && typeof ld.mountCategory === 'function' && Array.isArray(ld.SENSITIVE_KINDS)
+              && typeof ld.fmtDateTime === 'function');
   }
 
   function start(doc) {
     var $ = function (id) { return doc.getElementById(id); };
     var listEl = $('sd-list'), msg = $('sd-msg'), trailNote = $('sd-trail-note');
+    if (!componentReady()) {
+      listEl.textContent = 'This screen was just updated. Reload the page to finish loading it.';
+      return { view: null };
+    }
     var me = null, lastDocs = null, view = null;
     var entities = null;
 
@@ -272,9 +303,16 @@
         : 'No sensitive documents to show. Only cleared principals can see them; if you expect '
           + 'some here, ask the account owner.';
     }
-    function mine(d) {
+    // Edit: the owner may correct any document (PATCH lets an owner with edit rights through).
+    function mayEdit(d) {
       if (!me) return false;
       if (me.is_genesis || me.role === 'owner') return true;
+      return !!(d && d.created_by && me.user_id && String(d.created_by) === String(me.user_id));
+    }
+    // Delete: the server allows only genesis or the person who uploaded the document.
+    function mayDelete(d) {
+      if (!me) return false;
+      if (me.is_genesis) return true;
       return !!(d && d.created_by && me.user_id && String(d.created_by) === String(me.user_id));
     }
     async function refreshTrail() {
@@ -321,8 +359,8 @@
       groupBy: 'kind',
       kindOrder: LD().SENSITIVE_KINDS,
       onOpen: onOpen,
-      canDelete: mine,
-      canEdit: mine,
+      canDelete: mayDelete,
+      canEdit: mayEdit,
       editKinds: LD().SENSITIVE_KINDS.filter(function (k) { return k !== 'inbound_unclassified'; }),
       entities: function () { return entities; },
       detailText: lastOpenedText,
@@ -405,5 +443,6 @@
     start: start,
     _ensureStepUp: ensureStepUp,
     _clearStepUp: clearStepUp,
+    _signInProblem: signInProblem,
   };
 })();

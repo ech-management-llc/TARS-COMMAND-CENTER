@@ -11,9 +11,10 @@
      3. Locked rendering: outside the Sensitive tile a sensitive kind shows no name and no download,
         only a button that asks the board to open the Sensitive Documents tile; unlocked shows it.
      4. Delete: an inline confirm; Cancel sends nothing; confirm sends DELETE for that id and reloads;
-        403 / 404 / 502 are worded.
+        the confirmation outlives the reload; 403 / 404 / 502 are worded.
      5. Edit: only changed fields are sent, a cleared field is sent as null, nothing changed sends
-        nothing; 405 (route not deployed) says so; 422 shows the server's field words; a sensitive
+        nothing; "Saved." and the server's notice (a rename re-filed as protected) outlive the
+        reload; 405 (route not deployed) says so; 422 shows the server's field words; a sensitive
         document is never offered a non-sensitive kind.
      6. Grouping (kind order, counts, newest first), filters and the filtered-empty words. */
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -220,6 +221,8 @@ const DOCS = [
     eq(w.calls.filter(c => c.fn === 'del'), [{ fn: 'del', id: ID1 }], 'confirm sends DELETE for that id');
     eq(listCount, 2, 'the list reloads after a delete');
     ok(text(w).indexOf('No construction files yet.') >= 0, 'the reloaded list is empty');
+    ok(text(w).indexOf('Deleted “Rivergate site plan.pdf”.') >= 0, 'the confirmation is still on screen after the reload (fix C-2)');
+    eq(w.host.querySelector('.fl-ldoc-note') && w.host.querySelector('.fl-ldoc-note').getAttribute('role'), 'status', 'as a status line above the list');
 
     const w2 = world({ answers: { list: () => ({ ok: true, status: 200, data: DOCS.slice(0, 2) }) } });
     w2.LD.mountCategory(w2.host, { canDelete: (d) => d.created_by === ME });
@@ -265,6 +268,31 @@ const DOCS = [
     eq([sent[0].method, sent[0].path], ['PATCH', '/api/documents/' + ID1], 'PATCH /api/documents/{id}');
     eq(sent[0].body, { name: 'Rivergate site plan rev C.pdf', kind: 'arch_drawing', entity_code: null, notes: null }, 'only changed fields; cleared company and notes are null');
     eq(w.calls.filter(c => c.fn === 'list').length, 2, 'the list reloads after a save');
+    ok(text(w).indexOf('Saved.') >= 0, '"Saved." is still on screen after the reload (fix C-2)');
+
+    // the server did more than asked: a rename re-filed the document as protected, so it leaves
+    // the construction list; its notice must reach the screen and outlive the reload (C-2 / S-3)
+    {
+      const NOTICE = 'The new name looks like a tax or identity form, so the document is now filed as protected (it opens from Sensitive Documents).';
+      let n = 0;
+      const wn = world({ answers: {
+        list: () => { n++; return { ok: true, status: 200, data: n === 1 ? DOCS.slice(0, 2) : DOCS.slice(1, 2) }; },
+        patch: () => ({ ok: true, status: 200, data: { id: ID1, kind: 'tax_form_1099', links_removed: 0, notice: NOTICE } }),
+      } });
+      const view = wn.LD.mountCategory(wn.host, { canEdit: true });
+      await settle();
+      const rn = Array.from(rows(wn)).find(x => x.getAttribute('data-doc-id') === ID1);
+      btnIn(rn, 'Edit').click();
+      rn.querySelectorAll('.fl-ldoc-panel .fl-ldoc-in')[0].value = '1099_NEC_2025.pdf';
+      btnIn(rn, 'Save changes').click();
+      await settle();
+      eq(rows(wn).length, 1, 'the re-filed document has left this list');
+      eq(wn.host.querySelector('.fl-ldoc-note').textContent, 'Saved. ' + NOTICE, "the server's notice is shown after the reload");
+      view.rerender();
+      ok(text(wn).indexOf(NOTICE) >= 0, 'a re-render (a filter change) keeps the notice');
+      await view.reload();
+      ok(text(wn).indexOf(NOTICE) < 0, 'a plain reload clears it');
+    }
 
     const w2 = world({ answers: { list: () => ({ ok: true, status: 200, data: DOCS.slice(0, 1) }) } });
     w2.LD.mountCategory(w2.host, { canEdit: true });

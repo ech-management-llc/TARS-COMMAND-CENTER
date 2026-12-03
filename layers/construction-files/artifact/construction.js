@@ -260,15 +260,34 @@
     showLinks();
   }
 
+  // The shared component this screen needs (an older cached copy of fl-linked-docs.js lacks it).
+  function componentReady() {
+    var ld = LD();
+    return !!(ld && typeof ld.mountCategory === 'function' && Array.isArray(ld.CONSTRUCTION_KINDS)
+              && typeof ld.groupDocs === 'function');
+  }
+
   function start(doc) {
     var $ = function (id) { return doc.getElementById(id); };
     var listEl = $('cf-list'), msg = $('cf-msg');
+    if (!componentReady()) {
+      listEl.textContent = 'This screen was just updated. Reload the page to finish loading it.';
+      return { view: null };
+    }
     var me = null;
     var filters = { tier: '', entity: '' };
+    var activeTarget = null;   // the "Attached to" record the list is narrowed to, if any
 
-    function mine(d) {
+    // Edit: the owner may correct any file (PATCH lets an owner with edit rights through).
+    function mayEdit(d) {
       if (!me) return false;
       if (me.is_genesis || me.role === 'owner') return true;
+      return !!(d && d.created_by && me.user_id && String(d.created_by) === String(me.user_id));
+    }
+    // Delete: the server allows only genesis or the person who uploaded the file.
+    function mayDelete(d) {
+      if (!me) return false;
+      if (me.is_genesis) return true;
       return !!(d && d.created_by && me.user_id && String(d.created_by) === String(me.user_id));
     }
     function passes(d) {
@@ -289,8 +308,8 @@
       filter: passes,
       filteredEmptyText: 'No construction files match these filters.',
       forbiddenText: "You don't have access to construction files on this account.",
-      canDelete: mine,
-      canEdit: mine,
+      canDelete: mayDelete,
+      canEdit: mayEdit,
       editKinds: LD().CONSTRUCTION_KINDS,
       entities: function () { return entities; },
       renderDetails: renderDetails,
@@ -322,11 +341,17 @@
       filters.entity = $('cf-f-entity').value; view.rerender();
     });
     var fType = $('cf-f-type'), fTarget = $('cf-f-target'), fNote = $('cf-filter-note');
+    function narrow(target, emptyText) {
+      activeTarget = target;
+      view.update({ target: target, emptyText: emptyText });
+    }
     fType.addEventListener('change', async function () {
       fNote.textContent = '';
+      // a new record type empties the record picker, so the list stops being narrowed to the
+      // old record (otherwise it would show one property's files under "A deal / Choose…")
+      if (activeTarget) narrow(null, CF_EMPTY);
       if (!fType.value) {
         $('cf-f-target-wrap').hidden = true;
-        view.update({ target: null, emptyText: CF_EMPTY });
         return;
       }
       $('cf-f-target-wrap').hidden = false;
@@ -335,10 +360,8 @@
     });
     fTarget.addEventListener('change', function () {
       var t = fType.value, id = fTarget.value;
-      if (!t || !id) { view.update({ target: null, emptyText: CF_EMPTY }); return; }
-      view.update({ target: t + ':' + id,
-                    emptyText: 'No construction files are attached to that '
-                               + TYPES[t].one + ' yet.' });
+      if (!t || !id) { narrow(null, CF_EMPTY); return; }
+      narrow(t + ':' + id, 'No construction files are attached to that ' + TYPES[t].one + ' yet.');
     });
 
     // upload attach picker

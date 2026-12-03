@@ -268,7 +268,12 @@
       yes.disabled = true; no.disabled = true; yes.textContent = 'Deleting…';
       var r;
       try { r = await flDocuments.del(doc.id); } catch (e) { r = { ok: false, status: 0 }; }
-      if (r && r.ok) { say(row, 'Deleted.', false); await ctx.reload(); return; }
+      if (r && r.ok) {
+        // the row goes away with the reload, so the confirmation is a list-level note
+        await ctx.reload(isSensitive(doc.kind) && !ctx.opts.unlocked ? 'Deleted.'
+          : 'Deleted “' + String(doc.name || 'the file') + '”.');
+        return;
+      }
       yes.disabled = false; no.disabled = false; yes.textContent = 'Delete for good';
       var s = r && r.status;
       say(row, s === 403 ? 'Only the person who uploaded this file, or an admin, can delete it.'
@@ -360,7 +365,14 @@
       try {
         r = await flApi.callX('PATCH', '/api/documents/' + encodeURIComponent(doc.id), changes);
       } catch (e) { r = { ok: false, status: 0 }; }
-      if (r && r.ok) { say(row, 'Saved.', false); await ctx.reload(); return; }
+      if (r && r.ok) {
+        // The server may have done more than asked (a rename that looks like a tax form re-files
+        // the document as protected; links other people can see are swept): its plain notice is
+        // shown in a list-level note that outlives the reload, since the row may leave the list.
+        var notice = r.data && typeof r.data.notice === 'string' ? r.data.notice.trim() : '';
+        await ctx.reload(notice ? 'Saved. ' + notice : 'Saved.');
+        return;
+      }
       save.disabled = false; cancel.disabled = false; save.textContent = 'Save changes';
       var s = r && r.status, d = detailText(r);
       say(row, (s === 405 || s === 501)
@@ -504,7 +516,9 @@
       + '.fl-ldoc-q{margin-bottom:4px}'
       + '.fl-ldoc-link{color:#6366f1;text-decoration:underline}'
       + '.fl-ldoc-empty,.fl-ldoc-msg{opacity:.75;padding:6px 0}'
-      + '.fl-ldoc-err{color:#dc2626;padding:6px 0}';
+      + '.fl-ldoc-err{color:#dc2626;padding:6px 0}'
+      + '.fl-ldoc-note{padding:6px 10px;margin:4px 0;border-radius:6px;'
+      + 'background:rgba(79,70,229,.08)}';
     document.head.appendChild(s);
   }
 
@@ -523,15 +537,23 @@
         : 'Sign in to see documents.');
       return;
     }
-    if (state.loading) { message(host, 'fl-ldoc-msg', 'Loading…'); return; }
+    // a note from the last action (Saved / Deleted / the server's notice) stays on top until the
+    // next plain reload; re-renders (filters, sign-in details) keep it
+    if (ctx && ctx.note) {
+      var n = el('div', 'fl-ldoc-note', ctx.note);
+      n.setAttribute('role', 'status');
+      host.appendChild(n);
+    }
+    if (state.loading) { host.appendChild(el('div', 'fl-ldoc-msg', 'Loading…')); return; }
     if (state.forbidden) {
-      message(host, 'fl-ldoc-msg', opts.forbiddenText || "You don't have access to these documents.");
+      host.appendChild(el('div', 'fl-ldoc-msg',
+                          opts.forbiddenText || "You don't have access to these documents."));
       return;
     }
     if (state.error) {
-      message(host, 'fl-ldoc-err', state.status === 0
+      host.appendChild(el('div', 'fl-ldoc-err', state.status === 0
         ? 'Could not reach Foundation Layer. Check your connection and reload.'
-        : 'Documents could not be loaded just now. Reload to try again.');
+        : 'Documents could not be loaded just now. Reload to try again.'));
       return;
     }
     var all = state.docs || [];
@@ -584,8 +606,7 @@
             input.disabled = false; return;
           }
         }
-        msg.textContent = 'Saved.';
-        await ctx.reload();
+        await ctx.reload('Saved.');   // the upload bar is redrawn, so the note is list-level
       } catch (e) {
         msg.textContent = 'Upload failed.';
         input.disabled = false;
@@ -596,12 +617,14 @@
   }
 
   function mount(host, opts) {
-    var ctx = { opts: opts, docs: null, seq: 0 };
+    var ctx = { opts: opts, docs: null, seq: 0, note: '' };
     ctx.rerender = function () {
       if (ctx.last) render(host, ctx.last, ctx.opts, ctx);
     };
-    ctx.reload = async function () {
+    // note: the words to keep above the list after this reload ('' clears the last one)
+    ctx.reload = async function (note) {
       var my = ++ctx.seq;
+      ctx.note = typeof note === 'string' ? note : '';
       ctx.last = { loading: true };
       render(host, ctx.last, ctx.opts, ctx);
       var o = ctx.opts, state;

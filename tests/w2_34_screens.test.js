@@ -13,17 +13,20 @@
      3. Details: where the file is attached (labelled from the record lists), Unlink, Attach to a deal;
         409 / 403 / 503 are worded.
      4. Filters: cost papers only (no new request), attached-to-a-property (asks the server with
-        ?target=); Delete only on the person's own files.
+        ?target=); changing the record type drops the old record's filter; Delete only where the
+        server allows it (genesis or the uploader), Edit also for the owner.
    Sensitive Documents
      5. Empty words: the owner sees "No sensitive documents stored yet."; anyone else is told these are
         limited to cleared principals. The old "next release" wording is gone.
      6. A fresh session opens without a dialog; the step-up token is reused in memory for the next
         open; a stale session gets the password dialog (email fixed, wrong password worded, password
         cleared), then the open goes through; Cancel opens nothing; 403 is worded with no dialog;
-        a step-up refused at download asks once more.
+        a step-up refused at download asks once more; a rate-limit answer is worded as one; a stale
+        cached shared component asks for a reload instead of crashing.
      7. Last opened: the owner reads it from the activity trail (DOC_DOWNLOAD rows, paged); anyone else
         sees only this device's record, and the trail is not asked; a trail without its database
-        update says so. */
+        update says so; a search cut short (page cap, later page failed) never claims "No opens
+        recorded yet", and the server's not_covered caveat gets one plain line. */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
 
@@ -122,7 +125,7 @@ function world(html, src, opts) {
     downloadUrlSensitive: async (id, tok) => { calls.push({ fn: 'dl', id, tok }); return srv.download.length ? srv.download.shift() : { ok: true, status: 200, data: { url: 'https://files.example.test/s/' + id } }; },
   };
   const ctx = vm.createContext(win);
-  vm.runInContext(LD_SRC, ctx, { filename: 'fl-linked-docs.js' });
+  vm.runInContext(opts.ldSrc || LD_SRC, ctx, { filename: 'fl-linked-docs.js' });
   vm.runInContext(src, ctx, { filename: 'page.js' });
   return { win, doc, calls, srv, store, $: (id) => doc.getElementById(id) };
 }
@@ -297,6 +300,40 @@ const CF_DOCS = [
     await settle();
     eq(w.calls.filter(c => c.fn === 'list').pop().filters, { category: 'construction' }, 'clearing the filter drops the target');
     ok(w.$('cf-list').textContent.indexOf('No construction files yet.') >= 0, 'and the default empty words come back');
+
+    // C-1: changing the record type drops the old record's filter
+    const w2 = world(CF_HTML, CF_SRC, { srv: { docs: [] } });
+    w2.win.flConstructionFiles.start(w2.doc);
+    await settle();
+    change(w2.$('cf-f-type'), 'property');
+    await settle();
+    change(w2.$('cf-f-target'), P1);
+    await settle();
+    eq(w2.calls.filter(c => c.fn === 'list').pop().filters, { target: 'property:' + P1, category: 'construction' }, 'narrowed to the property');
+    ok(w2.$('cf-list').textContent.indexOf('attached to that property') >= 0, 'with the property empty words');
+    change(w2.$('cf-f-type'), 'deal');
+    await settle();
+    eq(w2.$('cf-f-target').value, '', 'the record picker is back to Choose…');
+    eq(w2.calls.filter(c => c.fn === 'list').pop().filters, { category: 'construction' }, 'switching property -> deal: the next list call has no target');
+    ok(w2.$('cf-list').textContent.indexOf('attached to that property') < 0 && w2.$('cf-list').textContent.indexOf('No construction files yet.') >= 0, 'and the property empty words are gone');
+    const before = w2.calls.filter(c => c.fn === 'list').length;
+    change(w2.$('cf-f-type'), 'work_order');
+    await settle();
+    eq(w2.calls.filter(c => c.fn === 'list').length, before, 'no target set: changing the type again asks the server nothing');
+
+    // C-3: Delete follows the server's rule (genesis or the uploader); the owner may still Edit
+    const w3 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS } });
+    w3.win.flConstructionFiles.start(w3.doc);
+    await settle();
+    const own = Array.from(cfRows(w3)).find(r => r.getAttribute('data-doc-id') === D1);
+    const theirs = Array.from(cfRows(w3)).find(r => r.getAttribute('data-doc-id') === D2);
+    ok(!!btnIn(own, 'Delete') && !!btnIn(own, 'Edit'), 'owner, own file: Delete and Edit');
+    ok(!btnIn(theirs, 'Delete'), "owner, someone else's file: no Delete (the server would refuse it)");
+    ok(!!btnIn(theirs, 'Edit'), "owner, someone else's file: Edit stays");
+    const w4 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS, me: { user_id: U('e'), email: 'support@platform.example', role: 'genesis', is_genesis: true } } });
+    w4.win.flConstructionFiles.start(w4.doc);
+    await settle();
+    ok(Array.from(cfRows(w4)).every(r => !!btnIn(r, 'Delete')), 'genesis: Delete on every file');
   }
 
   section('5. Sensitive Documents: empty words');
@@ -417,6 +454,43 @@ const CF_DOCS = [
     eq(w.calls.filter(c => c.fn === 'dl').map(c => c.tok), ['su-1', 'su-2'], 'the retry uses the newly minted token');
     eq(w.win.opened.length, 1, 'and opens the file');
 
+    // C-4: Supabase's rate-limit answer is worded as a rate limit, not as a network problem
+    w = world(SD_HTML, SD_SRC, { srv: { docs: SD_DOCS, stepUp: [{ ok: false, status: 401, data: null }],
+                                        signIn: [{ error: 'Request rate limit reached' }, { error: 'Could not reach Supabase. Check your connection.' }, { error: 'rate_limited' }] } });
+    w.win.flSensitiveDocs.start(w.doc);
+    await settle();
+    btnIn(rowOf(w, D1), 'Open').click();
+    await settle();
+    w.$('sd-reauth-pw').value = 'p1'; w.$('sd-reauth-ok').click(); await settle();
+    eq(w.$('sd-reauth-msg').textContent, 'Too many tries. Wait a minute, then try again.', '"Request rate limit reached" reads as too many tries');
+    w.$('sd-reauth-pw').value = 'p2'; w.$('sd-reauth-ok').click(); await settle();
+    eq(w.$('sd-reauth-msg').textContent, 'Could not reach the sign-in service. Check your connection and try again.', 'a real network failure still reads as one');
+    w.$('sd-reauth-pw').value = 'p3'; w.$('sd-reauth-ok').click(); await settle();
+    eq(w.$('sd-reauth-msg').textContent, 'Too many tries. Wait a minute, then try again.', 'rate_limited reads as too many tries');
+    const SP = w.win.flSensitiveDocs._signInProblem;
+    eq(SP('Sign-in failed (429)'), 'Too many tries. Wait a minute, then try again.', 'a bare 429 reads as too many tries');
+    eq(SP('Email rate limit exceeded'), 'Too many tries. Wait a minute, then try again.', 'another rate-limit wording');
+    eq(SP('network'), 'Could not reach the sign-in service. Check your connection and try again.', 'a thrown sign-in (network) is a network problem');
+    eq(SP('Invalid login credentials'), 'That password didn’t match. Try again.', 'wrong password unchanged');
+
+    // C-3: the owner is not offered Delete on a document someone else uploaded
+    w = world(SD_HTML, SD_SRC, { srv: { docs: SD_DOCS } });
+    w.win.flSensitiveDocs.start(w.doc);
+    await settle();
+    ok(!!btnIn(rowOf(w, D1), 'Delete'), 'owner, own document: Delete');
+    ok(!btnIn(rowOf(w, D2), 'Delete') && !!btnIn(rowOf(w, D2), 'Edit'), "owner, someone else's document: Edit but no Delete");
+
+    // S-1: a stale cached fl-linked-docs.js (old API) does not crash the page
+    const OLD_LD = 'window.flLinkedDocs = { mountStrip: function () {}, mountCategory: function () { return { reload: function () {} }; } };';
+    for (const [html, src, startFn, listId] of [[SD_HTML, SD_SRC, 'flSensitiveDocs', 'sd-list'], [CF_HTML, CF_SRC, 'flConstructionFiles', 'cf-list']]) {
+      const ws = world(html, src, { ldSrc: OLD_LD });
+      let threw = null;
+      try { ws.win[startFn].start(ws.doc); } catch (e) { threw = e; }
+      await settle();
+      ok(threw === null, startFn + ': no crash against the old shared component');
+      ok(ws.$(listId).textContent.indexOf('Reload the page') >= 0, startFn + ': asks for a reload in plain words');
+    }
+
     // signed out
     w = world(SD_HTML, SD_SRC, { signedIn: false });
     w.win.flSensitiveDocs.start(w.doc);
@@ -467,6 +541,45 @@ const CF_DOCS = [
     await settle();
     ok(rowOf(w, D1).querySelector('.fl-ldoc-meta').textContent.indexOf('You last opened this on this device') >= 0, 'after an open: this device only, labelled so');
     void pages;
+
+    // C-5 / S-2: a search cut short at the page cap does not claim "No opens recorded yet"
+    const OTHER_DOC = U('f');
+    const NOT_COVERED = ["Only changes recorded with your account's tenant are shown."];
+    // by cursor, so the two trail loads (list loaded, then /api/me) see the same pages
+    const capped = (p) => {
+      const m = /before=c(\d+)/.exec(p);
+      const n = m ? Number(m[1]) + 1 : 1;
+      if (n <= 4) {
+        return { ok: true, status: 200, data: { events: Array.from({ length: 500 }, (_, i) => ({ at: '2026-11-30T10:00:00Z', action: 'DOC_DOWNLOAD', row_id: OTHER_DOC, actor_email: 'x@rivergate.example', i })), has_more: true, next_before: 'c' + n, not_covered: NOT_COVERED } };
+      }
+      return { ok: true, status: 200, data: { events: [{ at: '2026-10-01T10:00:00Z', action: 'DOC_DOWNLOAD', row_id: D1, actor_email: 'owner@rivergate.example' }], has_more: false, next_before: null, not_covered: NOT_COVERED } };
+    };
+    w = world(SD_HTML, SD_SRC, { srv: { docs: SD_DOCS, audit: capped } });
+    w.win.flSensitiveDocs.start(w.doc);
+    await settle(60);
+    const capCalls = w.calls.filter(c => c.fn === 'callX' && c.path.indexOf('/api/audit') === 0);
+    eq(new Set(capCalls.map(c => c.path)).size, 4, 'at most 4 pages are read');
+    const capMeta = rowOf(w, D1).querySelector('.fl-ldoc-meta').textContent;
+    ok(capMeta.indexOf('No opens recorded yet') < 0, 'cut short: not "No opens recorded yet" (' + capMeta + ')');
+    ok(capMeta.indexOf('Not opened recently (only the latest activity was checked)') >= 0, 'cut short: says only the latest activity was checked');
+    ok(w.$('sd-trail-note').textContent.indexOf('Opens recorded before your account was set up for it are not included.') >= 0, "the server's not_covered caveat gets one plain line");
+
+    // a later page failing is also a cut-short search
+    const laterFails = (p) => {
+      if (p.indexOf('before=') < 0) return { ok: true, status: 200, data: { events: [], has_more: true, next_before: 'c1' } };
+      return { ok: false, status: 500, data: null };
+    };
+    w = world(SD_HTML, SD_SRC, { srv: { docs: SD_DOCS, audit: laterFails } });
+    w.win.flSensitiveDocs.start(w.doc);
+    await settle(60);
+    ok(rowOf(w, D1).querySelector('.fl-ldoc-meta').textContent.indexOf('Not opened recently') >= 0, 'a later page failed: not claimed as never opened');
+    eq(w.$('sd-trail-note').textContent, '', 'no caveat line when the server sent none');
+
+    // the whole trail read and no open: "No opens recorded yet" stays
+    w = world(SD_HTML, SD_SRC, { srv: { docs: SD_DOCS, audit: () => ({ ok: true, status: 200, data: { events: [], has_more: false, next_before: null } }) } });
+    w.win.flSensitiveDocs.start(w.doc);
+    await settle(60);
+    ok(rowOf(w, D1).querySelector('.fl-ldoc-meta').textContent.indexOf('No opens recorded yet') >= 0, 'whole trail read, no open: "No opens recorded yet"');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
