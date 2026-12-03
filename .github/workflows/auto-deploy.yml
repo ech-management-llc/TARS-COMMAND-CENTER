@@ -10,22 +10,29 @@ on:
         required: false
         default: 'TARS session update'
 
+# TD-245: one deploy at a time. actions/deploy-pages allows one in-flight Pages deployment, so
+# two overlapping runs (a workflow_dispatch from tcc-bump beside a merge, or two close merges)
+# collided and painted a red run over a good deploy. A queued run waits for the running one
+# and is never cancelled by it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - run: node tests/run.js
+  # W1-08: the same checks every pull request runs (npm test, the strict version stamp, the
+  # registry/drilldown check). Pages publishes only when they are green.
+  checks:
+    uses: ./.github/workflows/board-checks.yml
 
   deploy:
+    # Only main is ever published (a dispatch from another branch does nothing here).
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pages: write
-      id-token: write
 
     steps:
       - name: Checkout
@@ -37,18 +44,37 @@ jobs:
           echo "Triggered by: ${{ github.event_name }}" >> .last-deployed
           echo "Reason: ${{ github.event.inputs.reason || 'push to main' }}" >> .last-deployed
 
+      # TD-245: no `|| true`. A push that loses a race with a merge landing meanwhile rebases
+      # onto the new main and tries again; one that still fails stops the run here, in red,
+      # instead of being hidden while the site silently skips its marker.
       - name: Commit marker
         run: |
+          set -euo pipefail
           git config user.name "TARS-BOT"
           git config user.email "tars@echmanagement.services"
           git add .last-deployed
-          git diff --staged --quiet || git commit -m "TARS auto-deploy $(date -u '+%Y-%m-%d %H:%M')"
-          git push || true
+          if git diff --staged --quiet; then
+            echo "marker unchanged; nothing to push"
+            exit 0
+          fi
+          git commit -m "TARS auto-deploy $(date -u '+%Y-%m-%d %H:%M')"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "push attempt $attempt lost a race with main; rebasing and retrying"
+            sleep $((attempt * 5))
+            git pull --rebase origin main
+          done
+          echo "::error::could not push the deploy marker to main after 3 attempts"
+          exit 1
 
   pages:
-    needs: [deploy, test]
+    needs: [checks, deploy]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -61,13 +87,28 @@ jobs:
         with:
           ref: main
 
+      # W1-08: publish only what the board serves, never the whole repository (tests/,
+      # scripts/, .github/, README and the session notes stay out). Every path sw.js precaches
+      # and every page the registry opens lives under the files and folders copied here;
+      # tests/w1_08_ci.test.js pins that against the real tree. .last-deployed rides along
+      # because the live copy is how a deploy is verified from outside.
+      - name: Assemble the site
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir _site
+          cp index.html app.js agents.js sw.js styles.css artifact.css manifest.json \
+             icon-192.png icon-512.png CNAME .nojekyll .last-deployed TCC_LAST_BUMP.md _site/
+          cp -r config data layers shared onboarding reset-password _site/
+          echo "site files: $(find _site -type f | wc -l)"
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment
