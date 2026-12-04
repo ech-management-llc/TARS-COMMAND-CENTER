@@ -12,7 +12,10 @@
                            never waits on the marker push; the marker commit follows the publish;
                            Pages is gated on the current job (main has not moved past the commit)
      2c. current step      run for real (bash + git, local repos): the tip, the tip plus only a
-                           marker commit, and a re-run of an old run after main moved on (V1-01)
+                           marker commit, and a re-run of an old run after main moved on (V1-01);
+                           the pages job's own recheck step is the same script, sits before the
+                           upload, gates every later step and the marker job, and is run for real
+                           too (V2-01: a re-run of only the pages job)
      2b. marker step       run for real (bash + git, local repos): a stale checkout, a lost race
                            with another run's marker (the old pull --rebase conflicted), and a
                            push that can never land (fails red)
@@ -101,7 +104,34 @@ ok(!/needs:[^\n]*marker/.test(pagesJob), 'Pages does not wait on the marker push
 ok(/printf 'Last deployed: %s\\nTriggered by: %s\\nReason: %s\\n'[\s\S]*> _site\/\.last-deployed/.test(pagesJob),
   'the published marker is written into _site for this deploy');
 ok(/^\s{4}needs: pages\s*$/m.test(markerJob), 'the marker commit waits for the publish (no marker for a deploy that never happened)');
-ok(/^\s{4}if: github\.ref == 'refs\/heads\/main'\s*$/m.test(markerJob), 'only main is marked');
+// V2-01: the marker also needs this attempt of Pages to have really published (was: main only).
+ok(/^\s{4}if: github\.ref == 'refs\/heads\/main' && needs\.pages\.outputs\.published == 'true'\s*$/m.test(markerJob),
+  'only main is marked, and only when this attempt of Pages published');
+// V2-01: "Re-run failed jobs" re-runs only pages, so the current job's answer is the first
+// attempt's. Pages asks again itself, after its checkout and before anything is uploaded, and
+// every later step runs only on a fresh "current=true".
+const pageSteps = ('\n' + pagesJob).split(/\n(?= {6}- name: )/).slice(1).map((b) => ({
+  name: (b.match(/^ {6}- name: (.*)$/m) || [, ''])[1].trim(),
+  id: (b.match(/^ {8}id: (.*)$/m) || [, ''])[1].trim(),
+  cond: (b.match(/^ {8}if: (.*)$/m) || [, ''])[1].trim(),
+  body: b,
+}));
+const stepNames = pageSteps.map((s) => s.name);
+const recheckAt = pageSteps.findIndex((s) => s.id === 'recheck');
+ok(pageSteps.length >= 6, 'derive-zero: the pages job parsed to ' + pageSteps.length + ' steps');
+ok(recheckAt >= 0, 'Pages has its own recheck step');
+ok(recheckAt > stepNames.indexOf('Checkout the checked commit') && stepNames.indexOf('Checkout the checked commit') >= 0,
+  'the recheck runs after the checkout of the checked commit');
+ok(stepNames.indexOf('Upload artifact') > recheckAt && stepNames.indexOf('Deploy to GitHub Pages') > recheckAt,
+  'the recheck runs before the upload and the deploy');
+ok(recheckAt >= 0 && pageSteps[recheckAt].cond === '' && /CHECKED_SHA: \$\{\{ github\.sha \}\}/.test(pageSteps[recheckAt].body),
+  'the recheck always runs (no condition) and compares the checked commit (github.sha)');
+pageSteps.forEach((s, i) => {
+  if (i > recheckAt) eq(s.cond, "steps.recheck.outputs.current == 'true'", 'Pages step "' + s.name + '" runs only when the recheck says current');
+});
+ok(pageSteps.slice(recheckAt + 1).length >= 5, 'derive-zero: stamp, assemble, setup, upload and deploy all sit behind the recheck');
+ok(!/continue-on-error/.test(deployCode), 'no deploy step is allowed to fail quietly');
+ok(/^\s{6}published: \$\{\{ steps\.recheck\.outputs\.current \}\}\s*$/m.test(pagesJob), 'Pages exports whether this attempt published');
 ok(!/always\(\)/.test(markerJob), 'the marker is skipped with Pages (no always() forcing it to run)');
 // C-1 (fix round 1): the retry regenerates the marker on the newest main instead of rebasing onto it.
 ok(!/pull --rebase/.test(deployCode), 'the marker retry never uses git pull --rebase (two markers conflict)');
@@ -223,6 +253,11 @@ if (!hasBash) {
 section('2c. current gate behaviour');
 const compareScript = stepScript(deploy, 'Compare with the newest main');
 ok(/git fetch --no-tags --depth=1 origin main/.test(compareScript), 'derive-zero: the compare script was read from the workflow');
+// V2-01: the pages job's recheck is the very same script, so everything proved below holds for it.
+const recheckScript = stepScript(deploy, 'Check main again before publishing');
+ok(/git diff --name-only "\$CHECKED_SHA" "\$tip" -- \. ':\(exclude\)\.last-deployed'/.test(recheckScript),
+  'derive-zero: the recheck script was read from the workflow');
+eq(recheckScript, compareScript, 'the pages recheck and the current gate run the same script');
 if (!hasBash) {
   console.log('  SKIP: no bash with git on this machine; the string checks above still hold');
 } else {
@@ -246,14 +281,15 @@ if (!hasBash) {
     const sha = (rev) => sh('git --git-dir=origin.git rev-parse ' + rev, dir).stdout.trim();
     const A = sha('main~2'), MA = sha('main~1'), B = sha('main');
     fs.writeFileSync(path.join(dir, 'compare.sh'), compareScript);
+    fs.writeFileSync(path.join(dir, 'recheck.sh'), recheckScript);
     // Run the step the way the job does: a checkout of the checked commit, then the script.
-    function gate(checked, label) {
+    function gate(checked, label, script) {
       const work = path.join(dir, 'work-' + label);
       const c = sh('git clone -q origin.git work-' + label + ' && cd work-' + label + ' && git checkout -q ' + checked, dir);
       if (c.status !== 0) { ok(false, label + ': checkout failed ' + c.stderr); return null; }
       const outFile = path.join(dir, 'out-' + label);
       fs.writeFileSync(outFile, '');
-      const r = sh('bash ../compare.sh', work, { CHECKED_SHA: checked, GITHUB_OUTPUT: outFile });
+      const r = sh('bash ../' + (script || 'compare.sh'), work, { CHECKED_SHA: checked, GITHUB_OUTPUT: outFile });
       return { status: r.status, out: r.stdout + r.stderr, result: fs.readFileSync(outFile, 'utf8') };
     }
     let r = gate(B, 'tip');
@@ -276,6 +312,18 @@ if (!hasBash) {
     // and A is still refused even though the newest commit on main is a marker commit
     r = gate(A, 'old-marked');
     if (r) eq(r.result, 'current=false\n', 'an old commit stays refused when main ends in a marker commit');
+    // V2-01, the sequence itself: run 1 (commit A) passed its current job while A was the tip,
+    // then its pages job failed. B was pushed and published. "Re-run failed jobs" on run 1
+    // re-runs only pages: the current job's old "true" is reused, so the step that decides is
+    // the recheck inside pages. It must refuse A and still allow B.
+    r = gate(A, 'rerun-pages-old', 'recheck.sh');
+    if (r) {
+      eq(r.status, 0, 'pages re-run of an old run: the recheck step succeeds (a skip, not a failure)');
+      eq(r.result, 'current=false\n', 'pages re-run of an old run: the recheck refuses the older commit (no rollback)');
+      ok(/::notice::not publishing/.test(r.out), 'pages re-run of an old run: the skip says why');
+    }
+    r = gate(B, 'rerun-pages-tip', 'recheck.sh');
+    if (r) eq(r.result, 'current=true\n', 'pages re-run of the newest run: the recheck lets it publish');
     ok(MA !== A, 'derive-zero: the setup history has distinct commits');
   }
 }

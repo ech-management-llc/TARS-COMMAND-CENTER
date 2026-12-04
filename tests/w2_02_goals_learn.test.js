@@ -4,7 +4,7 @@
 
      1. Roadmap derivation (layers/learn-coach/artifact/roadmap.js): the step you are on comes from
         the account's deals, properties and leases; unknown is never shown as a step.
-     2. Goals helpers (layers/goals-growth/artifact/fl-api-goals.js): escaping, the form -> payload
+     2. Goals helpers (shared/fl-api-goals.js): escaping, the form -> payload
         rule (blank is null, never 0), plain error words, and the HTML builders.
      3. The Goals screen in a small DOM with a fake API: signed out shows nothing made up; signed in
         draws the server's goals and summary; Mark met / Delete send the right calls.
@@ -26,12 +26,23 @@ function section(t) { console.log(t); }
 async function settle(n) { for (let i = 0; i < (n || 30); i++) await new Promise((r) => setImmediate(r)); }
 
 const GOALS_HTML = 'layers/goals-growth/artifact/index.html';
-const GOALS_JS = 'layers/goals-growth/artifact/fl-api-goals.js';
+const GOALS_JS = 'shared/fl-api-goals.js';   // moved out of the tile folder at the wave 2a integration
 const LEARN_HTML = 'layers/learn-coach/artifact/index.html';
 const ROADMAP_JS = 'layers/learn-coach/artifact/roadmap.js';
 
 const Roadmap = require(path.join(ROOT, ROADMAP_JS));
 const G = require(path.join(ROOT, GOALS_JS));
+
+// The helper has one home: the page loads it from shared/, after the shared API helper, and no
+// second copy is left beside the tile.
+{
+  const page = read(GOALS_HTML);
+  const tag = page.search(/<script src="\.\.\/\.\.\/\.\.\/shared\/fl-api-goals\.js(\?v=[^"]*)?"><\/script>/);
+  const api = page.search(/<script src="\.\.\/\.\.\/\.\.\/shared\/fl-api\.js(\?v=[^"]*)?"><\/script>/);
+  ok(api >= 0 && tag > api, 'the goals page loads shared/fl-api-goals.js after shared/fl-api.js');
+  ok(!/<script src="fl-api-goals\.js/.test(page), 'the goals page no longer asks for a copy beside the tile');
+  ok(!fs.existsSync(path.join(ROOT, 'layers/goals-growth/artifact/fl-api-goals.js')), 'no second copy of the goals helper beside the tile');
+}
 
 // ── 1. roadmap derivation ──────────────────────────────────────────────────────────────────
 section('1. roadmap derivation');

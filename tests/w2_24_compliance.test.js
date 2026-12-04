@@ -3,7 +3,7 @@
    Run:  node tests/w2_24_compliance.test.js   (exit code 1 on failure)
 
    What it proves:
-     1. the logic (layers/compliance/artifact/compliance.js): the five-character escaper, the due-state
+     1. the logic (shared/fl-api-compliance.js): the five-character escaper, the due-state
         of an item (inside its own reminder window, default 30 days), the KPI counts, the order rows
         are listed in, the renewal words, the form -> payload step (stored details kept, cleared
         fields sent as null on an edit) and the plain error words for every status;
@@ -22,7 +22,7 @@ const { createDocument, Event, EventTarget } = require('./mini_dom');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const PAGE = 'layers/compliance/artifact/index.html';
-const LOGIC = 'layers/compliance/artifact/compliance.js';
+const LOGIC = 'shared/fl-api-compliance.js';   // moved out of the tile folder at the wave 2a integration
 
 let passed = 0, failed = 0;
 function ok(cond, msg) { if (cond) passed++; else { failed++; console.log('  FAIL: ' + msg); } }
@@ -167,6 +167,14 @@ section('2. API client');
   const w3 = loadLogic({});
   eq(await w3.flCompliance.list(), { ok: false, status: 0, data: null }, 'no API helper = status 0, never a throw');
   ok(!/fetch\(/.test(read(LOGIC)), 'no hand-rolled fetch in the client');
+  {   // the client has one home: the page loads it from shared/, after the shared API helper
+    const html = read(PAGE);
+    const tag = html.search(/<script src="\.\.\/\.\.\/\.\.\/shared\/fl-api-compliance\.js(\?v=[^"]*)?"><\/script>/);
+    const api = html.search(/<script src="\.\.\/\.\.\/\.\.\/shared\/fl-api\.js(\?v=[^"]*)?"><\/script>/);
+    ok(api >= 0 && tag > api, 'the page loads shared/fl-api-compliance.js after shared/fl-api.js');
+    ok(!/<script src="compliance\.js/.test(html), 'the page no longer asks for a copy beside the tile');
+    ok(!fs.existsSync(path.join(ROOT, 'layers/compliance/artifact/compliance.js')), 'no second copy of the client beside the tile');
+  }
 
   // ── 3. the page ────────────────────────────────────────────────────
   section('3. the page');

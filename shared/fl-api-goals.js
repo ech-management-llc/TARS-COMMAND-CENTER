@@ -1,10 +1,8 @@
 /* ════════════════════════════════════════════════════════════════
    fl-api-goals.js — the Goals & Growth screen's API seam and its pure helpers (W2-02).
 
-   Meant to live at shared/fl-api-goals.js (the workstream brief names that path). It sits beside
-   the tile for now because every shared/*.js file must also be in the service worker's precache
-   list (tests/w113_sw.test.js) and sw.js belongs to the integration step: moving it is one
-   `git mv` plus one sw.js line, and nothing in this file depends on where it lives.
+   Lives at shared/fl-api-goals.js and is in the service worker's precache list (sw.js ASSETS;
+   tests/w113_sw.test.js requires every shared/*.js file there). Load it AFTER shared/fl-api.js.
 
    API (all STATUS-CARRYING through flApi.callX — {ok, status, data}, never throws; no token
    handling here, the shared helper owns that):

@@ -2,9 +2,8 @@
    fl-api-reno.js — renovation projects (Build & Renovate) on the FL API.
 
    Rides the one authed seam in shared/fl-api.js (flApi.callX: token, refresh and one 401 retry
-   live there; nothing here touches a token). Load it AFTER fl-api.js. It lives beside the tile
-   (not in shared/) so the service worker's precache list, a wave-shared file, is untouched; the
-   layers/ path is cached stale-while-revalidate like the page itself. Every call is
+   live there; nothing here touches a token). Load it AFTER fl-api.js. It lives in shared/ and is
+   in the service worker's precache list (sw.js ASSETS), like every shared helper. Every call is
    status-carrying — resolves to { ok, status, data } and never throws — so the screen can
    tell "signed out" (0), "not allowed" (403), "not found" (404), "database update missing"
    (503) and "server error" apart.

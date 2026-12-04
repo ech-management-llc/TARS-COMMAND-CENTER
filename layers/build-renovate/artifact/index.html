@@ -176,7 +176,7 @@
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="fl-api-reno.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-reno.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script src="../../../shared/ingest.js?v=20261128a"></script>
 <script>
@@ -309,7 +309,7 @@
 </script>
 <script>
   /* ═══ Renovation projects (live): list, editor, estimate against actual, jobs, photos ═══
-     All calls go through fl-api-reno.js beside this page (flReno → the shared flApi.callX). Every value drawn into the
+     All calls go through shared/fl-api-reno.js (flReno → the shared flApi.callX). Every value drawn into the
      page goes through esc(); inputs are filled through .value, never through markup. */
   (function(){
     var R = window.flReno;

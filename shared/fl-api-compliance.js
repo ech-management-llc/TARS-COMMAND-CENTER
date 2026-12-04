@@ -1,5 +1,6 @@
 /* ════════════════════════════════════════════════════════════════
-   compliance.js — the Compliance tile's API client and screen logic (W2-24).
+   fl-api-compliance.js — the Compliance tile's API client and screen logic (W2-24).
+   Lives at shared/fl-api-compliance.js and is in the service worker's precache list (sw.js).
 
    window.flCompliance  the /api/compliance client, STATUS-CARRYING: every method resolves to
                         { ok, status, data } (flApi.callX) so the screen can tell "signed out" (0

@@ -38,10 +38,18 @@ const ASSETS = [
   './shared/docdrop.js',
   './shared/fl-access.js',
   './shared/fl-api.js',
+  './shared/fl-api-compliance.js',
+  './shared/fl-api-goals.js',
   './shared/fl-api-legal.js',
+  './shared/fl-api-payables.js',
+  './shared/fl-api-plans.js',
+  './shared/fl-api-portfolio.js',
+  './shared/fl-api-punch.js',
+  './shared/fl-api-reno.js',
   './shared/fl-auth.js',
   './shared/fl-brief-router.js',
   './shared/fl-coach-companion.js',
+  './shared/fl-labels.js',
   './shared/fl-linked-docs.js',
   './shared/fl-records-tile.js',
   './shared/fl-scope-select.js',
@@ -69,7 +77,13 @@ const ASSETS = [
   './layers/investor-reporting/artifact/index.html',
   './layers/construction-files/artifact/index.html',
   './layers/sensitive-documents/artifact/index.html',
-  './layers/tenant-portal/artifact/index.html'
+  './layers/tenant-portal/artifact/index.html',
+  // the page scripts those drill-ins load from their own folder (a page is no use offline without them)
+  './layers/document-navigator/artifact/navigator.js',
+  './layers/maintenance/artifact/wo-logic.js',
+  './layers/maintenance/artifact/maintenance.js',
+  './layers/construction-files/artifact/construction.js',
+  './layers/sensitive-documents/artifact/sensitive.js'
 ];
 
 const ANY_VERSION = { ignoreSearch: true };

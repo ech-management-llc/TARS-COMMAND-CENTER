@@ -17,7 +17,10 @@
         is carried (C-4); a fork leaves out a file the member cannot open (C-6, S-5); one write at a time (C-7);
         never another company's plan (S-2); a member's notes move only on her press (S-3); typing while loading.
      16-19. Review round 2: no plan switch drops unsaved words (V1-1); an unlocked team draft stays unlocked for its
-        pending words (V1-2); a first draft that landed is not offered again (V1-3); an archived plan stops taking words (V1-4). */
+        pending words (V1-2); a first draft that landed is not offered again (V1-3); an archived plan stops taking words (V1-4).
+     20-24. Integration (wave 2a): unsaved words are kept per plan and for a new plan when the person switches, and are
+        offered back (V1-1, V2-1); a save the server refuses for good says so and never traps the person (V2-2); the
+        kept words reach the page as text; the page loads this file and mounts the screen; more kept-words rules. */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
 
@@ -49,7 +52,7 @@ function makeServer(opts) {
   opts = opts || {};
   const plans = new Map();
   let n = 0;
-  const S = { plans, calls: [], me: opts.me, listStatus: opts.listStatus || 200, activateStatus: opts.activateStatus, patchStatus: null, docs: new Map(), uploads: 0, gate: null };
+  const S = { plans, calls: [], me: opts.me, listStatus: opts.listStatus || 200, activateStatus: opts.activateStatus, patchStatus: null, postStatus: null, patchFail: null, docs: new Map(), uploads: 0, gate: null };
   let clock = 0;
   const nextStamp = () => new Date(Date.UTC(2026, 11, 1) + (++clock) * 60000).toISOString();
   S.add = function (row) { const id = row.id || ('p' + (++n)); const r = Object.assign({ id, tenant_id: TENANT, status: 'draft', details: null, updated_at: nextStamp() }, row, { id }); plans.set(id, r); return r; };
@@ -80,6 +83,7 @@ function makeServer(opts) {
       }
       const isOwner = S.me && S.me.role === 'owner';
       if (method === 'POST') {
+        if (S.postStatus) return { status: S.postStatus, body: { detail: 'x' } };
         if (data.status === 'active' && !isOwner) return { status: 403, body: { detail: 'only the account owner can make a plan the active one lenders see' } };
         if (data.details && data.details.source_document_id) {
           const sd = S.docs.get(data.details.source_document_id);
@@ -91,6 +95,8 @@ function makeServer(opts) {
       if (!row) return { status: 404, body: { detail: 'business plan not found' } };
       if (method === 'PATCH') {
         if (S.patchStatus) return { status: S.patchStatus, body: { detail: 'x' } };
+        const pf = S.patchFail && S.patchFail(data);
+        if (pf) return { status: pf, body: { detail: 'x' } };
         if (data.status === 'active' && S.activateStatus) return { status: S.activateStatus, body: { detail: 'only the account <b>owner</b> can do that' } };
         if (data.status === 'active') plans.forEach(r => { if (r.status === 'active' && r.id !== id) r.status = 'archived'; });
         Object.assign(row, data, { updated_at: nextStamp() });
@@ -152,8 +158,10 @@ function makeScreen(server, opts) {
   };
   const ctx = vm.createContext(win);
   vm.runInContext(API_SRC, ctx, { filename: 'fl-api.js' });
-  vm.runInContext(PLANS_SRC, ctx, { filename: 'fl-api-plans.js' });
-  const ctl = win.FLPlanScreen.mount({ now: opts.now });
+  if (!opts.noPlansFile) vm.runInContext(PLANS_SRC, ctx, { filename: 'fl-api-plans.js' });
+  // opts.pageScript: the page's own inline script does the mounting (as in a browser)
+  if (opts.pageScript) vm.runInContext(opts.pageScript, ctx, { filename: 'business-plan/index.html' });
+  const ctl = opts.pageScript ? null : win.FLPlanScreen.mount({ now: opts.now });
   async function runTimers() { await settle(); while (timers.some(Boolean)) { const t = timers.splice(0); t.forEach(f => f && f()); await settle(); } }
   return { win, doc, ctl, server, local, stateCalls, runTimers, $: id => doc.getElementById(id) };
 }
@@ -166,6 +174,9 @@ function typeInto(scr, sec, value) {
   ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 const writes = (srv, method) => srv.calls.filter(c => c.method === method && c.path.startsWith('/api/business-plans'));
+// the unsaved words this device keeps per plan and for a new plan
+const keptOf = (local) => ((local.get('fl_business_plan_unsaved_v1') || {}).items || []);
+const clickIf = (el) => { if (el) el.click(); return !!el; };
 
 async function main() {
   // a model-only window
@@ -732,16 +743,32 @@ async function main() {
     srv.patchStatus = 503;
     typeInto(scr, 'exec', 'unsaved active edits');
     await scr.runTimers();
+    eq([shared.get('fl_business_plan_draft_v1').plan_id, shared.get('fl_business_plan_draft_v1').pending, shared.get('fl_business_plan_draft_v1').sections.exec],
+      ['a', true, 'unsaved active edits'], 'before the pick the device copy holds them, unsaved, for plan a');
     scr.doc.querySelector('[data-pick="d"]').click();
     await scr.runTimers();
-    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'unsaved active edits', 'the pick is refused: his words stay on the screen');
-    ok(/not saved to your account yet/.test(textOf(scr.doc.querySelector('[data-plan-note]'))), 'and the card says why in plain words');
-    eq([shared.get('fl_business_plan_draft_v1').plan_id, shared.get('fl_business_plan_draft_v1').pending, shared.get('fl_business_plan_draft_v1').sections.exec],
-      ['a', true, 'unsaved active edits'], 'the device copy still holds them, unsaved, for plan a');
+    // (changed at integration: the pick used to be refused; now the plan switches and the words are kept for plan a)
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'Draft', 'the pick goes through: the other plan opens');
+    const noteV1 = textOf(scr.doc.querySelector('[data-plan-note]'));
+    ok(/not saved to your account yet/.test(noteV1) && /kept on this device/.test(noteV1), 'and the card says in plain words that his words are not saved and are kept here');
+    eq(keptOf(shared).map(k => [k.plan_id, k.sections.exec]), [['a', 'unsaved active edits']], 'the unsaved copy for plan a holds them');
+    ok(!!scr.doc.querySelector('[data-plan-kept] [data-kept]'), 'and the card offers them back');
+    eq(srv.plans.get('a').summary, 'Active', 'nothing of them reached the account yet');
     srv.patchStatus = null;
     const back = makeScreen(srv, { sharedLocal: shared });
     await back.ctl.ready; await back.runTimers();
-    eq(srv.plans.get('a').summary, 'unsaved active edits', 'after a reload they reach plan a');
+    eq(keptOf(shared).map(k => k.sections.exec), ['unsaved active edits'], 'after a reload the words are still kept');
+    ok(!!back.doc.querySelector('[data-plan-kept] [data-kept]'), 'and still offered on the card');
+    if (back.doc.querySelector('[data-plan-kept] [data-kept]')) back.doc.querySelector('[data-plan-kept] [data-kept]').click();
+    await back.runTimers();
+    ok(!!back.doc.querySelector('[data-plan-hold="kept"]'), 'opening them shows plan a and asks what to do with the words');
+    eq(back.doc.querySelector('textarea[data-sec="exec"]').value, 'unsaved active edits', 'with the words on the screen');
+    eq(writes(srv, 'PATCH').filter(c => /unsaved active edits/.test(c.body)).length, 2, 'nothing more is sent before he answers (only the two refused tries: the save, and the one before the switch)');
+    if (back.doc.querySelector('[data-act="hold-yes"]')) back.doc.querySelector('[data-act="hold-yes"]').click();
+    await back.runTimers();
+    eq(srv.plans.get('a').summary, 'unsaved active edits', '"Put them back in this plan" saves them to plan a');
+    eq(keptOf(shared).length, 0, 'and the kept copy is cleared once the account has them');
+    ok(!back.doc.querySelector('[data-plan-kept]'), 'nothing is offered any more');
 
     // the connection is back when he picks: the words are saved first, then the plan switches
     srv.patchStatus = 503;
@@ -833,6 +860,381 @@ async function main() {
     eq(writes(srv, 'PATCH').length, patches, 'nothing more is written into the archived plan');
     const post = JSON.parse(writes(srv, 'POST').slice(-1)[0].body);
     eq([post.status, post.summary], ['draft', 'after archive'], 'his words become a new draft');
+  }
+
+  section('20. V2-1: words for a brand-new plan survive a failed first save and a switch to another plan');
+  {
+    const shared = new Map();
+    const srv = makeServer({ me: ownerMe });
+    srv.add({ id: 'd', status: 'draft', summary: 'Draft', created_by: OWNER });
+    srv.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const scr = makeScreen(srv, { sharedLocal: shared });
+    await scr.ctl.ready; await scr.runTimers();
+    scr.doc.querySelector('[data-act="archive"]').click();
+    await scr.runTimers();
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, '', 'after the archive no plan is open');
+    srv.postStatus = 503;
+    typeInto(scr, 'exec', 'brand new words typed after archive');
+    await scr.runTimers();
+    ok(/kept on this device/.test(textOf(scr.doc.querySelector('[data-plan-note]'))), 'the failed first save says the text is kept on this device');
+    eq([shared.get('fl_business_plan_draft_v1').plan_id, shared.get('fl_business_plan_draft_v1').pending], [null, true], 'the device copy holds them as a new plan, unsaved');
+    scr.doc.querySelector('[data-pick="d"]').click();
+    await scr.runTimers();
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'Draft', 'the other plan opens');
+    eq(keptOf(shared).map(k => [k.plan_id, k.sections.exec]), [[null, 'brand new words typed after archive']], 'the words are kept as an unsaved new plan');
+    const note = textOf(scr.doc.querySelector('[data-plan-note]'));
+    ok(/new plan/.test(note) && /not saved to your account yet/.test(note) && /kept on this device/.test(note), 'the card says so in plain words');
+    ok(/new plan/.test(textOf(scr.doc.querySelector('[data-plan-kept] [data-kept]'))), 'and offers them back as words for a new plan');
+    eq(srv.plans.get('d').summary, 'Draft', 'the plan he opened is untouched');
+
+    // the server is back and the page reloads: still offered, then saved on his press
+    srv.postStatus = null;
+    const back = makeScreen(srv, { sharedLocal: shared });
+    await back.ctl.ready; await back.runTimers();
+    eq(writes(srv, 'POST').filter(c => /brand new words/.test(c.body)).length, 2, 'only the two failed tries were sent so far (the first save, and the one before the switch)');
+    ok(!!back.doc.querySelector('[data-plan-kept] [data-kept]'), 'after a reload the words are still offered');
+    clickIf(back.doc.querySelector('[data-plan-kept] [data-kept]'));
+    await back.runTimers();
+    ok(!!back.doc.querySelector('[data-plan-hold="orphan"]'), 'opening them asks: save as a new draft, or discard');
+    eq(back.doc.querySelector('textarea[data-sec="exec"]').value, 'brand new words typed after archive', 'with the words shown');
+    clickIf(back.doc.querySelector('[data-act="hold-yes"]'));
+    await back.runTimers();
+    const made = Array.from(srv.plans.values()).filter(r => r.summary === 'brand new words typed after archive');
+    eq(made.map(r => r.status), ['draft'], 'they become a new draft in the account');
+    eq(keptOf(shared).length, 0, 'and the kept copy is cleared');
+    eq(srv.plans.get('d').summary, 'Draft', 'the other draft is still as it was');
+
+    // the same after "Delete plan" when another draft remains; and "Discard them" asks first
+    const shared2 = new Map();
+    const srv2 = makeServer({ me: ownerMe });
+    srv2.add({ id: 'd', status: 'draft', summary: 'Draft', created_by: OWNER });
+    srv2.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const answers = { confirm: true };
+    const s2 = makeScreen(srv2, { sharedLocal: shared2 });
+    s2.win.confirm = () => answers.confirm;
+    await s2.ctl.ready; await s2.runTimers();
+    s2.doc.querySelector('[data-act="delete"]').click();
+    await s2.runTimers();
+    srv2.postStatus = 503;
+    typeInto(s2, 'team', 'typed after delete');
+    await s2.runTimers();
+    s2.doc.querySelector('[data-pick="d"]').click();
+    await s2.runTimers();
+    eq(keptOf(shared2).map(k => k.sections.team), ['typed after delete'], 'after a delete the new words are kept the same way');
+    clickIf(s2.doc.querySelector('[data-plan-kept] [data-kept]'));
+    await s2.runTimers();
+    eq(s2.doc.querySelector('textarea[data-sec="team"]').value, 'typed after delete', 'the same visit: the words are shown when he opens them');
+    answers.confirm = false;
+    clickIf(s2.doc.querySelector('[data-act="hold-no"]'));
+    await s2.runTimers();
+    eq(keptOf(shared2).length, 1, '"Discard them" asks first; "Cancel" keeps the words');
+    answers.confirm = true;
+    clickIf(s2.doc.querySelector('[data-act="hold-no"]'));
+    await s2.runTimers();
+    eq(keptOf(shared2).length, 0, '"OK" discards them');
+    eq(s2.doc.querySelector('textarea[data-sec="exec"]').value, 'Draft', 'and the open plan is back on the screen');
+    eq(shared2.get('fl_business_plan_draft_v1').plan_id, 'd', "the open plan's own device copy was not touched by the discard");
+
+    // two different sets of new words: both are kept (the second never replaces the first)
+    const shared3 = new Map();
+    const srv3 = makeServer({ me: ownerMe });
+    srv3.add({ id: 'd1', status: 'draft', summary: 'One', created_by: OWNER });
+    srv3.add({ id: 'd2', status: 'draft', summary: 'Two', created_by: OWNER });
+    srv3.add({ id: 'd3', status: 'draft', summary: 'Three', created_by: OWNER });
+    const s3 = makeScreen(srv3, { sharedLocal: shared3 });
+    await s3.ctl.ready; await s3.runTimers();
+    for (const words of ['first new words', 'second new words']) {
+      srv3.postStatus = null;
+      s3.doc.querySelector('[data-act="archive"]').click();
+      await s3.runTimers();
+      srv3.postStatus = 503;
+      typeInto(s3, 'exec', words);
+      await s3.runTimers();
+      s3.doc.querySelector('[data-pick]').click();
+      await s3.runTimers();
+    }
+    eq(keptOf(shared3).map(k => k.sections.exec).sort(), ['first new words', 'second new words'], 'two sets of new words are both kept');
+    eq(s3.doc.querySelectorAll('[data-plan-kept] [data-kept]').length, 2, 'and both are offered');
+  }
+
+  section('21. V2-2: a save the server refuses for good says so, keeps the words, and never traps the person');
+  {
+    const shared = new Map();
+    const srv = makeServer({ me: memberMe });
+    srv.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    srv.add({ id: 'j', status: 'draft', summary: 'My draft', created_by: MEMBER });
+    const scr = makeScreen(srv, { sharedLocal: shared });
+    await scr.ctl.ready; await scr.runTimers();
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'My draft', 'she opens her own draft');
+    srv.patchStatus = 403;
+    typeInto(scr, 'exec', 'words the server refuses');
+    await scr.runTimers();
+    const refused = textOf(scr.doc.querySelector('[data-plan-note]'));
+    ok(/do not have permission to save this plan/.test(refused), 'the card says plainly she does not have permission to save this plan');
+    ok(/kept on this device/.test(refused), 'and that her words are kept on this device');
+    ok(/kept on this device/.test(textOf(scr.$('bp-persist'))), 'the badge never claims an account save');
+    eq([shared.get('fl_business_plan_draft_v1').pending, shared.get('fl_business_plan_draft_v1').sections.exec], [true, 'words the server refuses'], 'the device copy holds them, unsaved');
+    eq(writes(srv, 'PATCH').length, 1, 'one save was tried');
+    scr.doc.querySelector('[data-pick="a"]').click();
+    await scr.runTimers();
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'Active', 'she is not stuck: the other plan opens');
+    eq(writes(srv, 'PATCH').length, 1, 'the refused save is not sent again by the switch');
+    const left = textOf(scr.doc.querySelector('[data-plan-note]'));
+    ok(/do not have permission/.test(left) && /kept on this device/.test(left), 'the card repeats why, and that the words are kept');
+    ok(!/when you are connected/.test(left), 'she is never told to wait for a connection she already has');
+    eq(keptOf(shared).map(k => [k.plan_id, k.sections.exec]), [['j', 'words the server refuses']], 'the words are kept for her draft');
+
+    // she opens them again: they can become a draft of her own (the server will not take them in that plan)
+    clickIf(scr.doc.querySelector('[data-plan-kept] [data-kept]'));
+    await scr.runTimers();
+    ok(!!scr.doc.querySelector('[data-plan-hold="orphan"]'), 'opened again, the words are offered as a new draft or to discard');
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'words the server refuses', 'and shown');
+    clickIf(scr.doc.querySelector('[data-act="hold-yes"]'));
+    await scr.runTimers();
+    const mineNow = Array.from(srv.plans.values()).filter(r => r.summary === 'words the server refuses');
+    eq(mineNow.map(r => [r.status, r.created_by]), [['draft', MEMBER]], 'her press saves them as a new draft of her own');
+    eq(keptOf(shared).length, 0, 'and the kept copy is cleared');
+    eq(srv.plans.get('j').summary, 'My draft', 'the plan that refused them is unchanged');
+
+    // a reload after the switch: the words are still on this device, and on the screen or offered
+    const sharedR = new Map();
+    const srvR = makeServer({ me: memberMe });
+    srvR.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    srvR.add({ id: 'j', status: 'draft', summary: 'My draft', created_by: MEMBER });
+    const r1 = makeScreen(srvR, { sharedLocal: sharedR });
+    await r1.ctl.ready; await r1.runTimers();
+    srvR.patchStatus = 403;
+    typeInto(r1, 'exec', 'refused, then a switch and a reload');
+    await r1.runTimers();
+    r1.doc.querySelector('[data-pick="a"]').click();
+    await r1.runTimers();
+    eq(r1.doc.querySelector('textarea[data-sec="exec"]').value, 'Active', 'the switch went through');
+    const r2 = makeScreen(srvR, { sharedLocal: sharedR });
+    await r2.ctl.ready; await r2.runTimers();
+    ok(/refused, then a switch and a reload/.test(JSON.stringify(Array.from(sharedR.entries()))), 'after a switch and a reload the words are still on this device');
+    ok(!!r2.doc.querySelector('[data-plan-kept] [data-kept]') || r2.doc.querySelector('textarea[data-sec="exec"]').value === 'refused, then a switch and a reload'
+      || !!r2.doc.querySelector('[data-plan-hold]'), 'and they are on the screen or offered');
+    ok(!/when you are connected/.test(textOf(r2.doc.querySelector('[data-plan-note]'))), 'and nobody is told to wait for a connection');
+
+    // archiving a plan whose last words the server would not take keeps those words too
+    const sharedA = new Map();
+    const srvA = makeServer({ me: ownerMe });
+    srvA.add({ id: 'p1', status: 'draft', summary: 'S', created_by: OWNER });
+    const a1 = makeScreen(srvA, { sharedLocal: sharedA });
+    await a1.ctl.ready; await a1.runTimers();
+    srvA.patchFail = (data) => ('summary' in data ? 422 : null);
+    typeInto(a1, 'exec', 'words the archive must not drop');
+    await a1.runTimers();
+    a1.doc.querySelector('[data-act="archive"]').click();
+    await a1.runTimers();
+    eq(srvA.plans.get('p1').status, 'archived', 'the archive itself went through');
+    eq(keptOf(sharedA).map(k => k.sections.exec), ['words the archive must not drop'], 'and the words it could not save are kept');
+    ok(!!a1.doc.querySelector('[data-plan-kept] [data-kept]'), 'and offered');
+  }
+
+  section('22. kept words reach the page as text (the five-character escaper)');
+  {
+    const shared = new Map();
+    const srv = makeServer({ me: ownerMe });
+    srv.add({ id: 'd', status: 'draft', summary: 'Draft', title: '<b>T</b> & "q" \'a\'', created_by: OWNER });
+    srv.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const scr = makeScreen(srv, { sharedLocal: shared });
+    await scr.ctl.ready; await scr.runTimers();
+    scr.doc.querySelector('[data-act="archive"]').click();
+    await scr.runTimers();
+    srv.postStatus = 503;
+    const nasty = '<img src=x onerror=alert(1)> & "q" \'a\'';
+    typeInto(scr, 'exec', nasty);
+    await scr.runTimers();
+    scr.doc.querySelector('[data-pick="d"]').click();
+    await scr.runTimers();
+    const kept = scr.doc.querySelector('[data-plan-kept]');
+    ok(!!kept && textOf(kept).indexOf(nasty.slice(0, 20)) >= 0, 'the offer names the words');
+    ok(!scr.doc.querySelector('#bp-plan img'), 'and no markup from them reaches the card');
+
+    // a stored copy from this device is still only data: a key, an id or a title never becomes markup
+    const srv2 = makeServer({ me: ownerMe });
+    srv2.add({ id: 'd', status: 'draft', summary: 'Draft', title: '<i>T</i> & "q" \'a\'', created_by: OWNER });
+    srv2.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const s2 = makeScreen(srv2, { local: { fl_business_plan_unsaved_v1: { items: [
+      { key: '"><img src=x>', plan_id: 'd', base: null, mode: 'manual', sections: { exec: 'kept for d' }, saved_at: '2026-12-01T00:00:00.000Z' },
+      { key: 'gone:1', plan_id: 'zz<i>', base: null, mode: 'manual', sections: { exec: 'kept for a plan that is gone' }, saved_at: '2026-12-01T00:00:00.000Z' }] } } });
+    await s2.ctl.ready; await s2.runTimers();
+    ok(!s2.doc.querySelector('#bp-plan img') && !s2.doc.querySelector('#bp-plan i'), 'a stored key, id or plan title never becomes markup');
+    const btns = Array.from(s2.doc.querySelectorAll('[data-plan-kept] [data-kept]'));
+    eq(btns.length, 2, 'both stored copies are offered');
+    ok(btns.some(b => textOf(b).indexOf('<i>T</i> & "q" \'a\'') >= 0), 'the offer names the plan by its title, as text');
+    const goneBtn = btns.filter(b => /gone/.test(textOf(b)))[0];
+    ok(!!goneBtn, 'words whose plan is gone are offered as such');
+    clickIf(goneBtn);
+    await s2.runTimers();
+    ok(!!s2.doc.querySelector('[data-plan-hold="orphan"]'), 'and can be saved as a new draft or discarded');
+    eq(s2.doc.querySelector('textarea[data-sec="exec"]').value, 'kept for a plan that is gone', 'with the words shown');
+  }
+
+  section('23. the page loads this file and mounts the screen');
+  {
+    const tags = SCREEN.match(/<script[^>]*src="[^"]*"[^>]*>/g) || [];
+    const srcs = tags.map(t => /src="([^"]*)"/.exec(t)[1]);
+    const mine = srcs.filter(s => s.split('?')[0] === '../../../shared/fl-api-plans.js');
+    eq(mine.length, 1, 'the page has one script tag for shared/fl-api-plans.js');
+    const order = ['fl-auth.js', 'fl-api.js', 'fl-state.js', 'fl-api-plans.js'].map(f => srcs.findIndex(s => s.split('?')[0] === '../../../shared/' + f));
+    ok(order.every(i => i >= 0) && order.join() === order.slice().sort((x, y) => x - y).join(), 'after fl-auth.js, fl-api.js and fl-state.js');
+    const token = s => (/\?v=([^"&]+)/.exec(s || '') || [])[1];
+    const sibling = srcs.filter(s => s.split('?')[0] === '../../../shared/fl-api.js')[0];
+    ok(!!token(sibling) && token(mine[0]) === token(sibling), 'with the same cache token as its sibling script tags');
+    ok(/window\.FLPlanScreen\.mount\(\);/.test(SCREEN), 'the page mounts the screen');
+    ok(!/var MODE_KEY='fl_bizplan_mode'/.test(SCREEN) && !/function saveState\(\)/.test(SCREEN), 'the old inline controller is gone (it saved to the tile, not to the plan lenders see)');
+    ok(/tcc:viewcfg:request/.test(SCREEN) && /d\.type==='tcc:viewcfg'/.test(SCREEN), 'the view-config lines are kept');
+    ok(/The plan the owner marks as the one lenders see <b>feeds your Lender Packet<\/b>/.test(SCREEN) && !/link in progress/.test(SCREEN), 'the banner says which plan feeds the Lender Packet');
+    ok(/Manual edits save to your account's plan and stay put\./.test(SCREEN) && !/save to this tile/.test(SCREEN), "the note says edits save to the account's plan");
+    ok(/FLSettings\.mount\(\{tileId:'business-plan'\}\)/.test(SCREEN), 'the tile settings mount is untouched');
+
+    // the page's own inline script, run as the browser runs it (after the shared files)
+    const inline = (SCREEN.match(/<script>[\s\S]*?<\/script>/g) || []).map(s => s.replace(/^<script>|<\/script>$/g, ''));
+    const mountScript = inline.filter(s => /FLPlanScreen/.test(s))[0] || '';
+    const srv = makeServer({ me: ownerMe });
+    srv.add({ id: 'p1', status: 'active', summary: 'Page words', created_by: OWNER });
+    const scr = makeScreen(srv, { pageScript: mountScript });
+    await scr.runTimers();
+    ok(!!scr.$('bp-plan'), 'run on the page, the script draws the plan card');
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'Page words', "and the account's plan is on the screen");
+    typeInto(scr, 'team', 'typed on the page');
+    await scr.runTimers();
+    eq(srv.plans.get('p1').details.sections.team, 'typed on the page', 'typing on the page saves to the plan lenders see (not to the tile)');
+    ok(!scr.stateCalls.some(c => c[0] === 'save' && c[1] === 'business_plan'), 'and nothing is written to the old tile-state copy');
+    ok(scr.win.posted.some(m => m && m.type === 'tcc:viewcfg:request'), 'the view-config request is still sent');
+
+    const bare = makeScreen(makeServer({ me: ownerMe }), { pageScript: mountScript, noPlansFile: true });
+    await bare.runTimers();
+    ok(/did not finish loading/.test(textOf(bare.$('bp-body'))), 'if the shared file did not load, the page says so in plain words instead of failing silently');
+    ok(bare.win.posted.some(m => m && m.type === 'tcc:viewcfg:request'), 'and the rest of the page script still runs');
+  }
+
+  section('24. more rules for kept words');
+  {
+    const KEPT = 'fl_business_plan_unsaved_v1';
+    // nowhere to keep them (the browser refuses the write): the plan stays open, as before
+    const sharedA = new Map();
+    const srvA = makeServer({ me: ownerMe });
+    srvA.add({ id: 'd', status: 'draft', summary: 'Draft', created_by: OWNER });
+    srvA.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const a = makeScreen(srvA, { sharedLocal: sharedA });
+    await a.ctl.ready; await a.runTimers();
+    srvA.patchStatus = 503;
+    typeInto(a, 'exec', 'cannot be kept elsewhere');
+    await a.runTimers();
+    const origSet = a.win.FLState.setLocal;
+    a.win.FLState.setLocal = (k, v) => { if (k !== KEPT) origSet(k, v); };
+    a.doc.querySelector('[data-pick="d"]').click();
+    await a.runTimers();
+    eq(a.doc.querySelector('textarea[data-sec="exec"]').value, 'cannot be kept elsewhere', 'when the words cannot be kept, the plan stays open with them on the screen');
+    ok(/not saved to your account yet/.test(textOf(a.doc.querySelector('[data-plan-note]'))), 'and the card says why');
+    eq([sharedA.get('fl_business_plan_draft_v1').plan_id, sharedA.get('fl_business_plan_draft_v1').pending, sharedA.get('fl_business_plan_draft_v1').sections.exec],
+      ['a', true, 'cannot be kept elsewhere'], 'the device copy still holds them for plan a');
+
+    // a reload that opens the plan the kept words belong to asks at once; "Discard them" asks first
+    const answers = { confirm: false };
+    const srvB = makeServer({ me: ownerMe });
+    srvB.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const sharedB = new Map([[KEPT, { items: [{ key: 'k1', plan_id: 'a', base: null, mode: 'manual', sections: { exec: 'kept for the active plan' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
+    const b = makeScreen(srvB, { sharedLocal: sharedB });
+    b.win.confirm = () => answers.confirm;
+    await b.ctl.ready; await b.runTimers();
+    ok(!!b.doc.querySelector('[data-plan-hold="kept"]'), 'the card asks about the kept words as soon as their plan opens');
+    eq(b.doc.querySelector('textarea[data-sec="exec"]').value, 'kept for the active plan', 'and shows them');
+    ok(b.doc.querySelector('textarea[data-sec="exec"]').hasAttribute('readonly'), 'read-only until he decides');
+    eq(writes(srvB, 'PATCH').length, 0, 'nothing is written before the answer');
+    b.doc.querySelector('[data-act="hold-no"]').click();
+    await b.runTimers();
+    eq(keptOf(sharedB).length, 1, '"Cancel" on the confirm keeps them');
+    answers.confirm = true;
+    b.doc.querySelector('[data-act="hold-no"]').click();
+    await b.runTimers();
+    eq([keptOf(sharedB).length, b.doc.querySelector('textarea[data-sec="exec"]').value, srvB.plans.get('a').summary], [0, 'Active', 'Active'], '"OK" discards them and the plan is as the account has it');
+
+    // kept words the account already has are not offered again
+    const srvC = makeServer({ me: ownerMe });
+    srvC.add({ id: 'a', status: 'active', summary: 'Same words', created_by: OWNER });
+    const sharedC = new Map([[KEPT, { items: [{ key: 'k1', plan_id: 'a', base: null, mode: 'manual', sections: { exec: 'Same words' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
+    const c = makeScreen(srvC, { sharedLocal: sharedC });
+    await c.ctl.ready; await c.runTimers();
+    ok(!c.doc.querySelector('[data-plan-hold]') && !c.doc.querySelector('[data-plan-kept]'), 'words the account already has are not offered again');
+    eq(keptOf(sharedC).length, 0, 'and their kept copy is cleared');
+
+    // "Save it to my account as a draft" is not trapped by words the server refused for good
+    const srvD = makeServer({ me: memberMe });
+    const j = srvD.add({ id: 'j', status: 'draft', summary: 'My draft', created_by: MEMBER });
+    const sharedD = new Map([['fl_business_plan_draft_v1', { plan_id: 'j', base: j.updated_at, mode: 'manual', sections: { exec: 'pending words for j' }, pending: true }]]);
+    srvD.patchStatus = 403;
+    const d = makeScreen(srvD, { sharedLocal: sharedD, tileState: { mode: 'manual', sections: { exec: 'old notes' } } });
+    await d.ctl.ready; await d.runTimers();
+    eq(writes(srvD, 'PATCH').length, 1, 'the pending words were tried once and refused');
+    ok(!!d.doc.querySelector('[data-plan-hold="earlier"]'), 'the earlier notes are offered');
+    d.doc.querySelector('[data-act="hold-yes"]').click();
+    await d.runTimers();
+    eq(writes(srvD, 'PATCH').length, 1, 'the refused words are not sent again');
+    eq(writes(srvD, 'POST').map(p => JSON.parse(p.body).summary), ['old notes'], 'her notes become her draft: she is not stuck');
+    eq(keptOf(sharedD).map(k => [k.plan_id, k.sections.exec, k.refused]), [['j', 'pending words for j', true]], 'and the refused words are kept for their plan');
+    const noteD = textOf(d.doc.querySelector('[data-plan-note]'));
+    ok(/do not have permission/.test(noteD) && /kept on this device/.test(noteD) && !/when you are connected/.test(noteD), 'the card says why, in plain words');
+    ok(!!d.doc.querySelector('[data-plan-kept] [data-kept]'), 'and offers them');
+
+    // a new plan's unsaved words are never replaced by other kept words being saved
+    const srvE = makeServer({ me: ownerMe });
+    srvE.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const sharedE = new Map([[KEPT, { items: [{ key: 'k0', plan_id: null, base: null, mode: 'manual', sections: { exec: 'older new words' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
+    const e = makeScreen(srvE, { sharedLocal: sharedE });
+    await e.ctl.ready; await e.runTimers();
+    e.doc.querySelector('[data-act="archive"]').click();
+    await e.runTimers();
+    srvE.postStatus = 503;
+    typeInto(e, 'exec', 'newer new words');
+    await e.runTimers();
+    e.doc.querySelector('[data-plan-kept] [data-kept]').click();
+    await e.runTimers();
+    e.doc.querySelector('[data-act="hold-yes"]').click();
+    await e.runTimers();
+    const devE = sharedE.get('fl_business_plan_draft_v1');
+    eq([devE.plan_id, devE.pending, devE.sections.exec], [null, true, 'older new words'], 'the words he chose to save wait in the device copy (the account could not take them)');
+    eq(keptOf(sharedE).map(k => k.sections.exec), ['newer new words'], 'and the words that were on the screen are kept, not replaced');
+    srvE.postStatus = null;
+    e.win.fire('online');
+    await e.runTimers();
+    clickIf(e.doc.querySelector('[data-plan-kept] [data-kept]'));
+    await e.runTimers();
+    clickIf(e.doc.querySelector('[data-act="hold-yes"]'));
+    await e.runTimers();
+    eq(Array.from(srvE.plans.values()).filter(r => r.status === 'draft').map(r => r.summary).sort(), ['newer new words', 'older new words'], 'once connected both become drafts');
+    eq(keptOf(sharedE).length, 0, 'and nothing is left waiting');
+
+    // discarding kept words never marks the open plan's own unsaved words as saved
+    const srvG = makeServer({ me: ownerMe });
+    srvG.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const sharedG = new Map([[KEPT, { items: [{ key: 'k0', plan_id: null, base: null, mode: 'manual', sections: { exec: 'to be discarded' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
+    const g = makeScreen(srvG, { sharedLocal: sharedG });
+    await g.ctl.ready; await g.runTimers();
+    srvG.patchStatus = 503;
+    typeInto(g, 'exec', 'unsaved in the open plan');
+    await g.runTimers();
+    g.doc.querySelector('[data-plan-kept] [data-kept]').click();
+    await g.runTimers();
+    eq(g.doc.querySelector('textarea[data-sec="exec"]').value, 'to be discarded', 'the kept words are shown');
+    g.doc.querySelector('[data-act="hold-no"]').click();
+    await g.runTimers();
+    const devG = sharedG.get('fl_business_plan_draft_v1');
+    eq([devG.plan_id, devG.pending, devG.sections.exec], ['a', true, 'unsaved in the open plan'], "after the discard the open plan's unsaved words are still marked unsaved on this device");
+    eq([keptOf(sharedG).length, g.doc.querySelector('textarea[data-sec="exec"]').value], [0, 'unsaved in the open plan'], 'and are back on the screen');
+
+    // an id reaches an attribute through the escaper too
+    const srvF = makeServer({ me: ownerMe });
+    const badId = 'x" onmouseover="alert(1)';
+    srvF.add({ id: badId, status: 'draft', summary: 'Draft', created_by: OWNER });
+    srvF.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const f = makeScreen(srvF);
+    await f.ctl.ready; await f.runTimers();
+    const picks = Array.from(f.doc.querySelectorAll('[data-pick]'));
+    ok(picks.some(p => p.getAttribute('data-pick') === badId) && picks.every(p => !p.hasAttribute('onmouseover')), 'a plan id is an attribute value, never markup');
   }
 
   section('6. the file follows the board rules');

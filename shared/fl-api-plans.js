@@ -46,6 +46,14 @@
        changed since; otherwise the person decides (keep this device's words or the account's;
        save words whose plan is gone as a new draft or discard them). Nothing typed is dropped
        without the person's say.
+     - the kept words (fl_business_plan_unsaved_v1): {items: [{key, plan_id, base, mode, sections,
+       refused, saved_at}]}, one entry per set of words. When the person opens another plan while
+       the open one (or a new plan not created yet: plan_id null) holds words the account has not
+       taken, the words go here first, the card says so, and lists them. Opening an entry asks:
+       put the words back into their plan, save them as a new draft (the plan is gone, or the
+       server refused them for good), or discard them (with a confirm). An entry leaves only on
+       the person's say or once the account has its words. Switching plans is never refused for
+       unsaved words and never drops them.
 
    WHO MAY DO WHAT IS DECIDED BY THE SERVER. The owner-only controls are hidden from a member as a
    courtesy; the API refuses a member's activation (403) whatever the screen shows, and the screen
@@ -273,6 +281,8 @@
       'Save them as a new draft', 'Discard them'],
     unsaved: ['This device has words that were not saved to your account yet. They are shown below.',
       'Save them as a new draft', 'Discard them'],
+    kept: ['This device has words for this plan that were not saved to your account. They are shown below.',
+      'Put them back in this plan', 'Discard them'],
   };
 
   window.FLPlanModel = {
@@ -292,6 +302,7 @@
 
   var STATE_KEY = 'business_plan', PLAN_KEY = 'fl_business_plan_v1', MODE_KEY = 'fl_bizplan_mode';
   var DRAFT_KEY = 'fl_business_plan_draft_v1', PICK_KEY = 'fl_business_plan_pick_v1';
+  var KEPT_KEY = 'fl_business_plan_unsaved_v1';
   var SAVE_DEBOUNCE_MS = 900, RETRY_MS = 20000;
   function noop() {}
 
@@ -320,9 +331,11 @@
       holds: [],             // unsaved words waiting for the person's decision, first shown first
       unlocked: null,        // another person's draft the owner chose to edit
       saveFailed: false,     // the last save could not reach the account; retried later
+      refused: false,        // the last save was refused for good (403): not a connection problem
       retryAt: 0,
     };
     var timer = null, saving = null, dirty = false, connecting = null, edits = 0, oldTyped = false;
+    var refusedAt = -1, keptN = 0;
     var chain = Promise.resolve();
 
     function serial(fn) {
@@ -358,7 +371,8 @@
     function clearDevice() {
       lsSet(DRAFT_KEY, { plan_id: null, base: null, mode: 'manual', sections: {}, pending: false, saved_at: iso() });
     }
-    function deviceHeld() { return S.holds.some(function (h) { return h.kind !== 'earlier'; }); }
+    // holds whose words live in the device copy (kept words have their own copy: h.stash)
+    function deviceHeld() { return S.holds.some(function (h) { return h.kind !== 'earlier' && !h.stash; }); }
     function localWrite(pending) {
       if (!F()) return;
       if (S.slot === 'old') {               // personal notes, the old way (tile-state)
@@ -375,6 +389,71 @@
       if (f && f.save) f.save(STATE_KEY, PLAN_KEY, { mode: 'manual', sections: {}, moved_to_plan: true, saved_at: iso() });
     }
     function writePick(id) { lsSet(PICK_KEY, id == null ? null : String(id)); }
+    function deviceHas(st, id) {
+      var dev = lsGet(DRAFT_KEY);
+      return isObj(dev) && dev.pending === true && sameText(fromStored(dev), st) &&
+        (id == null ? dev.plan_id == null : (dev.plan_id != null && String(dev.plan_id) === String(id)));
+    }
+
+    // ── kept words: unsaved words of a plan the person left (or of a new plan not created yet) ──
+    function keptAll() {
+      var v = lsGet(KEPT_KEY), items = (isObj(v) && Array.isArray(v.items)) ? v.items : [];
+      return items.filter(function (e) { return isObj(e) && isObj(e.sections) && typeof e.key === 'string' && !!e.key; });
+    }
+    function keptWrite(items) { lsSet(KEPT_KEY, { items: items }); }
+    function keptGet(key) { return keptAll().filter(function (e) { return e.key === key; })[0] || null; }
+    function keptDrop(key) { keptWrite(keptAll().filter(function (e) { return e.key !== key; })); }
+    function keptIsFor(e, id) { return id == null ? e.plan_id == null : (e.plan_id != null && String(e.plan_id) === String(id)); }
+    function keptForPlan(id) {
+      if (id == null) return null;
+      return keptAll().filter(function (e) { return keptIsFor(e, id); })[0] || null;
+    }
+    function keptHas(id, st) {
+      return keptAll().some(function (e) { return keptIsFor(e, id) && sameText(fromStored(e), st); });
+    }
+    // Keeps one more set of words; never replaces another set. -> true only when the copy can be
+    // read back (the caller leaves the words on the screen otherwise).
+    function keptPut(plan, st, refused) {
+      if (!F()) return false;
+      var id = plan ? plan.id : null, c = copyOf(st);
+      if (!keptHas(id, c)) {
+        var items = keptAll();
+        keptN++;
+        items.push({ key: 'k' + now() + '-' + keptN, plan_id: id, base: plan ? (plan.updated_at || null) : null,
+          mode: c.mode, sections: c.sections, refused: !!refused, saved_at: iso() });
+        keptWrite(items);
+      }
+      return keptHas(id, c);
+    }
+    // the kept entry's plan, when this person can still open it from the card
+    function keptOpenable(e) {
+      if (e.plan_id == null) return null;
+      return choices(S.rows, S.me, { tenant: S.tenant, mayActivate: S.mayActivate }).filter(function (r) {
+        return String(r.id) === String(e.plan_id);
+      })[0] || null;
+    }
+    function snippet(st) {
+      var secs = (st && st.sections) || {}, first = '';
+      SECTION_IDS.some(function (k) { first = text(secs[k]).trim(); return !!first; });
+      return first.length > 40 ? first.slice(0, 40) + '…' : first;
+    }
+    function keptLabel(e) {
+      var row = keptOpenable(e), sn = snippet(fromStored(e));
+      var what = e.plan_id == null ? 'Words for a new plan'
+        : (row ? 'Words for: ' + choiceLabel(row) : 'Words for a plan that is gone or that you can no longer open');
+      return what + (sn ? ' ("' + sn + '")' : '');
+    }
+    // what opening a kept entry asks: back into its plan when this person can still change it and
+    // the server did not refuse them; otherwise a new draft of their own, or discard
+    function holdFromKept(e, row) {
+      var st = fromStored(e) || emptyState();
+      if (row && e.refused !== true && mayEdit(row)) return { kind: 'kept', st: st, stash: e.key, plan_id: row.id };
+      return { kind: 'orphan', st: st, gone: e.plan_id != null, stash: e.key };
+    }
+    function raiseKept(row) {
+      var e = row ? keptForPlan(row.id) : null;
+      if (e && !S.holds.length) S.holds.push(holdFromKept(e, row));
+    }
 
     // ── who may do what (a courtesy: the server decides) ──
     function mine(p) { return isMine(p, S.me); }
@@ -443,7 +522,7 @@
       if (S.holds.length && ready) {
         var hd = S.holds[0], w = HOLD_WORDS[holdKind(hd)];
         h += '<div data-plan-hold="' + esc(hd.kind) + '" style="font-size:12.5px;margin:4px 0 8px">' + esc(w[0]) + '</div>';
-        if (!S.mayActivate && hd.kind !== 'conflict') {
+        if (!S.mayActivate && hd.kind !== 'conflict' && hd.kind !== 'kept') {
           h += '<div data-plan-visible style="font-size:11.5px;color:var(--dim);margin-bottom:6px">A draft saved to your account can be seen by the account owner.</div>';
         }
         h += '<div class="row-sb" style="gap:8px;flex-wrap:wrap">' +
@@ -489,6 +568,14 @@
                  'Have a plan already? Drop the file here or choose it. It is kept with your documents and this plan shows what it is based on.' +
                  '<input type="file" data-plan-file style="display:block;margin-top:6px"></label>';
           }
+          // unsaved words this device is keeping for a plan the person left, or for a new plan
+          var keptItems = keptAll();
+          if (keptItems.length) {
+            h += '<div data-plan-kept style="font-size:12px;margin-top:8px;color:var(--warn,#f5b84b)">Not saved to your account yet. This device is keeping: ' +
+              keptItems.map(function (e) {
+                return '<button class="xref" type="button" data-kept="' + esc(e.key) + '">' + esc(keptLabel(e)) + '</button>';
+              }).join(' ') + ' Open one to save it or discard it.</div>';
+          }
         }
       }
       if (S.note) h += '<div data-plan-note style="font-size:12px;margin-top:8px;color:var(--warn,#f5b84b)">' + esc(S.note) + '</div>';
@@ -498,6 +585,9 @@
       });
       card.querySelectorAll('[data-pick]').forEach(function (b) {
         b.addEventListener('click', function () { act('pick', b.getAttribute('data-pick')); });
+      });
+      card.querySelectorAll('[data-kept]').forEach(function (b) {
+        b.addEventListener('click', function () { act('kept', b.getAttribute('data-kept')); });
       });
       var file = card.querySelector('[data-plan-file]');
       if (file) file.addEventListener('change', function () { if (file.files && file.files[0]) dropFile(file.files[0]); });
@@ -516,7 +606,7 @@
       var el = $('bp-persist'); if (!el) return;
       var ok = false, words;
       if (S.server === 'ready' && S.holds.length) words = 'not in your account yet';
-      else if (S.server === 'ready' && S.saveFailed) words = 'not saved to your account yet: kept on this device';
+      else if (S.server === 'ready' && (S.saveFailed || S.refused)) words = 'not saved to your account yet: kept on this device';
       else if (S.server === 'ready' && saved) { words = '✓ saved to your account'; ok = true; }
       else if (S.server === 'ready') words = readOnly() ? 'view only' : 'signed in: your edits save to your account';
       else words = 'kept on this device';
@@ -588,7 +678,7 @@
       S.holds.unshift({ kind: 'orphan', st: copyOf(S.st), gone: true });
       S.plan = null; S.source = null; S.unlocked = null; S.st = emptyState();
       S.note = 'That plan was deleted or archived somewhere else.';
-      S.saveFailed = false; S.retryAt = 0;   // the account answered; the words wait in the hold
+      S.saveFailed = false; S.retryAt = 0; S.refused = false;   // the account answered; the words wait in the hold
       dirty = false;
       render(false);
     }
@@ -599,10 +689,32 @@
       return !askedStatus && r && r.ok && isObj(r.data) && r.data.status === 'archived';
     }
 
-    // Words of the open plan that the account has not taken yet: the screen does not leave the
-    // plan (switch, or start another draft) until they are saved.
+    // Words on the screen that the account has not taken yet: of the open plan, or of a new plan
+    // not created yet (V2-1). Leaving them (a switch to another plan) keeps them on this device
+    // first; only the "save as a new draft" press waits while the account cannot be reached.
     var UNSAVED_WORDS = 'Your last changes are not saved to your account yet, so this plan stays open. Try again when you are connected.';
-    function unsavedHere() { return !!S.plan && (dirty || S.saveFailed); }
+    var REFUSED_WORDS = 'You do not have permission to save this plan. Your words are kept on this device.';
+    function unsavedHere() {
+      if (readOnly()) return false;
+      if (!(dirty || S.saveFailed || S.refused)) return false;
+      return S.plan ? !sameText(S.st, fromPlan(S.plan)) : anyText(S.st);
+    }
+    function cleanSlate() {
+      if (timer) { win.clearTimeout(timer); timer = null; }
+      dirty = false; S.saveFailed = false; S.retryAt = 0; S.refused = false;
+    }
+    // the unsaved words leave the screen: kept on this device first. -> false when they could not
+    // be kept (the caller then leaves them where they are)
+    function keepUnsaved() {
+      if (!keptPut(S.plan, S.st, S.refused)) return false;
+      cleanSlate();
+      return true;
+    }
+    function leftWords(wasNew, wasRefused) {
+      if (wasRefused) return 'You do not have permission to save the plan you just left. The words you typed there are kept on this device and listed on this card.';
+      if (wasNew) return 'The words you typed for a new plan are not saved to your account yet. They are kept on this device and listed on this card.';
+      return 'The words you typed in the plan you just left are not saved to your account yet. They are kept on this device and listed on this card.';
+    }
 
     // one plan write at a time; edits made meanwhile are saved right after it
     function save(force) {
@@ -612,19 +724,23 @@
       var p = serial(function () {
         if (S.server !== 'ready' || readOnly()) return false;
         dirty = false;
-        var target = S.plan;
+        var target = S.plan, sent = edits;
         var body = toPayload(S.st, target);  // built now, from the newest plan row
         var req = target ? api.update(target.id, body) : api.create(Object.assign({ status: 'draft' }, body));
         return req.then(function (r) {
           if (target && archivedElsewhere(r, false)) { planGone(target); return false; }
           if (r && r.ok && isObj(r.data)) {
             S.plan = r.data; upsertRow(r.data);
-            S.archived = false; S.note = ''; S.saveFailed = false; S.retryAt = 0;
+            S.archived = false; S.note = ''; S.saveFailed = false; S.retryAt = 0; S.refused = false;
             if (!dirty) localWrite(false);
             return true;
           }
           if (target && r && r.status === 404) { planGone(target); return false; }
           noteProblem(r, 'save'); dirty = true;
+          // refused for good (V2-2): said plainly; the words stay on this device and the person
+          // can open another plan (the refused words are not sent again unless they change)
+          S.refused = !!r && r.status === 403;
+          if (S.refused) { S.note = REFUSED_WORDS; refusedAt = sent; }
           localWrite(true);
           return false;
         });
@@ -642,6 +758,12 @@
       if (timer) { win.clearTimeout(timer); timer = null; }
       var s = (dirty || saving) ? save() : Promise.resolve(true);
       return s.then(function (v) { return chain.then(function () { return v; }); });
+    }
+    // Before the words on the screen are left: save them, except words the server just refused
+    // for good and that have not changed since (sending them again changes nothing, V2-2).
+    function settleOpen() {
+      if (S.refused && refusedAt === edits && !saving && !timer) return chain.then(function () { return false; });
+      return flushSave();
     }
 
     function loadSource() {
@@ -686,13 +808,19 @@
       var done = function (v) { S.busy = false; render(v === true); return v; };
       if (what === 'hold-yes' || what === 'hold-no') return resolveHold(what === 'hold-yes').then(done);
       if (what === 'pick') return choose(arg).then(done);
+      if (what === 'kept') return openKept(arg).then(done);
       if (what === 'unlock') { if (S.plan) S.unlocked = S.plan.id; return Promise.resolve(done(false)); }
       if (what === 'activate') return patchPlan(function () { return { status: 'active' }; }, 'activate').then(done);
       if (what === 'archive') {
         return patchPlan(function () { return { status: 'archived' }; }, 'archive').then(function (okd) {
           if (okd) {
+            // words the account would not take before the archive stay on this device
+            var keptNote = (unsavedHere() && keepUnsaved())
+              ? 'The last words you typed in the archived plan were not saved to your account. They are kept on this device and listed on this card.' : '';
             S.plan = null; S.archived = true; S.source = null; S.unlocked = null;
+            cleanSlate();
             S.st = emptyState(); localWrite(false);
+            if (keptNote) S.note = keptNote;
           }
           return done(okd);
         });
@@ -707,6 +835,7 @@
           if (r && r.ok) {
             dropRow(gone.id);
             S.plan = null; S.source = null; S.unlocked = null; S.st = emptyState(); S.note = 'Plan deleted.';
+            cleanSlate();
             localWrite(false); return done(false);
           }
           noteProblem(r, 'delete'); return done(false);
@@ -737,19 +866,48 @@
       return Promise.resolve(done(false));
     }
 
-    // switch the card to another plan this person may open
+    // Switch the card to another plan this person may open. The switch is never refused for
+    // unsaved words and never drops them: words the account has not taken (a failed save, a save
+    // refused for good, a new plan whose first save failed) are kept on this device for their
+    // plan, the card says so, and lists them to be opened again (V1-1, V2-1, V2-2).
     function choose(id) {
       if (!byId(id)) return Promise.resolve(false);
-      return flushSave().then(function () {
-        // words the account has not taken stay on the screen and in the device copy (V1-1)
-        if (unsavedHere()) { S.note = UNSAVED_WORDS; return false; }
+      return settleOpen().then(function () {
         if (S.holds.length) return false;   // the plan went away meanwhile: its words are asked about first
         var row = byId(id);
         if (!row) return false;
-        S.plan = row; S.st = fromPlan(row); S.unlocked = null; S.source = null; S.archived = false; S.note = '';
+        var note = '';
+        if (unsavedHere()) {
+          var wasNew = !S.plan, wasRefused = S.refused;
+          if (!keepUnsaved()) { S.note = UNSAVED_WORDS; return false; }   // nowhere to keep them: they stay
+          note = leftWords(wasNew, wasRefused);
+        }
+        cleanSlate();
+        S.plan = row; S.st = fromPlan(row); S.unlocked = null; S.source = null; S.archived = false; S.note = note;
         writePick(row.id); localWrite(false);
+        raiseKept(row);                     // words kept for the plan that opens are asked about at once
         return loadSource().then(function () { return false; });
       });
+    }
+
+    // open one set of kept words from the card
+    function openKept(key) {
+      var e = keptGet(key);
+      if (!e || S.holds.length) return Promise.resolve(false);
+      var row = keptOpenable(e);
+      if (row && !(S.plan && String(S.plan.id) === String(row.id))) return choose(row.id);
+      if (row) {
+        // their plan is the open one: its own unsaved words are settled first
+        return settleOpen().then(function () {
+          if (S.holds.length) return false;
+          if (unsavedHere()) { S.note = S.refused ? REFUSED_WORDS : UNSAVED_WORDS; return false; }
+          var again = keptGet(key);
+          if (again) S.holds.push(holdFromKept(again, row));
+          return false;
+        });
+      }
+      S.holds.push(holdFromKept(e, null));   // a new plan's words, or words whose plan is gone
+      return Promise.resolve(false);
     }
 
     function resolveHold(yes) {
@@ -762,20 +920,46 @@
         return Promise.resolve(false);
       }
       if (!yes && hd.kind === 'earlier') { S.holds.shift(); return Promise.resolve(false); }   // asked again next visit
+      if (hd.kind === 'kept' && !(S.plan && String(S.plan.id) === String(hd.plan_id))) {
+        S.holds.shift();                      // not this plan's words: they stay listed on the card
+        return Promise.resolve(false);
+      }
       if (!yes) {
         var sure = typeof win.confirm === 'function' ? win.confirm('Discard these words? They cannot be brought back.') : false;
         if (!sure) return Promise.resolve(false);
         S.holds.shift();
-        if (S.plan && !readOnly()) writeDevice(false); else clearDevice();
+        if (hd.stash) keptDrop(hd.stash);     // kept words: the open plan's device copy is not theirs
+        else if (S.plan && !readOnly()) writeDevice(false); else clearDevice();
         return Promise.resolve(false);
       }
-      // the words become a new draft of this person's own; the open plan's own unsaved words are
-      // saved first, and while the account will not take them the plan stays open (V1-1)
-      var first = S.plan ? flushSave() : Promise.resolve(true);
-      return first.then(function () {
-        if (unsavedHere()) { S.note = UNSAVED_WORDS; return false; }
-        if (S.holds[0] !== hd) return false;   // the open plan went away meanwhile: asked about first
+      if (hd.kind === 'kept') {
+        // kept words go back into their plan (the open one) and are saved
+        if (unsavedHere()) { S.note = S.refused ? REFUSED_WORDS : UNSAVED_WORDS; return Promise.resolve(false); }
         S.holds.shift();
+        if (!mine(S.plan) && S.mayActivate) S.unlocked = S.plan.id;   // a team member's draft he was editing
+        S.st = copyOf(hd.st); dirty = true; edits++;
+        writeDevice(true);                    // from here on the device copy carries them for this plan
+        if (deviceHas(hd.st, S.plan.id)) keptDrop(hd.stash);
+        return save(true).then(function (okd) {
+          if (okd) keptDrop(hd.stash);
+          return okd;
+        });
+      }
+      // The words become a new draft of this person's own. Unsaved words on the screen are saved
+      // first. While the account cannot be reached the open plan stays open (V1-1); words the
+      // server refused for good, and a new plan's unsaved words, are kept on this device instead,
+      // so nobody is stuck and nothing is replaced (V2-1, V2-2).
+      return settleOpen().then(function () {
+        if (S.holds[0] !== hd) return false;   // the open plan went away meanwhile: asked about first
+        var note = '';
+        if (unsavedHere()) {
+          var wasNew = !S.plan, wasRefused = S.refused;
+          if (!wasNew && !wasRefused) { S.note = UNSAVED_WORDS; return false; }
+          if (!keepUnsaved()) { S.note = UNSAVED_WORDS; return false; }
+          note = leftWords(wasNew, wasRefused);
+        }
+        S.holds.shift();
+        cleanSlate();
         S.plan = null; S.source = null; S.unlocked = null; S.archived = false;
         S.st = copyOf(hd.st); dirty = true;
         return save(true).then(function (okd) {
@@ -783,6 +967,9 @@
             writePick(S.plan.id);
             if (hd.kind === 'earlier' || hd.alsoEarlier) markEarlierMoved();
           }
+          // kept words leave their own copy once the account, or the device copy, has them
+          if (hd.stash && (okd || deviceHas(hd.st, null))) keptDrop(hd.stash);
+          if (note && okd) S.note = note;
           return okd;
         });
       });
@@ -889,7 +1076,7 @@
         var early = earlierFrom(e);
         if (timer) { win.clearTimeout(timer); timer = null; }
         S.server = 'ready'; S.slot = 'new'; S.offlineCtx = null; S.note = '';
-        S.saveFailed = false; S.retryAt = 0; S.rows = rows; dirty = false;
+        S.saveFailed = false; S.retryAt = 0; S.refused = false; S.rows = rows; dirty = false;
         var dev = lsGet(DRAFT_KEY);
         var pend = (isObj(dev) && dev.pending === true) ? fromStored(dev) : null;
         var holds = [], target = null, push = false, unlock = false;
@@ -922,8 +1109,30 @@
           else if (push && sameText(pend, early)) markOnPush = true;
           else holds.push({ kind: 'earlier', st: early });
         }
+        // Kept words (the person left their plan before the account took them): a set the device
+        // copy, a hold or the account already carries is not kept twice; every other set stays.
+        var keptBefore = keptAll();
+        var keptNow = keptBefore.filter(function (e) {
+          var st = fromStored(e);
+          if (!st) return false;
+          if (pend && sameText(st, pend) && keptIsFor(e, dev.plan_id)) return false;
+          if (e.plan_id == null) {
+            if (!anyText(st)) return false;
+            if (holds.some(function (h) { return h.kind === 'orphan' && sameText(h.st, st); })) return false;
+            return !rowsLive().some(function (r) { return mine(r) && sameText(st, fromPlan(r)); });
+          }
+          var krow = byId(e.plan_id);
+          return krow ? !sameText(st, fromPlan(krow)) : anyText(st);
+        });
+        if (keptNow.length !== keptBefore.length) keptWrite(keptNow);
         S.plan = target; S.unlocked = unlock ? target.id : null; S.source = null; S.archived = false;
         S.holds = holds;
+        // words kept for the plan that opens are asked about at once (before the earlier notes),
+        // unless this device's own pending words for it are being settled; then they stay listed
+        if (target && !push && !deviceHeld()) {
+          var ke = keptForPlan(target.id);
+          if (ke) S.holds.unshift(holdFromKept(ke, target));
+        }
         S.st = push ? copyOf(pend) : (target ? fromPlan(target) : emptyState());
         if (!push && !deviceHeld()) localWrite(false);
         render(false);

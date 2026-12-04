@@ -34,10 +34,25 @@
 (function () {
   if (window.FLRecordsTile) return;
 
+  // The real escaper: all five characters (& < > " '), so a value is safe in text and in an attribute
+  // whichever quote the attribute uses (TD-239).
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  // Plain words for a stored code ('7yr' -> 'Keep 7 years', 'bank_account' -> 'Bank account'), from the one
+  // shared map in shared/fl-labels.js (W2-23). A code the map does not know comes back humanized, never hidden.
+  // If the map is not on the page, `raw` is shown instead: the stored value as it is, never a blank. The
+  // result is plain text, so every caller still passes it through esc() before it reaches the page.
+  function plainWords(group, value, raw) {
+    var L = window.FLLabels;
+    if (L && typeof L.label === 'function') {
+      var w = L.label(group, value);
+      if (w) return w;
+    }
+    return raw;
   }
 
   var CSS =
@@ -197,7 +212,7 @@
         '<div class="rec-field full"><span class="rec-lab">Notes (optional)</span>' +
           '<textarea class="rec-in" id="rec-notes" rows="2" placeholder=""></textarea></div>' +
       '</div>' +
-      (cfg.retentionDefault ? '<div class="rec-hint" style="margin-top:8px">Retention: <b>' + esc(cfg.retentionDefault) + '</b> · documents file into Administration → Document Navigator.</div>' : '') +
+      (cfg.retentionDefault ? '<div class="rec-hint" style="margin-top:8px">Retention: <b>' + esc(plainWords('retention', cfg.retentionDefault, cfg.retentionDefault)) + '</b> · documents file into Administration → Document Navigator.</div>' : '') +
       '<button type="button" class="rec-save" id="rec-save">Save record</button>' +
       '<div class="rec-msg" id="rec-msg"></div>' +
     '</div>';
@@ -212,7 +227,7 @@
     var d = r.details || {};
     var rows = cfg.fields.map(function (f) { return detailRow(f, d[f.key]); }).join('');
     var ent = r.entity_code ? '<span class="rec-ent">' + esc(r.entity_code) + '</span>' : '';
-    var ret = r.retention ? '<span class="rec-ret">retain: ' + esc(r.retention) + '</span>' : '';
+    var ret = r.retention ? '<span class="rec-ret">' + esc(plainWords('retention', r.retention, 'retain: ' + r.retention)) + '</span>' : '';
     // Honest today: documents are NOT auto-linked to a specific record (admin_records.documents is
     // a static column nothing populates yet; uploads link by entity, not record). Say where files
     // live rather than implying they'll appear here. Real per-record linkage is a flagged build.
@@ -308,12 +323,14 @@
     }
     root.innerHTML =
       '<div class="art-head">' + esc(cfg.icon || '🗂️') + ' ' + esc(cfg.title) + '</div>' +
+      // cfg.blurb is the page's own fixed markup (it carries <b> and entities), written in the tile's
+      // index.html. It is never data from the API or from a person, which is why it alone is not escaped.
       (cfg.blurb ? '<div class="preview-banner rec-blurb">' + cfg.blurb + '</div>' : '') +
       '<div class="card" id="rec-auth" style="display:none"></div>' +
       '<div id="rec-form-host"></div>' +
       '<div id="rec-loading" class="small muted" style="padding:8px 2px">Loading…</div>' +
       '<div id="rec-list"></div>' +
-      '<div class="wire-note" style="text-align:center;margin-top:14px">Saved to <code>/api/admin-records</code> (RLS-scoped, kind=' + esc(cfg.kind) + '). Blank = UNKNOWN · a typed 0 is a real zero.</div>';
+      '<div class="wire-note" style="text-align:center;margin-top:14px">Saved to <code>/api/admin-records</code> (RLS-scoped, ' + esc(plainWords('record_kind', cfg.kind, 'kind=' + cfg.kind)) + '). Blank = UNKNOWN · a typed 0 is a real zero.</div>';
 
     if (!(window.flApi && window.flApi.authed && window.flApi.authed())) {
       document.getElementById('rec-loading').style.display = 'none';

@@ -2,7 +2,7 @@
 /* W2-25 — Build & Renovate end to end, run (not grepped). Plain node, no dependencies.
    Run:  node tests/w2_25_build_renovate.test.js   (exit code 1 on failure)
 
-     1. layers/build-renovate/artifact/fl-api-reno.js — the pure helpers (estimate, seed plan, line cleaning, money) and the
+     1. shared/fl-api-reno.js — the pure helpers (estimate, seed plan, line cleaning, money) and the
         API paths it asks for, through a fake flApi.callX; photo upload files and links.
      2. The tile in tests/mini_dom.js: signed out, no access (the frozen words), the escaped project
         list, opening a project (fields filled through .value), the roll-up, withheld actuals, a
@@ -13,7 +13,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument } = require('./mini_dom');
 
 const ROOT = path.join(__dirname, '..');
-const RENO_SRC = fs.readFileSync(path.join(ROOT, 'layers', 'build-renovate', 'artifact', 'fl-api-reno.js'), 'utf8');
+const RENO_SRC = fs.readFileSync(path.join(ROOT, 'shared', 'fl-api-reno.js'), 'utf8');   // moved out of the tile folder at the wave 2a integration
 const TILE = fs.readFileSync(path.join(ROOT, 'layers', 'build-renovate', 'artifact', 'index.html'), 'utf8');
 
 let passed = 0, failed = 0;
@@ -48,6 +48,13 @@ const J1 = '33333333-cccc-4ccc-8ccc-000000000001';
 async function main() {
   // ── 1. fl-api-reno.js ────────────────────────────────────────────────
   section('1. fl-api-reno.js helpers');
+  {   // the helper has one home: the tile loads it from shared/, after the shared API helper
+    const tag = TILE.search(/<script src="\.\.\/\.\.\/\.\.\/shared\/fl-api-reno\.js(\?v=[^"]*)?"><\/script>/);
+    const api = TILE.search(/<script src="\.\.\/\.\.\/\.\.\/shared\/fl-api\.js(\?v=[^"]*)?"><\/script>/);
+    ok(api >= 0 && tag > api, 'the tile loads shared/fl-api-reno.js after shared/fl-api.js');
+    ok(!/<script src="fl-api-reno\.js/.test(TILE), 'the tile no longer asks for a copy beside it');
+    ok(!fs.existsSync(path.join(ROOT, 'layers', 'build-renovate', 'artifact', 'fl-api-reno.js')), 'no second copy of the helper beside the tile');
+  }
   {
     const R = renoWorld(null).flReno;
     const proj = { id: P1, name: 'Kitchen', budget: 30000, property_id: PROP, entity_code: 'RIV_A',

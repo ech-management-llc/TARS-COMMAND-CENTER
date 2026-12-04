@@ -139,7 +139,8 @@ const build = read(ART('build-renovate'));
 ok(!/sendEstimate\('est-[^']*',\s*\d/.test(build), 'Build & Renovate: no hard-coded budget sent to the Analyzer');
 ok(!/<input[^>]*\bvalue="/.test(build), 'Build & Renovate: no pre-filled property inputs');
 const plan = read(ART('business-plan'));
-ok(/st\.mode=\(m==='auto'\|\|m==='manual'\)\?m:'manual';/.test(plan), 'Business Plan: a new plan starts in Manual mode');
+const plansJs = read('shared/fl-api-plans.js');
+ok(/function emptyState\(\) \{ return \{ mode: 'manual', sections: \{\} \}; \}/.test(plansJs) && /FLPlanScreen\.mount\(\)/.test(plan), 'Business Plan: a new plan starts in Manual mode');
 ok(!/auto-synced \(sample\)/.test(plan), 'Business Plan: no canned "auto-synced" text');
 
 // ── 4. Entities error state (TD-242) ────────────────────────────────
