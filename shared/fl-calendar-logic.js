@@ -87,6 +87,12 @@
     var b = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
     return Math.round((b - a) / 86400000);
   }
+  // "YYYY-MM-DD" plus n calendar days -> "YYYY-MM-DD" (null for a bad day)
+  function addDays(ds, n) {
+    if (!isDateStr(ds) || typeof n !== 'number' || !isFinite(n)) return null;
+    var d = new Date(Date.UTC(+ds.slice(0, 4), +ds.slice(5, 7) - 1, +ds.slice(8, 10) + n));
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
   function lateWords(due, today) {
     var n = daysBetween(due, today);
     if (n == null || n <= 0) return '';
@@ -276,8 +282,9 @@
   // inline edit of an FL appointment -> {ok, patch} with only the changed fields, or {ok:false, error}
   // The form has a Day and an End day: an appointment can run past midnight or over several days (a
   // draft approved from chat or a text can have any end after its start). Each end is compared with
-  // the form's own starting values, so a title-only edit never moves the end. When a one-day
-  // appointment is moved to another day and its End day is left alone, the end moves with it.
+  // the form's own starting values, so a title-only edit never moves the end. When an appointment
+  // (one-day, overnight or several days) is moved to another day and its End day is left alone,
+  // the end moves by the same number of days, so the appointment keeps its length.
   function eventPatch(ev, f, offsetOf) {
     ev = ev || {}; f = f || {}; offsetOf = offsetOf || offsetFor;
     var title = String(f.title == null ? '' : f.title).trim().replace(/\s+/g, ' ');
@@ -285,7 +292,9 @@
     var orig = eventFormValues(ev);
     var ds = String(f.date || '').trim(), st = String(f.start || '').trim(), et = String(f.end || '').trim();
     var de = String(f.endDate == null ? '' : f.endDate).trim() || ds;
-    if (f.endDate != null && de === orig.endDate && orig.endDate === orig.date && ds !== orig.date) de = ds;
+    if (f.endDate != null && de === orig.endDate && isDateStr(orig.date) && isDateStr(ds) && ds !== orig.date) {
+      de = addDays(orig.endDate, daysBetween(orig.date, ds)) || de;
+    }
     if (!isDateStr(ds) || !isTimeStr(st) || !isTimeStr(et)) return { ok: false, error: 'Pick the day, a start time and an end time.' };
     if (!isDateStr(de)) return { ok: false, error: 'Pick the day it ends.' };
     if (de + 'T' + et <= ds + 'T' + st) return { ok: false, error: 'The end time has to be after the start time.' };

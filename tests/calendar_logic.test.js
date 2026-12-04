@@ -184,6 +184,10 @@ section('A7. edits send only what changed');
   eq(CL.eventPatch(night, Object.assign({}, nv, { end: '02:00' }), () => 360).patch, { end_at: '2026-12-11T02:00:00-06:00' }, 'an overnight end moved keeps its own day');
   eq(CL.eventPatch(multi, Object.assign({}, mv, { endDate: '2026-12-13' }), () => 360).patch, { end_at: '2026-12-13T17:00:00-06:00' }, 'a changed end day is sent');
   eq(CL.eventPatch(ev, Object.assign({}, v, { date: '2026-12-11' }), () => 360).patch, { start_at: '2026-12-11T09:00:00-06:00', end_at: '2026-12-11T10:00:00-06:00' }, 'a one-day appointment moved to another day takes its end with it');
+  eq(CL.eventPatch(night, Object.assign({}, nv, { date: '2026-12-09' }), () => 360).patch, { start_at: '2026-12-09T22:00:00-06:00', end_at: '2026-12-10T01:00:00-06:00' }, 'an overnight appointment moved a day earlier takes its end a day earlier (still 3 hours)');
+  eq(CL.eventPatch(night, Object.assign({}, nv, { date: '2026-12-12' }), () => 360).patch, { start_at: '2026-12-12T22:00:00-06:00', end_at: '2026-12-13T01:00:00-06:00' }, 'an overnight appointment moved to a later day is accepted and keeps its length');
+  eq(CL.eventPatch(multi, Object.assign({}, mv, { date: '2026-12-30' }), () => 360).patch, { start_at: '2026-12-30T09:00:00-06:00', end_at: '2027-01-01T17:00:00-06:00' }, 'a three-day appointment moved across the new year keeps its three days');
+  eq(CL.eventPatch(multi, Object.assign({}, mv, { date: '2026-12-11', endDate: '2026-12-14' }), () => 360).patch, { start_at: '2026-12-11T09:00:00-06:00', end_at: '2026-12-14T17:00:00-06:00' }, 'an End day the person changed is kept as typed');
   eq(CL.eventPatch(multi, Object.assign({}, mv, { endDate: '2026-12-09' }), () => 360).error, 'The end time has to be after the start time.', 'an end day before the start is refused');
 }
 
