@@ -17,7 +17,8 @@
 
    Pure helpers (no DOM, no network), shared by layers/market-info and tests/market_gap.test.js:
      num, fmtValue, fmtDate, periodEnd, acsPeriod, isStale, daysOld, asOfText,
-     censusRows, reventureRows, gapRows, barLayout, seriesState, trendGeometry, geoOk, CADENCE.
+     censusRows, countyInfo, reventureRows, gapRows, barLayout, seriesState, trendGeometry, geoOk,
+     pointTime, pointIsNewer, CADENCE.
 
    THE GAP (census-rev-gap). Total vacancy (Reventure snapshot) MINUS rental vacancy (Census
    snapshot), per county present in both files: a positive gap is the empty homes that are not in
@@ -136,6 +137,18 @@
   }
 
   function byValueDesc(a, b) { return b.v - a.v || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0); }
+
+  // One county as the Census snapshot names it: { key, label, fips } — read straight from the
+  // file, whether or not it carries a rental figure (the place code is what the API needs, and a
+  // county whose figure failed to load still has one). fips is null when the code is missing or
+  // not a code the API takes; the whole answer is null when the county is not in the file.
+  function countyInfo(census, key) {
+    var cs = counties(census);
+    if (key == null || !Object.prototype.hasOwnProperty.call(cs, key)) return null;
+    var c = cs[key] || {};
+    var f = c.fips == null ? '' : String(c.fips).trim();
+    return { key: String(key), label: shortLabel(c.label, key, ','), fips: geoOk(f) ? f : null };
+  }
 
   // Census snapshot -> [{key, label, v, fips, period}], highest first. Counties without a usable
   // rental vacancy figure are left out (never shown as 0).
@@ -275,6 +288,25 @@
   // A place the API takes: US, a 2-digit state FIPS or a 5-digit county FIPS.
   function geoOk(geo) { return /^(US|\d{2}|\d{5})$/i.test(String(geo == null ? '' : geo).trim()); }
 
+  // When one API point covers: the end of its source period ("2020-2024" -> Dec 31 2024,
+  // "2026-Q3" -> Sep 30 2026), else its observation date. null when neither can be read.
+  function pointTime(p) {
+    p = p || {};
+    var e = periodEnd(p.source_period);
+    return e !== null ? e : dayMs(p.observation_date);
+  }
+
+  // Is an API point newer than a snapshot figure for the same measure (period = the snapshot
+  // row's period)? Compared by what each covers, not by when it was typed in, so the same
+  // quarter entered twice is not "newer". An undated snapshot figure loses to a dated point; an
+  // undated point never wins.
+  function pointIsNewer(p, period) {
+    var t = pointTime(p);
+    if (t === null) return false;
+    var s = periodEnd(period);
+    return s === null ? true : t > s;
+  }
+
   // ── API (status-carrying, through flApi.callX) ────────────────────────────────────────────
   function cx(method, path) {
     var a = root.flApi;
@@ -298,8 +330,9 @@
     series: series, indicators: indicators,
     num: num, fmtValue: fmtValue, fmtDate: fmtDate, periodEnd: periodEnd, acsPeriod: acsPeriod,
     isStale: isStale, daysOld: daysOld, asOfText: asOfText, censusRows: censusRows,
-    reventureRows: reventureRows, gapRows: gapRows, barLayout: barLayout, seriesState: seriesState,
-    cleanPoints: cleanPoints, trendGeometry: trendGeometry, geoOk: geoOk, CADENCE: CADENCE
+    countyInfo: countyInfo, reventureRows: reventureRows, gapRows: gapRows, barLayout: barLayout,
+    seriesState: seriesState, cleanPoints: cleanPoints, trendGeometry: trendGeometry, geoOk: geoOk,
+    pointTime: pointTime, pointIsNewer: pointIsNewer, CADENCE: CADENCE
   };
   if (root && !root.flMarket) root.flMarket = flMarket;
   if (typeof module !== 'undefined' && module.exports) module.exports = flMarket;

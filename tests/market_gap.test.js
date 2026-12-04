@@ -126,6 +126,29 @@ const REV = {
   eq([M.geoOk('US'), M.geoOk('us'), M.geoOk('48'), M.geoOk('99001'), M.geoOk('9900'), M.geoOk('99001x'), M.geoOk(null)],
      [true, true, true, true, false, false, false], 'places the API takes: US, 2-digit or 5-digit FIPS');
 
+  // the county's place code comes straight from the Census file, not from the rows that need a figure
+  eq(M.countyInfo(CENSUS, 'rivergate'), { key: 'rivergate', label: 'Rivergate County', fips: '99001' }, 'a county with a figure: its label and place code');
+  eq(M.countyInfo(CENSUS, 'ashford'), { key: 'ashford', label: 'Ashford County', fips: '99007' },
+     'a county whose rental figure is missing STILL has its place code (censusRows leaves it out; the lookup must not)');
+  eq([M.countyInfo(CENSUS, 'cobble'), M.countyInfo(CENSUS, '__proto__'), M.countyInfo(CENSUS, 'toString'), M.countyInfo(CENSUS, null)],
+     [null, null, null, null], 'a county not in the file (or an inherited name) -> nothing');
+  eq([M.countyInfo(null, 'rivergate'), M.countyInfo({}, 'rivergate')], [null, null], 'no Census file -> nothing');
+  eq([M.countyInfo({ counties: { a: { fips: '9900' } } }, 'a').fips, M.countyInfo({ counties: { a: { fips: 99001 } } }, 'a').fips,
+      M.countyInfo({ counties: { a: { fips: ' 99001 ' } } }, 'a').fips, M.countyInfo({ counties: { a: {} } }, 'a').fips],
+     [null, '99001', '99001', null], 'a malformed code is no code; a number or padded text is read as the code');
+
+  // is an API point newer than the snapshot figure? by the period each covers
+  eq([day(M.pointTime({ observation_date: '2024-12-31', source_period: '2020-2024' })), day(M.pointTime({ observation_date: '2026-10-02', source_period: '2026-Q3' })),
+      day(M.pointTime({ observation_date: '2026-11-30' })), M.pointTime({ source_period: 'soon' }), M.pointTime(null)],
+     ['2024-12-31', '2026-09-30', '2026-11-30', null, null], 'a point covers the end of its period, else its date');
+  ok(M.pointIsNewer({ observation_date: '2024-12-31', source_period: '2020-2024' }, '2019-2023'), 'the 2020-2024 survey is newer than the 2019-2023 snapshot');
+  ok(M.pointIsNewer({ observation_date: '2026-09-30', source_period: '2026-Q3' }, '2026-Q1'), 'a 2026-Q3 cap rate is newer than the 2026-Q1 snapshot');
+  ok(!M.pointIsNewer({ observation_date: '2026-04-15', source_period: '2026-Q1' }, '2026-Q1'), 'the same quarter typed in later is NOT newer (compared by period, not entry date)');
+  ok(!M.pointIsNewer({ observation_date: '2023-12-31', source_period: '2019-2023' }, '2019-2023'), 'the same survey is not newer');
+  ok(!M.pointIsNewer({ observation_date: '2022-12-31', source_period: '2018-2022' }, '2019-2023'), 'an older survey is not newer');
+  ok(M.pointIsNewer({ observation_date: '2026-09-30', source_period: '2026-Q3' }, null), 'a dated point beats an undated snapshot figure');
+  ok(!M.pointIsNewer({ source_period: 'whenever' }, '2026-Q1') && !M.pointIsNewer(null, null), 'an undated point never wins');
+
   // ── 4. seriesState ────────────────────────────────────────────────────────────────────────
   section('4. every API answer is plain words; only real points are drawn');
   const S = (r, ctx) => M.seriesState(r, ctx || { authed: true });

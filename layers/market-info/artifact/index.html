@@ -85,10 +85,20 @@
   function $(id){ return document.getElementById(id); }
   function setText(id, t){ var el=$(id); if(el) el.textContent = t==null ? '' : String(t); }
   function setHTML(id, h){ var el=$(id); if(el) el.innerHTML = h; }
-  function stateBox(kind, msg){ return '<div class="mi-state" data-state="'+esc(kind)+'">'+esc(msg)+'</div>'; }
+  // Signed out and session ended use the house sign-in card (a .section-label reading SIGN IN
+  // REQUIRED or SESSION EXPIRED inside the box): shared/fl-auth.js finds that heading and adds the
+  // Sign in / Continue button to the box, as it does on every other tile.
+  var SIGNIN_HEAD = { signed_out: 'SIGN IN REQUIRED', expired: 'SESSION EXPIRED' };
+  function stateBox(kind, msg){
+    var head = Object.prototype.hasOwnProperty.call(SIGNIN_HEAD, kind) ? SIGNIN_HEAD[kind] : '';
+    return '<div class="mi-state" data-state="'+esc(kind)+'">'+
+      (head ? '<div class="section-label">'+esc(head)+'</div><div>'+esc(msg)+'</div>' : esc(msg))+'</div>';
+  }
 
   // Metric registry — plain-English, investor-first. kind 'national' draws one API series; kind
-  // 'county' draws the snapshot by county plus the picked county's own API series.
+  // 'county' draws the snapshot by county plus the picked county's own API series. sameMeasure:
+  // the API series is the very figure the snapshot holds (the Census rental vacancy formula; the
+  // hand-entered copy of the Reventure cap rate), so a newer API point takes the headline.
   var METRICS = {
     treasury_10y: {
       title:'📈 10-Year Treasury', src:'FRED', srccls:'b-gray', kind:'national', series:'FRED:DGS10',
@@ -102,7 +112,7 @@
     },
     cap_rate: {
       title:'％ Cap Rate (market)', src:'REV', srccls:'b-green', kind:'county', snap:'rev', field:'cap_rate', unit:'%', cadence:'manual',
-      series:'REV:cap_rate', trendNote:'Typed in by the platform owner from a market report, with its period.',
+      series:'REV:cap_rate', sameMeasure:true, trendNote:'Typed in by the platform owner from a market report, with its period.',
       what:'The county’s blended capitalization rate — annual net operating income ÷ price. A quick read on what local rentals yield before any loan.',
       why:'It’s the market’s price tag on income. Buying at a cap rate above the local average means you’re paying less per dollar of income (a relative deal); selling below it earns a premium. When market caps rise, values fall — and vice versa.'
     },
@@ -114,7 +124,7 @@
     },
     rental_vacancy: {
       title:'🔑 Rental Vacancy', src:'CEN', srccls:'b-green', kind:'county', snap:'cen', unit:'%', cadence:'acs',
-      series:'ACS:rental_vacancy', trendNote:'',
+      series:'ACS:rental_vacancy', sameMeasure:true, trendNote:'',
       what:'The share of RENTAL homes sitting empty (U.S. Census ACS). This is the vacancy number that actually reflects the homes you compete with.',
       why:'Low rental vacancy means pricing power and fast lease-ups — you can hold or raise rent. High means longer vacancies and pressure to cut. This is the number to underwrite your deals against, not total vacancy.'
     },
@@ -153,7 +163,8 @@
   }
 
   // Draws one API series into the trend card. headline: the series is also the big number on top
-  // (the national rates). Resolves when drawn; never throws.
+  // (the national rates). Resolves when drawn, with { last, stale, staleAfter } (the newest point
+  // and the API's own verdict) when there were points, otherwise with null; never throws.
   function loadTrend(m, geo, headline){
     setHTML('mi-trend', stateBox('loading', 'Loading…'));
     return M.series(m.series, { geo: geo, years: 5 }).then(function (r) {
@@ -165,7 +176,7 @@
           setText('mi-sub', s.kind === 'empty' ? 'No figures stored yet' : 'Not available right now');
           setText('mi-asof', '');
         }
-        return;
+        return null;
       }
       var d = r.data || {};
       var g = M.trendGeometry(s.points, 560, 120, 8);
@@ -186,11 +197,34 @@
         setText('mi-val', M.fmtValue(g.last.value, '%'));
         setText('mi-sub', label);
         setText('mi-asof', 'As of ' + M.asOfText(g.last) + (stale ? ' — older than this series usually gets, so it may be out of date.' : ''));
-        showStale(stale, stale ? 'The newest stored figure is older than ' + (d.stale_after_days || 'its usual number of') + ' days.' : 'The newest stored figure is recent.');
+        showStale(stale, staleWhy(stale, d.stale_after_days));
       }
+      return { last: g.last, stale: stale, staleAfter: d.stale_after_days };
     }, function () {
       setHTML('mi-trend', stateBox('down', "Couldn't reach the market data service. Check your connection and try again."));
+      return null;
     });
+  }
+
+  function staleWhy(stale, days){
+    return stale ? 'The newest stored figure is older than ' + (days || 'its usual number of') + ' days.' : 'The newest stored figure is recent.';
+  }
+  function capFirst(s){ s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  // The county headline from the API (sameMeasure metrics only): its newest point replaces the
+  // snapshot figure when it covers a later period, or when the snapshot has no figure for the
+  // county at all. Its own as-of words and the API's own stale verdict go with it. When the API
+  // has nothing or can't be reached (res null), the snapshot headline stays as it is.
+  function apiHeadline(m, res, me, label){
+    if (!m.sameMeasure || !res || !res.last) return;
+    if (me && !M.pointIsNewer(res.last, me.period)) return;
+    var stale = res.stale;
+    setText('mi-val', M.fmtValue(res.last.value, m.unit));
+    setText('mi-sub', me ? me.label : label);
+    setText('mi-asof', capFirst(M.asOfText(res.last)) + ', from the market data service.' +
+      (me ? ' Newer than the snapshot figure below (' + M.fmtValue(me.v, m.unit) + ', ' + (me.period ? 'period ' + me.period : 'period not given') + ').' : '') +
+      (stale ? ' Stale: older than this series usually gets, so it may be out of date.' : ''));
+    showStale(stale, staleWhy(stale, res.staleAfter));
   }
 
   function getJson(file){
@@ -237,25 +271,31 @@
     // the Census file is always read: it is also where a county's FIPS (the API's place code) lives
     return Promise.all([getJson(CEN_FILE), needRev ? getJson(REV_FILE) : Promise.resolve(null)]).then(function (res) {
       var cen = res[0], rev = res[1];
-      var fipsRow = cen && county ? M.censusRows(cen).filter(function(r){ return r.key === county; })[0] : null;
-      var fips = fipsRow && M.geoOk(fipsRow.fips) ? fipsRow.fips : null;
+      // the place code is read straight from the Census file, whether or not the county's rental
+      // figure loaded (a county whose figure failed still has its code)
+      var place = county ? M.countyInfo(cen, county) : null;
+      var fips = place ? place.fips : null;
       var trend;
       if (!county) {
         setHTML('mi-trend', stateBox('no_county', 'Pick a county on the Market screen to see how its figure has moved over time.'));
-        trend = Promise.resolve();
+        trend = Promise.resolve(null);
+      } else if (!cen) {
+        setHTML('mi-trend', stateBox('no_census', 'The Census snapshot couldn’t be read right now. It is where each county’s place code is kept, so this county’s figures over time can’t be looked up. Reload to try again.'));
+        trend = Promise.resolve(null);
       } else if (!fips) {
         setHTML('mi-trend', stateBox('no_fips', 'This county’s place code isn’t in the Census snapshot, so its figures over time can’t be looked up.'));
-        trend = Promise.resolve();
+        trend = Promise.resolve(null);
       } else {
         trend = loadTrend(m, fips, false);
       }
+      var placeLabel = place ? place.label : county;
 
       var missing = (m.snap !== 'rev' && !cen) || (needRev && !rev);
       if (missing) {
         setHTML('mi-chart', stateBox('no_snapshot', 'The snapshot file isn’t available right now.'));
         setText('mi-val', '—');
         setText('mi-sub', 'Snapshot unavailable');
-        return trend;
+        return trend.then(function (r) { apiHeadline(m, r, null, placeLabel); });
       }
       var rows = m.snap === 'cen' ? M.censusRows(cen) : m.snap === 'rev' ? M.reventureRows(rev, m.field) : M.gapRows(cen, rev);
       var signed = m.snap === 'gap';
@@ -289,7 +329,7 @@
         setText('mi-asof', a.text + (a.stale ? ' Stale: older than this kind of figure usually gets.' : ''));
         showStale(a.stale, a.text);
       }
-      return trend;
+      return trend.then(function (r) { if (county) apiHeadline(m, r, me || null, placeLabel); });
     });
   }
 

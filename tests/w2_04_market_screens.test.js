@@ -18,6 +18,7 @@ const { createDocument } = require('./mini_dom');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const MARKET_SRC = read('shared/fl-api-market.js');
+const AUTH_SRC = read('shared/fl-auth.js');
 const INFO = read('layers/market-info/artifact/index.html');
 const CATALOG = read('layers/market-catalog/artifact/index.html');
 
@@ -97,11 +98,21 @@ async function boot(html, opts) {
     }
   };
   win.window = win;
+  // opts.auth: the real shared/fl-auth.js runs too (nobody signed in), so the test can see whether
+  // it finds the page's sign-in card and adds its Sign in button. No MutationObserver here: the
+  // test re-runs its card pass by firing the storage event it listens to.
+  const winListeners = {};
+  if (opts.auth) {
+    win.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+    win.addEventListener = (type, fn) => { (winListeners[type] = winListeners[type] || []).push(fn); };
+  }
   const ctx = vm.createContext(win);
+  if (opts.auth) vm.runInContext(AUTH_SRC, ctx, { filename: 'fl-auth.js' });
   if (html === INFO) vm.runInContext(MARKET_SRC, ctx, { filename: 'fl-api-market.js' });
   inlineScripts(html).forEach((s, i) => vm.runInContext(s, ctx, { filename: 'inline-' + i + '.js' }));
   if (win.__marketInfoReady) await win.__marketInfoReady;
   await settle();
+  (winListeners.storage || []).forEach((fn) => fn({ key: 'fl_auth_token' }));
   const $ = (id) => doc.getElementById(id);
   return { doc, win, calls, fetched, $, text: (id) => ($(id) ? $(id).textContent.replace(/\s+/g, ' ').trim() : null) };
 }
@@ -162,8 +173,8 @@ const info = (opts) => boot(INFO, opts);
   ok(t.doc.querySelector('#mi-trend svg').getAttribute('aria-label') === hostile.label, 'the chart\'s label attribute holds the text, escaped on the way in');
 
   const states = [
-    ['signed out', { signedIn: false }, /^Sign in to see this series\.$/],
-    ['session ended', { signedIn: false, expired: true }, /session has ended/],
+    ['signed out', { signedIn: false }, /^SIGN IN REQUIRED ?Sign in to see this series\.$/],
+    ['session ended', { signedIn: false, expired: true }, /^SESSION EXPIRED ?Your session has ended/],
     ['no access (403)', { routes: { [SERIES_DGS10]: { status: 403, body: { detail: 'this account has no access' } } } }, /Ask the owner of this account to give you access\./],
     ['route not deployed (404)', { routes: {} }, /aren't available on this server yet/],
     ['database update missing (provisioned:false)', { routes: { [SERIES_DGS10]: { status: 200, body: { provisioned: false, points: [], detail: 'x' } } } }, /needs a database update that hasn't been applied yet/],
@@ -177,7 +188,23 @@ const info = (opts) => boot(INFO, opts);
     eq(t.text('mi-val'), '—', name + ': no number is shown');
     eq(t.doc.querySelectorAll('svg').length, 0, name + ': no chart is drawn');
     ok(t.$('mi-stale').style.display === 'none', name + ': no freshness badge');
+    // signed out and session ended draw the house sign-in card (fl-auth.js adds its button to it);
+    // the other states are not about signing in and must not carry that heading
+    const head = t.doc.querySelector('#mi-trend .mi-state > .section-label');
+    eq(head ? head.textContent : null, name === 'signed out' ? 'SIGN IN REQUIRED' : name === 'session ended' ? 'SESSION EXPIRED' : null,
+       name + ': the sign-in card heading');
   }
+  // the real fl-auth.js finds that card and gives the person something to press
+  for (const [name, o, word] of [['signed out', { signedIn: false }, 'SIGN IN REQUIRED'], ['session ended', { signedIn: false, expired: true }, 'SESSION EXPIRED']]) {
+    t = await info(Object.assign({ search: '?m=treasury_10y', auth: true }, o));
+    const btn = t.doc.querySelector('#mi-trend .mi-state [data-fl-signin]');
+    ok(btn && btn.localName === 'button' && btn.textContent === 'Sign in', name + ' (' + word + '): fl-auth.js adds its Sign in button inside the card');
+  }
+  t = await info({ search: '?m=treasury_10y', auth: true, routes: { [SERIES_DGS10]: { status: 403, body: { detail: 'x' } } } });
+  eq(t.doc.querySelectorAll('[data-fl-signin]').length, 0, 'no access (signed in, refused): no Sign in button');
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', auth: true, signedIn: false, files: { [CEN_FILE]: CENSUS } });
+  ok(/^SIGN IN REQUIRED/.test(t.text('mi-trend')) && t.doc.querySelector('#mi-trend [data-fl-signin]'), 'the county trend signed out: the same card, with its button');
+  eq([t.text('mi-val'), t.text('mi-stale')], ['7.5%', 'Stale'], 'and the snapshot headline stays (the API answered nothing)');
   t = await info({ search: '?m=treasury_10y', routes: { [SERIES_DGS10]: { status: 200, body: Object.assign({}, DGS10, { points: [] }) } } });
   eq(t.text('mi-sub'), 'No figures stored yet', 'nothing stored: the headline says so');
 
@@ -188,9 +215,12 @@ const info = (opts) => boot(INFO, opts);
     routes: { 'GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5': { status: 200, body: ACS_RENTAL } } });
   eq(t.fetched, [CEN_FILE], 'rental vacancy reads only the Census snapshot');
   eq(t.calls, ['GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5'], 'the county\'s own series, by its place code from the Census snapshot');
-  eq([t.text('mi-val'), t.text('mi-sub')], ['7.5%', 'Rivergate County'], 'the picked county\'s snapshot figure');
-  ok(/^Census 5-year survey, 2019-2023\. Stale/.test(t.text('mi-asof')), 'its period, and stale on the Census cadence: ' + t.text('mi-asof'));
-  eq([t.text('mi-stale'), t.$('mi-stale').className], ['Stale', 'tag b-yellow'], 'a stale badge on the snapshot figure');
+  // the API's rental vacancy is the same measure as the snapshot's (same Census formula) and its
+  // newest point covers a later survey, so it is the headline; the snapshot stays in the chart
+  eq([t.text('mi-val'), t.text('mi-sub')], ['6.9%', 'Rivergate County'], 'the headline is the API\'s NEWER point of the same measure, not the older snapshot figure');
+  eq(t.text('mi-asof'), 'Census 5-year survey, 2020-2024, from the market data service. Newer than the snapshot figure below (7.5%, period 2019-2023).',
+     'its own as-of words, and the older snapshot figure named');
+  eq([t.text('mi-stale'), t.$('mi-stale').className], ['Up to date', 'tag b-green'], 'the API\'s own verdict (stale:false), not the snapshot\'s');
   eq(Array.from(t.doc.querySelectorAll('#mi-chart .barrow')).map((r) => r.querySelector('.barval').textContent), ['12.25%', '7.5%', '4.1%'], 'bars, highest first');
   eq(t.doc.querySelectorAll('#mi-chart .barrow.me').length, 1, 'the picked county is highlighted');
   ok(t.doc.querySelector('#mi-chart .barrow.me .bn').textContent === 'Rivergate County', 'the highlighted bar is Rivergate');
@@ -199,6 +229,71 @@ const info = (opts) => boot(INFO, opts);
   ok(/YOUR COUNTY OVER TIME \(5 YEARS\) · RENTAL VACANCY RATE/.test(t.text('mi-trendtitle')), 'the trend card names the series it draws');
   ok(/Newest: 6\.9%, Census 5-year survey, 2020-2024\./.test(t.text('mi-trend')), 'the county trend gives its newest point with its survey years');
   ok(t.doc.querySelector('#mi-trend svg path'), 'and draws its line');
+
+  section('2a. the headline: snapshot or the newer API point (same measure only)');
+  const ACS_SAME = Object.assign({}, ACS_RENTAL, { stale: true, points: [ACS_RENTAL.points[0]] });
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', files: both,
+    routes: { 'GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5': { status: 200, body: ACS_SAME } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['7.5%', 'Rivergate County'], 'the API has only the snapshot\'s own survey: the snapshot figure stays');
+  ok(/^Census 5-year survey, 2019-2023\. Stale/.test(t.text('mi-asof')), 'its period, and stale on the Census cadence: ' + t.text('mi-asof'));
+  eq([t.text('mi-stale'), t.$('mi-stale').className], ['Stale', 'tag b-yellow'], 'a stale badge on the snapshot figure');
+  for (const [name, h] of [['server error', { status: 500, body: { detail: 'boom' } }], ['nothing stored', { status: 200, body: Object.assign({}, ACS_RENTAL, { points: [] }) }],
+                           ['database update missing', { status: 200, body: { provisioned: false, points: [] } }]]) {
+    t = await info({ search: '?m=rental_vacancy&c=rivergate', files: both, routes: { 'GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5': h } });
+    eq([t.text('mi-val'), t.text('mi-stale')], ['7.5%', 'Stale'], name + ': the snapshot figure is the fallback');
+  }
+  const REV_CAP = { provisioned: true, series_id: 'REV:cap_rate', label: 'Market cap rate (entered by hand)', geo_key: '99001', stale_after_days: 200, stale: false,
+    points: [{ observation_date: '2026-03-31', value: 5.2, check_status: 'ok', source_period: '2026-Q1' }, { observation_date: '2026-10-02', value: 5.65, check_status: 'ok', source_period: '2026-Q3' }] };
+  const CAP_PATH = 'GET /api/market/series/REV%3Acap_rate?geo=99001&years=5';
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: both, routes: { [CAP_PATH]: { status: 200, body: REV_CAP } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['5.65%', 'Rivergate Co.'], 'cap rate: the owner\'s newer 2026-Q3 figure is the headline, not the 2026-Q1 snapshot');
+  eq(t.text('mi-asof'), 'Period 2026-Q3, from the market data service. Newer than the snapshot figure below (5.2%, period 2026-Q1).', 'with its own period');
+  eq(t.text('mi-stale'), 'Up to date', 'and the API\'s verdict');
+  eq(Array.from(t.doc.querySelectorAll('#mi-chart .barrow.me .barval')).map((e) => e.textContent), ['5.2%'], 'the by-county chart is still the snapshot');
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: both, routes: { [CAP_PATH]: { status: 200, body: Object.assign({}, REV_CAP, { stale: true }) } } });
+  eq([t.text('mi-val'), t.text('mi-stale')], ['5.65%', 'Stale'], 'a newer API point the API calls stale: shown with the API\'s Stale badge');
+  ok(/may be out of date\.$/.test(t.text('mi-asof')), 'and the as-of line says so');
+  const capNoVerdict = Object.assign({}, REV_CAP); delete capNoVerdict.stale;
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: both, routes: { [CAP_PATH]: { status: 200, body: capNoVerdict } } });
+  eq([t.text('mi-val'), t.$('mi-stale').style.display], ['5.65%', 'none'], 'no verdict from the API: no badge (the snapshot\'s badge is not left behind)');
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: both, routes: { [CAP_PATH]: { status: 200, body: Object.assign({}, REV_CAP, {
+    points: [{ observation_date: '2026-04-15', value: 5.3, source_period: '2026-Q1' }] }) } } });
+  eq([t.text('mi-val'), t.text('mi-stale')], ['5.2%', 'Stale'], 'the same quarter typed in later is not newer: the snapshot figure stays');
+  t = await info({ search: '?m=vacancy_all&c=rivergate', files: both, routes: { 'GET /api/market/series/ACS%3Atotal_vacancy?geo=99001&years=5': { status: 200, body: {
+    provisioned: true, label: 'Total housing vacancy rate', stale: false, points: [{ observation_date: '2025-12-31', value: 22.1, source_period: '2021-2025' }] } } } });
+  eq(t.text('mi-val'), '19.4%', 'total vacancy: the Census series is a different source from the Reventure snapshot, so it never takes the headline');
+  t = await info({ search: '?m=census_rev_gap&c=rivergate', files: both, routes: { 'GET /api/market/series/ACS%3Aseasonal_share?geo=99001&years=5': { status: 200, body: {
+    provisioned: true, label: 'Seasonal and vacation homes share', stale: false, points: [{ observation_date: '2025-12-31', value: 9.9, source_period: '2021-2025' }] } } } });
+  eq(t.text('mi-val'), '+11.9pp', 'the gap: the seasonal-share series is a different measure, so it never takes the headline');
+
+  section('2a2. the place code comes straight from the Census file');
+  const CEN_FAILED = { data_year: 2023, scraped_at: '2026-05-01T04:00:00Z', counties: Object.assign({}, CENSUS.counties, {
+    rivergate: { label: 'Rivergate County, Texas', fips: '99001', rental_vacancy_rate_pct: null, scrape_status: 'failed' } }) };
+  const failedFiles = { [CEN_FILE]: CEN_FAILED, [REV_FILE]: REV };
+  for (const [m, id] of [['cap_rate', 'REV%3Acap_rate'], ['vacancy_all', 'ACS%3Atotal_vacancy'], ['census_rev_gap', 'ACS%3Aseasonal_share']]) {
+    t = await info({ search: '?m=' + m + '&c=rivergate', files: failedFiles,
+      routes: { ['GET /api/market/series/' + id + '?geo=99001&years=5']: { status: 200, body: { provisioned: true, label: 'x', stale: false, points: [] } } } });
+    eq(t.calls, ['GET /api/market/series/' + id + '?geo=99001&years=5'], m + ': a county whose rental figure failed still has its place code, and its series is asked for');
+    ok(!/place code/.test(t.text('mi-trend')), m + ': no false "place code isn\'t in the snapshot"');
+  }
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', files: failedFiles,
+    routes: { 'GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5': { status: 200, body: ACS_RENTAL } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['6.9%', 'Rivergate County'], 'rental vacancy with no snapshot figure for the county: the API\'s point of the same measure is the headline');
+  eq(t.text('mi-asof'), 'Census 5-year survey, 2020-2024, from the market data service.', 'with its own as-of words (no snapshot figure to compare)');
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', files: failedFiles });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['—', 'No figure for this county in the snapshot.'], 'and with the API saying nothing: no number');
+
+  for (const [name, cen] of [['the Census file missing', undefined], ['the Census file unreachable', new Error('offline')]]) {
+    const files = { [REV_FILE]: REV }; if (cen) files[CEN_FILE] = cen;
+    t = await info({ search: '?m=cap_rate&c=rivergate', files });
+    eq(t.calls, [], name + ': no API call (there is no place code to ask with)');
+    ok(/Census snapshot couldn’t be read/.test(t.text('mi-trend')), name + ': the trend card says the Census file could not be read: ' + t.text('mi-trend'));
+    ok(!/place code isn’t in the Census snapshot/.test(t.text('mi-trend')), name + ': and does not blame a missing place code');
+    eq([t.text('mi-val'), t.text('mi-sub')], ['5.2%', 'Rivergate Co.'], name + ': the Reventure headline still shows');
+  }
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: { [CEN_FILE]: CENSUS }, routes: { [CAP_PATH]: { status: 200, body: REV_CAP } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['5.65%', 'Rivergate County'], 'the Reventure file missing but the API has the cap rate: the API point fills the headline, named from the Census file');
+  ok(/snapshot file isn’t available/.test(t.text('mi-chart')), 'and the chart still says the snapshot is missing');
 
   section('2b. the gap drill-in (census-rev-gap)');
   t = await info({ search: '?m=census_rev_gap&c=rivergate', files: both,
