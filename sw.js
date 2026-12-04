@@ -50,6 +50,7 @@ const ASSETS = [
   './shared/fl-brief-router.js',
   './shared/fl-coach-companion.js',
   './shared/fl-labels.js',
+  './shared/fl-lender-packet.js',
   './shared/fl-linked-docs.js',
   './shared/fl-records-tile.js',
   './shared/fl-scope-select.js',
