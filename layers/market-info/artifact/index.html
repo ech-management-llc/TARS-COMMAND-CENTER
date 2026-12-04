@@ -215,14 +215,25 @@
   // snapshot figure when it covers a later period, or when the snapshot has no figure for the
   // county at all. Its own as-of words and the API's own stale verdict go with it. When the API
   // has nothing or can't be reached (res null), the snapshot headline stays as it is.
+  // A point the feed's self-check flagged (check_status 'suspect') never replaces a snapshot
+  // figure: the snapshot stays, and its as-of line says why the newer figure is not used. With no
+  // snapshot figure the flagged point is shown, with a warning on its as-of line.
   function apiHeadline(m, res, me, label){
     if (!m.sameMeasure || !res || !res.last) return;
     if (me && !M.pointIsNewer(res.last, me.period)) return;
+    var flagged = res.last.check_status === 'suspect';
+    if (me && flagged) {
+      var asof = $('mi-asof');
+      setText('mi-asof', (asof ? asof.textContent : '') + ' A newer figure from the market data service (' +
+        M.fmtValue(res.last.value, m.unit) + ', ' + M.asOfText(res.last) + ') was flagged by the feed’s self-check, so it is not used here.');
+      return;
+    }
     var stale = res.stale;
     setText('mi-val', M.fmtValue(res.last.value, m.unit));
     setText('mi-sub', me ? me.label : label);
     setText('mi-asof', capFirst(M.asOfText(res.last)) + ', from the market data service.' +
       (me ? ' Newer than the snapshot figure below (' + M.fmtValue(me.v, m.unit) + ', ' + (me.period ? 'period ' + me.period : 'period not given') + ').' : '') +
+      (flagged ? ' Flagged by the feed’s self-check, so check it before relying on it.' : '') +
       (stale ? ' Stale: older than this series usually gets, so it may be out of date.' : ''));
     showStale(stale, staleWhy(stale, res.staleAfter));
   }

@@ -283,6 +283,32 @@ const info = (opts) => boot(INFO, opts);
   t = await info({ search: '?m=rental_vacancy&c=rivergate', files: failedFiles });
   eq([t.text('mi-val'), t.text('mi-sub')], ['—', 'No figure for this county in the snapshot.'], 'and with the API saying nothing: no number');
 
+  section('2a3. a newer API point the feed\'s self-check flagged');
+  // the API stores an ACS vintage as 'suspect' when its unit counts swing past the feed's check
+  const ACS_SUSPECT = Object.assign({}, ACS_RENTAL, { stale: false, points: [ACS_RENTAL.points[0],
+    { observation_date: '2024-12-31', value: 31.4, check_status: 'suspect', source_period: '2020-2024' }] });
+  const RENTAL_PATH = 'GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5';
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', files: both, routes: { [RENTAL_PATH]: { status: 200, body: ACS_SUSPECT } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['7.5%', 'Rivergate County'], 'a snapshot figure and a newer but flagged API point: the clean snapshot figure stays the headline');
+  ok(/^Census 5-year survey, 2019-2023\. Stale/.test(t.text('mi-asof')), 'with the snapshot\'s own period and stale words: ' + t.text('mi-asof'));
+  ok(/newer figure from the market data service \(31\.4%, Census 5-year survey, 2020-2024\) was flagged by the feed’s self-check, so it is not used here\.$/.test(t.text('mi-asof')),
+     'and the as-of line says why the newer figure is not used: ' + t.text('mi-asof'));
+  ok(!/Newer than the snapshot figure/.test(t.text('mi-asof')), 'the flagged point is not announced as the newer headline');
+  eq([t.text('mi-stale'), t.$('mi-stale').className], ['Stale', 'tag b-yellow'], 'the snapshot\'s own badge stays (not the API\'s green "Up to date")');
+  ok(/1 figure was flagged/.test(t.text('mi-trend')), 'the trend card still marks the flagged point');
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: both, routes: { [CAP_PATH]: { status: 200, body: Object.assign({}, REV_CAP, {
+    points: [REV_CAP.points[0], Object.assign({}, REV_CAP.points[1], { check_status: 'suspect' })] }) } } });
+  eq([t.text('mi-val'), t.text('mi-stale')], ['5.2%', 'Stale'], 'cap rate: a newer flagged quarter does not replace the snapshot figure either');
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', files: failedFiles, routes: { [RENTAL_PATH]: { status: 200, body: ACS_SUSPECT } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['31.4%', 'Rivergate County'], 'no snapshot figure for the county: the flagged API point is shown (it is the only figure)');
+  eq(t.text('mi-asof'), 'Census 5-year survey, 2020-2024, from the market data service. Flagged by the feed’s self-check, so check it before relying on it.',
+     'with a plain warning that the self-check flagged it');
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: { [CEN_FILE]: CENSUS }, routes: { [CAP_PATH]: { status: 200, body: Object.assign({}, REV_CAP, {
+    stale: true, points: [Object.assign({}, REV_CAP.points[1], { check_status: 'suspect' })] }) } } });
+  eq(t.text('mi-val'), '5.65%', 'the Reventure file missing and the only API point flagged: the point is shown');
+  eq(t.text('mi-asof'), 'Period 2026-Q3, from the market data service. Flagged by the feed’s self-check, so check it before relying on it. Stale: older than this series usually gets, so it may be out of date.',
+     'with both the flag warning and the API\'s stale words');
+
   for (const [name, cen] of [['the Census file missing', undefined], ['the Census file unreachable', new Error('offline')]]) {
     const files = { [REV_FILE]: REV }; if (cen) files[CEN_FILE] = cen;
     t = await info({ search: '?m=cap_rate&c=rivergate', files });
