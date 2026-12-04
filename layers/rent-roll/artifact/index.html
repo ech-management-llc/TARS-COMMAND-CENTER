@@ -6,102 +6,618 @@
 <title>Rent Roll — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-  .rr-prop{border:1px solid var(--line);border-radius:var(--radius,12px);margin-bottom:8px;padding:12px 14px}
-  .rr-prop .top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-  .rr-prop .addr{font-weight:700}
-  .rr-tenant{margin-top:6px;font-size:12.5px;color:var(--mut)}
+  .rr-grp{border:1px solid var(--line);border-radius:var(--radius,12px);margin-bottom:10px;padding:10px 12px}
+  .rr-grp .top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .rr-grp .addr{font-weight:700}
+  .rr-scroll{overflow-x:auto}
+  tr.rr-grace td{background:rgba(234,179,8,.07)}
+  tr.rr-late td{background:rgba(234,179,8,.16)}
+  tr.rr-urgent td{background:rgba(220,38,38,.14)}
+  tr.rr-urgent td.rr-lw{color:#dc2626;font-weight:700}
+  tr.rr-late td.rr-lw{color:#b45309;font-weight:700}
+  .rr-hidden{font-size:12px;font-style:italic;color:var(--mut,#64748b)}
+  .rr-btn{background:#eef2ff;border:1.5px solid #c7d2fe;color:#4338ca;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin:2px 4px 2px 0}
+  .rr-btn:hover{background:#e0e7ff}
+  .rr-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin:2px 4px 2px 0}
+  .rr-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .rr-field{display:flex;flex-direction:column}.rr-field.full{grid-column:1/-1}
+  .rr-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .rr-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a;box-sizing:border-box}
+  .rr-in:disabled{background:#f1f5f9;color:#475569;cursor:not-allowed}
+  textarea.rr-in{min-height:54px;resize:vertical}
+  .rr-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .rr-save:disabled{opacity:.6;cursor:default}
+  .rr-cancel{margin-top:12px;margin-left:8px;background:transparent;border:1.5px solid #cbd5e0;color:var(--mut,#64748b);border-radius:6px;padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+  .rr-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .rr-warn{background:#fffbeb;border:1.5px solid #fcd34d;color:#92400e;border-radius:6px;padding:8px 10px;font-size:12.5px;margin:8px 0}
+  .rr-legend{font-size:11.5px;color:var(--mut,#64748b);margin-top:6px}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  @media (max-width:560px){ .rr-grid{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🏠 Rent Roll</div>
 
-  <div class="preview-banner">
-    <b>Your units — the real base.</b> Properties and door counts below are a <b>live read</b> from
-    <code>/api/properties</code>. <b>Tenants, rent amounts, payment status and late tracking connect
-    with RentRedi</b> (the connector phase) — they're shown as <b>“—” / not connected</b>, never faked.
-    Rent inflows reconcile through the accounts model (Plaid → Foundation Layer) once Plaid is in production.
+  <div class="preview-banner" id="rr-banner">
+    <b>Every door, who is in it, the lease and what is owed.</b> Add tenants and leases, record a payment,
+    add a charge or a credit, and bill the month's rent. These are your books only: recording a payment here
+    writes it down, it never moves money. A figure your role is not allowed to see says <b>hidden for your role</b>.
   </div>
 
   <div class="card" id="rr-auth" style="display:none"></div>
 
   <div id="rr-live" style="display:none">
-    <div class="ruleg" id="rr-summary"></div>
+    <div class="ruleg" id="rr-kpis"></div>
+    <div id="rr-note"></div>
 
     <div class="card" style="margin-top:4px">
-      <div class="section-label">UNITS — by property (manual base)</div>
+      <div class="section-label">DOORS — by property</div>
       <div id="rr-loading" class="small muted" style="padding:6px 2px">Loading…</div>
-      <div id="rr-props"></div>
-      <div class="small dim" style="margin-top:8px">Add or edit properties in <button class="xref" type="button" onclick="flOpen('property-file')">Property File</button>.</div>
+      <div id="rr-doors"></div>
+      <div class="rr-legend" id="rr-legend"></div>
+      <div class="rr-msg" id="rr-billmsg"></div>
     </div>
 
-    <div class="card" data-view-section="reconciliation" style="margin-top:8px">
-      <div class="section-label">RENT DATA — connects with RentRedi</div>
-      <div class="small muted">Tenant names, lease terms, monthly rent, payment status and late-fee tracking live in <b>RentRedi</b>. They flow in at the connector phase (RentRedi API → hub), then reconcile against rent inflows on the operating account (Plaid → Foundation Layer → entity map). Until then this tile shows the real <b>property/unit base</b> and an honest empty rent state — no placeholder tenants.</div>
-      <div class="wire-note" style="margin-top:8px">Operating account: <b id="rr-opacct">ECH MGMT · Altra · sandbox $0</b> — real balances arrive at Plaid production (Nov compliance).</div>
+    <div class="card" style="margin-top:8px">
+      <div class="section-label">LEASES ENDING SOON</div>
+      <div id="rr-ending"></div>
+    </div>
+
+    <div class="card" style="margin-top:8px">
+      <div class="section-label">PAST TENANTS WHO STILL OWE</div>
+      <div class="small muted" style="margin-bottom:6px">Money owed on leases that have ended. It is kept off the door so a new tenant never sees the last tenant's debt.</div>
+      <div id="rr-arrears"></div>
+    </div>
+
+    <div class="card" id="rr-ledger-card" style="margin-top:8px;display:none">
+      <div class="section-label" id="rr-ledger-title">RENT HISTORY</div>
+      <div id="rr-ledger"></div>
+      <div id="rr-ledger-form" style="display:none">
+        <div class="rr-grid">
+          <div class="rr-field"><span class="rr-lab">What</span><select class="rr-in" id="led_kind">
+            <option value="payment">Record a payment</option>
+            <option value="charge">Add the rent charge for a month</option>
+            <option value="fee">Add another charge or fee</option>
+            <option value="credit">Add a credit</option>
+          </select></div>
+          <div class="rr-field"><span class="rr-lab">Amount ($) *</span><input class="rr-in" id="led_amount" inputmode="decimal" placeholder="required"></div>
+          <div class="rr-field"><span class="rr-lab">Date *</span><input class="rr-in" id="led_date" type="date"></div>
+          <div class="rr-field"><span class="rr-lab">Note</span><input class="rr-in" id="led_memo" placeholder="for example: check number, late fee"></div>
+        </div>
+        <button type="button" class="rr-save" id="led-save">Save to the books</button><button type="button" class="rr-cancel" data-ledger-close="1">Close</button>
+      </div>
+      <div class="rr-msg" id="rr-ledmsg"></div>
+    </div>
+
+    <div class="card" style="margin-top:8px">
+      <div class="section-label">ALL LEASES</div>
+      <div id="rr-leases"></div>
+      <div class="rr-msg" id="rr-leasemsg"></div>
+    </div>
+
+    <div class="card" id="rr-lease-form" style="margin-top:8px">
+      <div class="section-label" id="lf-label">ADD A LEASE</div>
+      <div class="small muted" id="lf-note">Pick the door and the tenant. A draft lease does not count on the rent roll until you mark it Active.</div>
+      <div class="rr-grid">
+        <div class="rr-field"><span class="rr-lab">Door *</span><select class="rr-in" id="lf_unit"></select></div>
+        <div class="rr-field"><span class="rr-lab">Tenant *</span><select class="rr-in" id="lf_occ"></select></div>
+        <div class="rr-field"><span class="rr-lab">Starts *</span><input class="rr-in" id="lf_start" type="date"></div>
+        <div class="rr-field"><span class="rr-lab">Ends (blank = month to month)</span><input class="rr-in" id="lf_end" type="date"></div>
+        <div class="rr-field"><span class="rr-lab">Monthly rent ($) *</span><input class="rr-in" id="lf_rent" inputmode="decimal" placeholder="required"></div>
+        <div class="rr-field"><span class="rr-lab">Rent due day (1–31)</span><input class="rr-in" id="lf_due" inputmode="numeric" placeholder="1"></div>
+        <div class="rr-field"><span class="rr-lab">Deposit ($)</span><input class="rr-in" id="lf_dep" inputmode="decimal" placeholder="blank = not recorded"></div>
+        <div class="rr-field"><span class="rr-lab">Status</span><select class="rr-in" id="lf_status">
+          <option value="active">Active</option><option value="draft">Draft</option><option value="ended">Ended</option><option value="broken">Broken early</option>
+        </select></div>
+        <div class="rr-field full"><span class="rr-lab">Notes</span><textarea class="rr-in" id="lf_notes"></textarea></div>
+      </div>
+      <button type="button" class="rr-save" id="lf-save">Save lease</button><button type="button" class="rr-cancel" id="lf-cancel" style="display:none">Cancel</button>
+      <div class="rr-msg" id="lf-msg"></div>
+    </div>
+
+    <div class="card" style="margin-top:8px">
+      <div class="section-label">TENANTS</div>
+      <div id="rr-occs"></div>
+      <div class="rr-msg" id="rr-occmsg"></div>
+    </div>
+
+    <div class="card" id="rr-occ-form" style="margin-top:8px">
+      <div class="section-label" id="of-label">ADD A TENANT</div>
+      <div class="rr-grid">
+        <div class="rr-field full"><span class="rr-lab">Full name *</span><input class="rr-in" id="of_name" placeholder="required"></div>
+        <div class="rr-field"><span class="rr-lab">Phone</span><input class="rr-in" id="of_phone"></div>
+        <div class="rr-field"><span class="rr-lab">Email</span><input class="rr-in" id="of_email"></div>
+        <div class="rr-field"><span class="rr-lab">Emergency contact</span><input class="rr-in" id="of_emname"></div>
+        <div class="rr-field"><span class="rr-lab">Emergency phone</span><input class="rr-in" id="of_emphone"></div>
+        <div class="rr-field full"><span class="rr-lab">Notes</span><textarea class="rr-in" id="of_notes"></textarea></div>
+      </div>
+      <button type="button" class="rr-save" id="of-save">Save tenant</button><button type="button" class="rr-cancel" id="of-cancel" style="display:none">Cancel</button>
+      <div class="rr-msg" id="of-msg"></div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Property base: <code>/api/properties</code> (live). Rent/tenants: RentRedi (not yet wired). Leases file in <button class="xref" type="button" onclick="flOpen('document-navigator')">Document Navigator</button>.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Doors are set up on each property in <button class="xref" type="button" data-flopen="property-file" title="Open Property File">Property File</button>. Signed leases file in <button class="xref" type="button" data-flopen="document-navigator" title="Open Document Navigator">Document Navigator</button>.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-rent-roll.js?v=20261128a"></script>
 <script>
-  var PROPS=[];
+  var L = window.FLRentRollLogic;
+  var SET = L.settings(null);
+  var ROLL = null, ROLL_STATUS = 'loading';    // 'ok' | 'loading' | 'degraded' | 'error'
+  var OCCS = [], OCC_STATUS = 'loading';
+  var LEASES = [], LEASE_STATUS = 'loading';
+  var LEASE_EDIT = null, OCC_EDIT = null;      // the lease / tenant open in its form, null while adding
+  var LEDGER_LEASE = null;                     // {id, name} of the lease whose history is open
+  var BUSY = false;
+  var HIDDEN = '<span class="rr-hidden">hidden for your role</span>';
+
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function dash(v){ return (v==null||v==='')?'—':esc(v); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function xref(label,id){ return '<button class="xref" type="button" onclick="flOpen(\''+id+'\')">'+esc(label)+'</button>'; }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function dash(v){ return (v==null||v==='') ? '—' : esc(v); }
+  function moneyCell(v, visible){ var w=L.moneyWords(v, visible); return w===L.HIDDEN_WORDS ? HIDDEN : esc(w); }
+  function val(id){ return (($(id)&&$(id).value)||'').trim(); }
+  function setMsg(id, text, good){ var el=$(id); if(!el) return; el.className='rr-msg '+(good?'ok':(text?'err':'')); el.textContent=text||''; }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function P(){ return window.flPortfolio; }
+  function fallback(res){ return P() ? P().util.refusal(res, '', isAuthed()) : 'Something went wrong. Reload and try again.'; }
+  function refusal(res, what){ return L.refusal(res, what, fallback); }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function asOf(){ return (ROLL && ROLL.as_of) || L.isoToday(); }
+  function rows(){ return (ROLL && Array.isArray(ROLL.rows)) ? ROLL.rows : []; }
+  function rowByUnit(id){ var r=rows(); for(var i=0;i<r.length;i++){ if(String(r[i].unit_id)===String(id)) return r[i]; } return null; }
+  function occName(id){ for(var i=0;i<OCCS.length;i++){ if(String(OCCS[i].id)===String(id)) return OCCS[i].full_name; } return null; }
+  function findLease(id){ for(var i=0;i<LEASES.length;i++){ if(String(LEASES[i].id)===String(id)) return LEASES[i]; } return null; }
+  function findOcc(id){ for(var i=0;i<OCCS.length;i++){ if(String(OCCS[i].id)===String(id)) return OCCS[i]; } return null; }
 
   function showAuth(){
-    var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
+    var expired = window.flApi && flApi.authExpired && flApi.authExpired();
     $('rr-live').style.display='none';
     var box=$('rr-auth'); box.style.display='block';
     box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
-      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to view your rent roll.':'<b>Sign in to the Command Center</b> to view your properties and rent roll.')+'</div>';
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to view your rent roll.':'<b>Sign in to the Command Center</b> to view your rent roll.')+'</div>';
   }
 
-  function render(){
+  /* ── the rent roll ── */
+  function kpi(name, value, sub, cls){ return '<div class="rule '+(cls||'rg')+'"><div class="rn">'+esc(name)+'</div><div class="rv">'+value+'</div><div class="rt">'+esc(sub)+'</div></div>'; }
+
+  function renderKpis(){
+    if(ROLL_STATUS!=='ok'){ $('rr-kpis').innerHTML=''; return; }
+    var d=ROLL, cleared=!d.prior_arrears_withheld;
+    var rate = d.occupancy_rate==null ? '—' : esc(Math.round(d.occupancy_rate*100)+'%');
+    var late = rows().filter(function(r){ var lv=L.lateness(r, SET).level; return lv==='late'||lv==='urgent'; }).length;
+    $('rr-kpis').innerHTML =
+      kpi('DOORS', esc(d.units_total||0), 'set up') +
+      kpi('LET', esc(d.units_occupied||0), (d.units_committed? d.units_committed+' more spoken for':'with a current lease')) +
+      kpi('EMPTY', esc(d.units_vacant||0), 'no lease', d.units_vacant?'ry':'rg') +
+      kpi('OCCUPANCY', rate, d.occupancy_rate==null?'no doors yet':'of doors let') +
+      kpi('OWED NOW', cleared ? esc(L.moneyWords(d.current_balance_total)) : HIDDEN, 'current leases', (d.current_balance_total>0)?'ry':'rg') +
+      kpi('LATE', cleared ? esc(late) : HIDDEN, 'past the grace period', late?'rr':'rg');
+  }
+
+  function lateCell(r){
+    var lt=L.lateness(r, SET);
+    if(lt.level==='hidden') return HIDDEN;
+    return esc(lt.words);
+  }
+
+  function doorRow(r){
+    var lt=L.lateness(r, SET), cls=(lt.level==='grace'||lt.level==='late'||lt.level==='urgent') ? ' class="rr-'+lt.level+'"' : '';
+    var who, lease, rent, bal, acts='';
+    if(r.occupancy==='occupied'){
+      who = dash(r.occupant_name);
+      lease = esc(L.dateWords(r.starts_on))+' to '+(r.ends_on?esc(L.dateWords(r.ends_on)):'month to month');
+      rent = moneyCell(r.rent_amount, r.amounts_visible);
+      bal = moneyCell(r.balance, r.amounts_visible);
+      acts = '<button type="button" class="rr-btn" data-ledger="'+esc(r.lease_id)+'">History</button>'+
+             '<button type="button" class="rr-btn" data-lease-edit="'+esc(r.lease_id)+'">Edit lease</button>';
+    } else if(r.occupancy==='committed'){
+      who = '<span class="tag b-yellow">Spoken for</span>';
+      lease = 'starts '+esc(L.dateWords(r.committed_from));
+      rent = r.amounts_visible===false ? HIDDEN : (r.committed_rent==null ? '—' : esc(L.money(r.committed_rent))+' from then');
+      bal = '—';
+    } else {
+      who = '<span class="tag b-gray">Empty</span>';
+      lease = '—';
+      rent = r.market_rent==null ? (r.amounts_visible===false ? HIDDEN : '—') : 'asking '+esc(L.money(r.market_rent));
+      bal = '—';
+      acts = '<button type="button" class="rr-btn" data-lease-new="'+esc(r.unit_id)+'">Add lease</button>';
+    }
+    return '<tr'+cls+' data-unit="'+esc(r.unit_id)+'"><td>'+dash(r.label||'Door')+'</td><td>'+who+'</td><td>'+lease+'</td><td>'+rent+'</td><td>'+bal+'</td><td class="rr-lw">'+(r.occupancy==='occupied'?lateCell(r):'')+'</td><td>'+acts+'</td></tr>';
+  }
+
+  function renderDoors(){
     $('rr-loading').style.display='none';
-    var n=PROPS.length;
-    var units=PROPS.reduce(function(s,p){ return s+(Number(p.units)||0); },0);
-    var occ=PROPS.filter(function(p){ return p.status==='occupied'; }).length;
-    var vac=PROPS.filter(function(p){ return p.status==='vacant'; }).length;
-    $('rr-summary').innerHTML=
-      '<div class="rule rg"><div class="rn">PROPERTIES</div><div class="rv">'+n+'</div><div class="rt">on file</div></div>'+
-      '<div class="rule rg"><div class="rn">UNITS</div><div class="rv">'+units+'</div><div class="rt">doors</div></div>'+
-      '<div class="rule rg"><div class="rn">OCCUPIED</div><div class="rv">'+occ+'</div><div class="rt">of '+n+'</div></div>'+
-      '<div class="rule '+(vac?'ry':'rg')+'"><div class="rn">VACANT</div><div class="rv">'+vac+'</div><div class="rt">properties</div></div>';
-
-    if(!n){ $('rr-props').innerHTML='<div class="small muted" style="padding:6px 2px">No properties yet. Add them in '+xref('Property File','property-file')+'.</div>'; return; }
-    $('rr-props').innerHTML=PROPS.map(function(p){
-      var u=Number(p.units)||1;
-      return '<div class="rr-prop"><div class="top"><span class="addr">'+esc(p.address)+'</span>'+
-        '<span class="tag b-gray">'+dash(p.status)+'</span></div>'+
-        '<div class="small muted">'+(p.entity_code?esc(p.entity_code)+' · ':'')+u+' unit'+(u===1?'':'s')+'</div>'+
-        '<div class="rr-tenant">👤 Tenants &amp; rent: <b>— not connected</b> (RentRedi) · '+xref('Property File','property-file')+'</div></div>';
-    }).join('');
+    var note='';
+    if(ROLL_STATUS==='degraded') note='The rent roll needs a database update that hasn\'t been applied yet. Until then it can\'t show your doors, tenants or rent. Nothing here means you have no doors.';
+    else if(ROLL_STATUS==='error') note=ROLL_ERR||'Couldn\'t load the rent roll. Reload to try again.';
+    $('rr-note').innerHTML = note ? '<div class="rr-warn">'+esc(note)+'</div>' : '';
+    renderKpis();
+    if(ROLL_STATUS!=='ok'){ $('rr-doors').innerHTML=''; $('rr-legend').textContent=''; return; }
+    var groups=L.groupByProperty(rows());
+    if(!groups.length){
+      $('rr-doors').innerHTML='<div class="small muted" style="padding:6px 2px">No doors set up yet. Add a property and its doors in <button class="xref" type="button" data-flopen="property-file" title="Open Property File">Property File</button>.</div>';
+    } else {
+      var canBill = !ROLL.prior_arrears_withheld;
+      $('rr-doors').innerHTML=groups.map(function(g){
+        return '<div class="rr-grp"><div class="top"><span class="addr">'+dash(g.address)+(g.entity_code?' <span class="small muted">· '+esc(g.entity_code)+'</span>':'')+'</span>'+
+          (canBill?'<button type="button" class="rr-btn" data-bill="'+esc(g.property_id)+'">Bill this month</button>':'')+'</div>'+
+          '<div class="rr-scroll"><table><thead><tr><th>DOOR</th><th>TENANT</th><th>LEASE</th><th>RENT</th><th>OWED</th><th>LATE</th><th></th></tr></thead><tbody>'+
+          g.rows.map(doorRow).join('')+'</tbody></table></div></div>';
+      }).join('');
+    }
+    $('rr-legend').textContent='Rows turn yellow after '+SET.grace_days+' grace day'+(SET.grace_days===1?'':'s')+' and red at '+SET.late_red_days+' days late. Change these with the settings button at the top.';
   }
+
+  function renderEnding(){
+    if(ROLL_STATUS!=='ok'){ $('rr-ending').innerHTML='<div class="small muted">Shown once the rent roll loads.</div>'; return; }
+    var list=L.endingSoon(rows(), asOf(), SET.expiring_soon_days);
+    if(!list.length){ $('rr-ending').innerHTML='<div class="small muted">No lease ends in the next '+esc(SET.expiring_soon_days)+' days.</div>'; return; }
+    $('rr-ending').innerHTML='<table><thead><tr><th>DOOR</th><th>TENANT</th><th>ENDS</th><th></th></tr></thead><tbody>'+
+      list.map(function(x){ var r=x.row; return '<tr data-ending="'+esc(r.lease_id)+'"><td>'+esc(L.doorName(r))+'</td><td>'+dash(r.occupant_name)+'</td><td>'+esc(L.dateWords(r.ends_on))+'</td><td>'+esc(L.daysLeftWords(x.days_left))+'</td></tr>'; }).join('')+
+      '</tbody></table><div class="small dim" style="margin-top:6px">Leases ending within '+esc(SET.expiring_soon_days)+' days.</div>';
+  }
+
+  function renderArrears(){
+    if(ROLL_STATUS!=='ok'){ $('rr-arrears').innerHTML='<div class="small muted">Shown once the rent roll loads.</div>'; return; }
+    if(ROLL.prior_arrears_withheld){ $('rr-arrears').innerHTML='<div class="small">Money owed on past leases is '+HIDDEN+'.</div>'; return; }
+    var a=Array.isArray(ROLL.prior_arrears)?ROLL.prior_arrears:[];
+    if(!a.length){ $('rr-arrears').innerHTML='<div class="small muted">No money owed on past leases.</div>'; return; }
+    $('rr-arrears').innerHTML='<table><thead><tr><th>DOOR</th><th>LEASE ENDED</th><th>OWED</th><th></th></tr></thead><tbody>'+
+      a.map(function(x){ return '<tr><td>'+esc(L.doorName(x))+'</td><td>'+esc(L.dateWords(x.ended_on))+'</td><td>'+esc(L.moneyWords(x.balance))+'</td><td><button type="button" class="rr-btn" data-ledger="'+esc(x.lease_id)+'">History</button></td></tr>'; }).join('')+
+      '</tbody></table><div class="small dim" style="margin-top:6px">Total owed on past leases: '+esc(L.moneyWords(ROLL.prior_arrears_total))+'</div>';
+  }
+
+  var ROLL_ERR='';
+  function loadRoll(){
+    return P().rentRoll().then(function(res){
+      if(res.ok && res.data){
+        ROLL=res.data; ROLL_STATUS = res.data.degraded ? 'degraded' : 'ok'; ROLL_ERR='';
+      } else if(res.status===0 && !isAuthed()){ showAuth(); return; }
+      else {
+        ROLL=null;
+        ROLL_STATUS = res.status===503 ? 'degraded' : 'error';
+        ROLL_ERR = res.status===0 ? 'The server didn\'t answer, so the rent roll couldn\'t load. Check your connection and reload.' : 'Couldn\'t load the rent roll. Reload to try again.';
+      }
+      renderAll();
+    });
+  }
+
+  /* ── leases ── */
+  function leaseStatusTag(s){
+    var cls = s==='active'?'b-green':(s==='draft'?'b-yellow':(s==='broken'?'b-red':'b-gray'));
+    return '<span class="tag '+cls+'">'+esc(L.STATUS_LABELS[s]||s||'—')+'</span>';
+  }
+  function renderLeases(){
+    var box=$('rr-leases');
+    if(LEASE_STATUS==='loading'){ box.innerHTML='<div class="small muted">Loading…</div>'; return; }
+    if(LEASE_STATUS!=='ok'){ box.innerHTML='<div class="small err">'+esc(LEASE_ERR)+'</div>'; return; }
+    if(!LEASES.length){ box.innerHTML='<div class="small muted">No leases yet. Add one below.</div>'; return; }
+    var list=LEASES.slice().sort(function(a,b){ return String(b.starts_on||'').localeCompare(String(a.starts_on||'')); });
+    box.innerHTML='<div class="rr-scroll"><table><thead><tr><th>DOOR</th><th>TENANT</th><th>DATES</th><th>RENT</th><th>STATUS</th><th></th></tr></thead><tbody>'+
+      list.map(function(l){
+        var door = rowByUnit(l.unit_id);
+        return '<tr data-lease="'+esc(l.id)+'"><td>'+esc(door?L.doorName(door):'A door')+'</td><td>'+dash(occName(l.occupant_id))+'</td>'+
+          '<td>'+esc(L.dateWords(l.starts_on))+' to '+(l.ends_on?esc(L.dateWords(l.ends_on)):'month to month')+'</td>'+
+          '<td>'+(l.rent_amount==null?HIDDEN:esc(L.money(l.rent_amount)))+'</td><td>'+leaseStatusTag(l.status)+'</td>'+
+          '<td><button type="button" class="rr-btn" data-ledger="'+esc(l.id)+'">History</button><button type="button" class="rr-btn" data-lease-edit="'+esc(l.id)+'">Edit</button><button type="button" class="rr-del" data-lease-del="'+esc(l.id)+'">Remove</button></td></tr>';
+      }).join('')+'</tbody></table></div>';
+  }
+  var LEASE_ERR='';
+  function loadLeases(){
+    return P().leases.list().then(function(res){
+      if(res.ok && Array.isArray(res.data)){ LEASES=res.data; LEASE_STATUS='ok'; }
+      else { LEASES=[]; LEASE_STATUS='error'; LEASE_ERR = res.status===503 ? 'Leases need a database update that hasn\'t been applied yet.' : 'Couldn\'t load the leases. Reload to try again.'; }
+      renderLeases(); fillLeaseSelects();
+    });
+  }
+
+  function fillLeaseSelects(){
+    var u=$('lf_unit'), o=$('lf_occ');
+    var keepU=u.value, keepO=o.value;
+    u.innerHTML='<option value="">— pick a door —</option>'+rows().map(function(r){ return '<option value="'+esc(r.unit_id)+'">'+esc(L.doorName(r))+'</option>'; }).join('');
+    o.innerHTML='<option value="">— pick a tenant —</option>'+OCCS.map(function(x){ return '<option value="'+esc(x.id)+'">'+esc(x.full_name)+'</option>'; }).join('');
+    u.value=keepU; o.value=keepO;
+  }
+
+  function resetLeaseForm(){
+    LEASE_EDIT=null;
+    ['lf_unit','lf_occ','lf_start','lf_end','lf_rent','lf_due','lf_dep','lf_notes'].forEach(function(id){ $(id).value=''; $(id).disabled=false; });
+    $('lf_rent').setAttribute('placeholder','required');
+    $('lf_status').value='active';
+    $('lf-label').textContent='ADD A LEASE';
+    $('lf-cancel').style.display='none';
+  }
+
+  function openLeaseForm(lease, unitId){
+    resetLeaseForm(); setMsg('lf-msg','');
+    if(lease){
+      LEASE_EDIT=lease;
+      $('lf-label').textContent='EDIT A LEASE';
+      $('lf_unit').value=String(lease.unit_id); $('lf_unit').disabled=true;
+      $('lf_occ').value=String(lease.occupant_id); $('lf_occ').disabled=true;
+      $('lf_start').value=lease.starts_on||''; $('lf_end').value=lease.ends_on||'';
+      $('lf_rent').value=lease.rent_amount==null?'':String(lease.rent_amount);
+      if(lease.rent_amount==null) $('lf_rent').setAttribute('placeholder','hidden for your role (leave blank to keep)');
+      $('lf_due').value=lease.rent_due_day==null?'':String(lease.rent_due_day);
+      $('lf_dep').value=lease.deposit_amount==null?'':String(lease.deposit_amount);
+      $('lf_status').value=lease.status||'draft';
+      $('lf_notes').value=lease.notes||'';
+      $('lf-cancel').style.display='';
+    } else if(unitId){
+      $('lf_unit').value=String(unitId);
+    }
+  }
+
+  function leaseFromForm(){
+    var b={}, err='';
+    var rent=L.parseAmount(val('lf_rent')), dep=L.parseAmount(val('lf_dep'));
+    var due=val('lf_due'), dueN = due===''?undefined:Number(due);
+    if(rent!==undefined && isNaN(rent)) err='Monthly rent must be a number, like 1200.';
+    else if(dep!==undefined && isNaN(dep)) err='The deposit must be a number, like 1200.';
+    else if(dueN!==undefined && !(dueN>=1 && dueN<=31 && Math.floor(dueN)===dueN)) err='The rent due day must be a whole number from 1 to 31.';
+    else if(!val('lf_start')) err='The lease needs a start date.';
+    else if(val('lf_end') && val('lf_end')<val('lf_start')) err='The lease can\'t end before it starts.';
+    return { err: err, rent: rent, dep: dep, due: dueN };
+  }
+
+  function saveLease(){
+    if(BUSY) return;
+    var f=leaseFromForm();
+    if(f.err){ setMsg('lf-msg', f.err); return; }
+    var body={}, what, call;
+    if(!LEASE_EDIT){
+      if(!val('lf_unit')){ setMsg('lf-msg','Pick the door for this lease.'); return; }
+      if(!val('lf_occ')){ setMsg('lf-msg', OCCS.length ? 'Pick the tenant for this lease.' : 'Add the tenant first (below), then pick them here.'); return; }
+      if(f.rent===undefined){ setMsg('lf-msg','The lease needs a monthly rent.'); return; }
+      body={ unit_id: val('lf_unit'), occupant_id: val('lf_occ'), starts_on: val('lf_start'), rent_amount: f.rent, status: val('lf_status')||'active' };
+      if(val('lf_end')) body.ends_on=val('lf_end');
+      if(f.due!==undefined) body.rent_due_day=f.due;
+      if(f.dep!==undefined) body.deposit_amount=f.dep;
+      if(val('lf_notes')) body.notes=val('lf_notes');
+      what='lease.create'; call=P().leases.create(body);
+    } else {
+      var o=LEASE_EDIT;
+      if(val('lf_start')!==(o.starts_on||'')) body.starts_on=val('lf_start');
+      if(val('lf_end')!==(o.ends_on||'')) body.ends_on=val('lf_end')||null;
+      if(f.rent!==undefined && f.rent!==o.rent_amount) body.rent_amount=f.rent;
+      if(f.rent===undefined && o.rent_amount!=null){ setMsg('lf-msg','The monthly rent can\'t be blank.'); return; }
+      if(f.due!==undefined && f.due!==o.rent_due_day) body.rent_due_day=f.due;
+      var oldDep = o.deposit_amount==null ? undefined : Number(o.deposit_amount);   // a hidden deposit arrives as null: blank keeps it
+      if(f.dep!==oldDep) body.deposit_amount = f.dep===undefined ? null : f.dep;
+      if(val('lf_status')!==(o.status||'')) body.status=val('lf_status');
+      if(val('lf_notes')!==(o.notes||'')) body.notes=val('lf_notes')||null;
+      if(!Object.keys(body).length){ setMsg('lf-msg','Nothing changed.'); return; }
+      what='lease.update'; call=P().leases.update(o.id, body);
+    }
+    BUSY=true; $('lf-save').disabled=true;
+    call.then(function(res){
+      BUSY=false; $('lf-save').disabled=false;
+      if(!res.ok){ setMsg('lf-msg', refusal(res, what)); return; }
+      resetLeaseForm(); setMsg('lf-msg','Saved.', true);
+      return Promise.all([loadLeases(), loadRoll()]);
+    });
+  }
+
+  function deleteLease(id){
+    if(BUSY) return;
+    if(!window.confirm('Remove this lease? Use this only for a draft or a mistake. A lease that ran should be marked Ended instead.')) return;
+    BUSY=true;
+    P().leases.del(id).then(function(res){
+      BUSY=false;
+      if(!res.ok){ setMsg('rr-leasemsg', refusal(res, 'lease.delete')); return; }
+      setMsg('rr-leasemsg','Lease removed.', true);
+      if(LEASE_EDIT && String(LEASE_EDIT.id)===String(id)) resetLeaseForm();
+      if(LEDGER_LEASE && String(LEDGER_LEASE.id)===String(id)) closeLedger();
+      return Promise.all([loadLeases(), loadRoll()]);
+    });
+  }
+
+  /* ── tenants (occupants) ── */
+  function piiCell(o, k){ return o.pii_visible===false ? HIDDEN : dash(o[k]); }
+  function renderOccs(){
+    var box=$('rr-occs');
+    if(OCC_STATUS==='loading'){ box.innerHTML='<div class="small muted">Loading…</div>'; return; }
+    if(OCC_STATUS!=='ok'){ box.innerHTML='<div class="small err">'+esc(OCC_ERR)+'</div>'; return; }
+    if(!OCCS.length){ box.innerHTML='<div class="small muted">No tenants yet. Add one below, then give them a lease.</div>'; return; }
+    box.innerHTML='<div class="rr-scroll"><table><thead><tr><th>NAME</th><th>PHONE</th><th>EMAIL</th><th></th></tr></thead><tbody>'+
+      OCCS.map(function(o){ return '<tr data-occ="'+esc(o.id)+'"><td>'+dash(o.full_name)+'</td><td>'+piiCell(o,'phone')+'</td><td>'+piiCell(o,'email')+'</td>'+
+        '<td><button type="button" class="rr-btn" data-occ-edit="'+esc(o.id)+'">Edit</button><button type="button" class="rr-del" data-occ-del="'+esc(o.id)+'">Remove</button></td></tr>'; }).join('')+
+      '</tbody></table></div>';
+  }
+  var OCC_ERR='';
+  function loadOccs(){
+    return P().occupants.list().then(function(res){
+      if(res.ok && Array.isArray(res.data)){ OCCS=res.data.slice().sort(function(a,b){ return String(a.full_name||'').localeCompare(String(b.full_name||'')); }); OCC_STATUS='ok'; }
+      else { OCCS=[]; OCC_STATUS='error'; OCC_ERR = res.status===503 ? 'Tenants need a database update that hasn\'t been applied yet.' : 'Couldn\'t load your tenants. Reload to try again.'; }
+      renderOccs(); fillLeaseSelects(); renderLeases();
+    });
+  }
+
+  var PII_INPUTS = { of_phone:'phone', of_email:'email', of_emname:'emergency_name', of_emphone:'emergency_phone', of_notes:'notes' };
+  function resetOccForm(){
+    OCC_EDIT=null;
+    $('of_name').value='';
+    Object.keys(PII_INPUTS).forEach(function(id){ $(id).value=''; $(id).disabled=false; $(id).setAttribute('placeholder',''); });
+    $('of-label').textContent='ADD A TENANT'; $('of-cancel').style.display='none';
+  }
+  function openOccForm(o){
+    resetOccForm(); setMsg('of-msg','');
+    OCC_EDIT=o;
+    $('of-label').textContent='EDIT A TENANT'; $('of-cancel').style.display='';
+    $('of_name').value=o.full_name||'';
+    Object.keys(PII_INPUTS).forEach(function(id){
+      if(o.pii_visible===false){ $(id).disabled=true; $(id).setAttribute('placeholder','hidden for your role'); }
+      else $(id).value=o[PII_INPUTS[id]]||'';
+    });
+  }
+  function saveOcc(){
+    if(BUSY) return;
+    var name=val('of_name');
+    if(!name){ setMsg('of-msg','The tenant needs a name.'); return; }
+    var body={}, what, call;
+    if(!OCC_EDIT){
+      body.full_name=name;
+      Object.keys(PII_INPUTS).forEach(function(id){ if(val(id)) body[PII_INPUTS[id]]=val(id); });
+      what='occupant.create'; call=P().occupants.create(body);
+    } else {
+      var o=OCC_EDIT;
+      if(name!==(o.full_name||'')) body.full_name=name;
+      if(o.pii_visible!==false){
+        Object.keys(PII_INPUTS).forEach(function(id){ var k=PII_INPUTS[id]; if(val(id)!==(o[k]||'')) body[k]=val(id)||null; });
+      }
+      if(!Object.keys(body).length){ setMsg('of-msg','Nothing changed.'); return; }
+      what='occupant.update'; call=P().occupants.update(o.id, body);
+    }
+    BUSY=true; $('of-save').disabled=true;
+    call.then(function(res){
+      BUSY=false; $('of-save').disabled=false;
+      if(!res.ok){ setMsg('of-msg', refusal(res, what)); return; }
+      resetOccForm(); setMsg('of-msg','Saved.', true);
+      return Promise.all([loadOccs(), loadRoll()]);
+    });
+  }
+  function deleteOcc(id){
+    if(BUSY) return;
+    if(!window.confirm('Remove this tenant? A tenant with lease history can\'t be removed.')) return;
+    BUSY=true;
+    P().occupants.del(id).then(function(res){
+      BUSY=false;
+      if(!res.ok){ setMsg('rr-occmsg', refusal(res, 'occupant.delete')); return; }
+      setMsg('rr-occmsg','Tenant removed.', true);
+      if(OCC_EDIT && String(OCC_EDIT.id)===String(id)) resetOccForm();
+      return loadOccs();
+    });
+  }
+
+  /* ── one lease's rent history (books only) ── */
+  function ledgerName(id){
+    var l=findLease(id), r=null, all=rows();
+    for(var i=0;i<all.length;i++){ if(String(all[i].lease_id)===String(id)) r=all[i]; }
+    if(r) return L.doorName(r)+(r.occupant_name?' — '+r.occupant_name:'');
+    if(l){ var d=rowByUnit(l.unit_id), n=occName(l.occupant_id); return (d?L.doorName(d):'A door')+(n?' — '+n:''); }
+    var a=(ROLL&&ROLL.prior_arrears)||[];
+    for(var j=0;j<a.length;j++){ if(String(a[j].lease_id)===String(id)) return L.doorName(a[j])+' (ended lease)'; }
+    return 'This lease';
+  }
+  function openLedger(id){
+    LEDGER_LEASE={ id: id, name: ledgerName(id) };
+    $('rr-ledger-card').style.display='';
+    $('rr-ledger-title').textContent='RENT HISTORY — '+LEDGER_LEASE.name;
+    $('led_date').value=asOf(); $('led_amount').value=''; $('led_memo').value=''; $('led_kind').value='payment';
+    setMsg('rr-ledmsg','');
+    return loadLedger();
+  }
+  function closeLedger(){ LEDGER_LEASE=null; $('rr-ledger-card').style.display='none'; }
+  function loadLedger(){
+    if(!LEDGER_LEASE) return Promise.resolve();
+    var id=LEDGER_LEASE.id;
+    $('rr-ledger').innerHTML='<div class="small muted">Loading…</div>';
+    return P().ledger.list({ lease_id: id }).then(function(res){
+      if(!LEDGER_LEASE || String(LEDGER_LEASE.id)!==String(id)) return;
+      if(!res.ok || !Array.isArray(res.data)){
+        $('rr-ledger').innerHTML='<div class="small err">'+esc(refusal(res, 'ledger.list'))+'</div>';
+        $('rr-ledger-form').style.display='none';
+        return;
+      }
+      $('rr-ledger-form').style.display='';
+      var lines=L.ledgerLines(res.data);
+      if(!lines.length){ $('rr-ledger').innerHTML='<div class="small muted">Nothing in the books for this lease yet. Bill this month, or add an entry below.</div>'; return; }
+      var last=lines[lines.length-1].balance;
+      $('rr-ledger').innerHTML='<div class="rr-scroll"><table><thead><tr><th>DATE</th><th>WHAT</th><th>AMOUNT</th><th>BALANCE AFTER</th><th>NOTE</th><th></th></tr></thead><tbody>'+
+        lines.map(function(x){ return '<tr data-entry="'+esc(x.entry.id)+'"><td>'+esc(L.dateWords(x.entry.due_on))+'</td><td>'+esc(x.label)+'</td><td>'+(x.adds?'+':'−')+esc(L.money(x.amount))+'</td><td>'+esc(L.money(x.balance))+'</td><td>'+dash(x.entry.memo)+'</td>'+
+          '<td><button type="button" class="rr-del" data-led-del="'+esc(x.entry.id)+'">Remove</button></td></tr>'; }).join('')+
+        '</tbody></table></div><div class="small" style="margin-top:6px"><b>'+esc(L.balanceWords(last))+'</b> on this lease, from the entries above.</div>';
+    });
+  }
+  function saveEntry(){
+    if(BUSY || !LEDGER_LEASE) return;
+    var amt=L.parseAmount(val('led_amount'));
+    if(amt===undefined){ setMsg('rr-ledmsg','Enter the amount.'); return; }
+    if(isNaN(amt) || amt===0){ setMsg('rr-ledmsg','The amount must be a number above zero, like 1200.'); return; }
+    if(!val('led_date')){ setMsg('rr-ledmsg','Pick the date.'); return; }
+    var body={ lease_id: LEDGER_LEASE.id, kind: val('led_kind')||'payment', amount: amt, due_on: val('led_date') };
+    if(val('led_memo')) body.memo=val('led_memo');
+    BUSY=true; $('led-save').disabled=true;
+    P().ledger.create(body).then(function(res){
+      BUSY=false; $('led-save').disabled=false;
+      if(!res.ok){ setMsg('rr-ledmsg', refusal(res, 'ledger.create')); return; }
+      $('led_amount').value=''; $('led_memo').value='';
+      setMsg('rr-ledmsg', L.KIND_LABELS[body.kind]+' of '+L.money(amt)+' written in the books. No money moved.', true);
+      return Promise.all([loadLedger(), loadRoll()]);
+    });
+  }
+  function deleteEntry(id){
+    if(BUSY) return;
+    if(!window.confirm('Remove this entry from the books?')) return;
+    BUSY=true;
+    P().ledger.del(id).then(function(res){
+      BUSY=false;
+      if(!res.ok){ setMsg('rr-ledmsg', refusal(res, 'ledger.delete')); return; }
+      setMsg('rr-ledmsg','Entry removed.', true);
+      return Promise.all([loadLedger(), loadRoll()]);
+    });
+  }
+
+  /* ── bill this month (books only) ── */
+  function bill(pid){
+    if(BUSY) return;
+    var p=L.parseIso(asOf()); if(!p) return;
+    BUSY=true;
+    setMsg('rr-billmsg','Billing…', true);
+    P().ledger.generate({ property_id: pid, year: p.y, month: p.m }).then(function(res){
+      BUSY=false;
+      var words = res.ok ? L.billWords(res, p.y, p.m) : null;
+      if(!words){ setMsg('rr-billmsg', refusal(res, 'bill')); return; }
+      setMsg('rr-billmsg', words, true);
+      return Promise.all([loadRoll(), loadLedger()]);
+    });
+  }
+
+  /* ── settings (grace days, red days, ending-soon window) ── */
+  window.rrApplySettings = function(eff){ SET=L.settings(eff); renderAll(); };
+
+  function renderAll(){ renderDoors(); renderEnding(); renderArrears(); renderLeases(); fillLeaseSelects(); }
+
+  document.addEventListener('click', function(e){
+    var t=e.target && e.target.closest ? e.target.closest('button') : null;
+    if(!t) return;
+    var a;
+    if((a=t.getAttribute('data-flopen'))) { flOpen(a); return; }
+    if((a=t.getAttribute('data-bill'))) { bill(a); return; }
+    if((a=t.getAttribute('data-ledger'))) { openLedger(a); return; }
+    if(t.getAttribute('data-ledger-close')) { closeLedger(); return; }
+    if((a=t.getAttribute('data-led-del'))) { deleteEntry(a); return; }
+    if((a=t.getAttribute('data-lease-edit'))) {
+      var l=findLease(a);
+      if(l) openLeaseForm(l); else setMsg('lf-msg','That lease is still loading, or isn\'t in your account any more. Reload and try again.');
+      return;
+    }
+    if((a=t.getAttribute('data-lease-new'))) { openLeaseForm(null, a); return; }
+    if((a=t.getAttribute('data-lease-del'))) { deleteLease(a); return; }
+    if((a=t.getAttribute('data-occ-edit'))) { var o=findOcc(a); if(o) openOccForm(o); return; }
+    if((a=t.getAttribute('data-occ-del'))) { deleteOcc(a); return; }
+    if(t.id==='lf-save') { saveLease(); return; }
+    if(t.id==='lf-cancel') { resetLeaseForm(); setMsg('lf-msg',''); return; }
+    if(t.id==='of-save') { saveOcc(); return; }
+    if(t.id==='of-cancel') { resetOccForm(); setMsg('of-msg',''); return; }
+    if(t.id==='led-save') { saveEntry(); return; }
+  });
 
   function start(){
-    if(!isAuthed()){ showAuth(); return; }
+    if(!isAuthed() || !P()){ showAuth(); return; }
     $('rr-auth').style.display='none'; $('rr-live').style.display='';
-    window.flProperties.list().then(function(rows){
-      if(rows==null && window.flApi && !flApi.authed()){ showAuth(); return; }
-      PROPS=rows||[]; render();
-    }).catch(function(){
-      if(window.flApi && !flApi.authed()) showAuth();
-      else { $('rr-loading').style.display='none'; $('rr-props').innerHTML='<div class="small err">Could not load properties — reload to retry.</div>'; }
-    });
+    resetLeaseForm(); resetOccForm();
+    renderLeases(); renderOccs();
+    loadRoll().then(function(){ return Promise.all([loadOccs(), loadLeases()]); });
   }
   start();
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
-<script>try{ FLSettings.mount({tileId:'rent-roll'}); }catch(e){}</script>
+<script>try{ FLSettings.mount({tileId:'rent-roll', onChange:function(eff){ window.rrApplySettings(eff); }}); }catch(e){}</script>
 </body>
 </html>
