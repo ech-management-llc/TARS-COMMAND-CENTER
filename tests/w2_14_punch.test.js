@@ -339,7 +339,7 @@ async function main() {
     ok(auth >= 0 && api > auth && punch > api, 'fl-auth, then fl-api, then fl-api-punch');
     ok(PAGE.indexOf('artifact.css') >= 0, 'uses the shared artifact styles');
     const versions = Array.from(new Set((PAGE.match(/\?v=[\w.-]+/g) || [])));
-    eq(versions, ['?v=20261128a'], 'one cache-bust token, the current one');
+    eq(versions, ['?v=' + require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8').match(/tcc-tilehome-live-(\d+[a-z])/)[1]], 'one cache-bust token, the current one (the wave stamp in sw.js)');
     ok(!/\son[a-z]+\s*=/.test(PAGE.replace(/<script[\s\S]*?<\/script>/g, '')), 'no inline event handlers in the markup');
     ok(PUNCH_SRC.indexOf('fetch(') < 0, 'fl-api-punch.js never hand-rolls a fetch');
   }

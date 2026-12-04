@@ -152,14 +152,14 @@
       if (window.FL_BILLING_LIVE !== true) {
         // switched off: ask the server nothing, charge nothing, say so plainly
         msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
-          + 'Ask ECH to turn it on for your account.';
+          + 'Ask Foundation Layer to turn it on for your account.';
         return;
       }
       var res = await window.flBilling.subscribe();
       var go = checkoutTarget(res, window);
       if (go) { window.location.href = go; return; }
       msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
-        + 'Ask ECH to turn it on for your account.';
+        + 'Ask Foundation Layer to turn it on for your account.';
     };
   }
 

@@ -351,7 +351,8 @@ function makeWizard(opts) {
     w.type('ln_label', 'Rivergate Bank'); w.type('ln_secured', '400 Riverside Dr'); w.type('ln_balance', '0'); w.type('ln_rate', '6.5%');
     w.run('saveLoan()'); await settle();
     const p = w.posts.filter((x) => x.what === 'admin-records');
-    eq(p[0] && p[0].body, { kind: 'loan', label: 'Rivergate Bank', details: { secured_by: '400 Riverside Dr', current_balance: 0, rate: 6.5 } }, 'secured_by is saved; a 0 balance is kept');
+    // CT1: the box is saved under the Loans tile's key (collateral), and the lender's name also goes in details.lender
+    eq(p[0] && p[0].body, { kind: 'loan', label: 'Rivergate Bank', details: { lender: 'Rivergate Bank', collateral: '400 Riverside Dr', current_balance: 0, rate: 6.5 } }, 'secured-by is saved as collateral; a 0 balance is kept');
     eq(w.$('ln_secured').value, '', 'and cleared after the save');
   }
 
@@ -558,7 +559,7 @@ function makeWizard(opts) {
     eq(w.posts.length, 0, 'original amount and monthly payment refuse negatives too');
     w.type('ln_pmt', ''); w.type('ln_balance', '$1,250,000.50'); w.type('ln_rate', '6.5');
     w.run('saveLoan()'); await settle();
-    eq(w.posts[0] && w.posts[0].body && w.posts[0].body.details, { current_balance: 1250000.5, rate: 6.5 }, 'thousands separators are still read');
+    eq(w.posts[0] && w.posts[0].body && w.posts[0].body.details, { lender: 'X', current_balance: 1250000.5, rate: 6.5 }, 'thousands separators are still read');
     w.type('ln_label', 'Y'); w.type('ln_balance', '12,50');
     w.run('saveLoan()'); await settle();
     eq(w.posts.length, 1, 'a comma that is not a thousands separator blocks the save');
@@ -575,6 +576,73 @@ function makeWizard(opts) {
     ['pr_price', 'pr_value'].forEach((id) => { w.type('pr_price', ''); w.type('pr_value', ''); w.type(id, '-1'); w.run('saveProperty()'); });
     await settle();
     eq(w.posts.filter((x) => x.what === 'properties').length, 0, 'a negative purchase price or market value is refused');
+  }
+
+  /* ── 12. CT1: loans, accounts and vendors are saved under the record tiles' keys ── */
+  section('12. Loans, accounts and vendors use the keys the tiles, the loan summary and the server rules read (CT1)');
+  {
+    const w = makeWizard();
+    w.type('ln_label', 'Rivergate Credit Union'); w.type('ln_type', 'mortgage'); w.type('ln_orig', '200000');
+    w.type('ln_balance', '150000'); w.type('ln_rate', '6.5'); w.type('ln_pmt', '1500'); w.type('ln_maturity', '2031-06-01');
+    w.type('ln_secured', 'Rivergate duplex');
+    w.run('saveLoan()'); await settle();
+    const d = (w.posts[0] && w.posts[0].body && w.posts[0].body.details) || {};
+    eq(d, { lender: 'Rivergate Credit Union', loan_type: 'mortgage', maturity: '2031-06-01', collateral: 'Rivergate duplex',
+      original_balance: 200000, current_balance: 150000, rate: 6.5, payment: 1500 }, 'a loan is saved under original_balance, payment, maturity, lender and collateral');
+    ['original_amount', 'monthly_payment', 'maturity_date', 'secured_by'].forEach((k) => ok(!(k in d), 'no old key ' + k + ' is written'));
+  }
+  {
+    const w = makeWizard();
+    const opts = Array.from(w.$('bk_type').querySelectorAll('option')).map((o) => o.textContent);
+    eq(opts, ['—', 'Checking', 'Savings', 'Credit card', 'Line of credit'], 'the account types are the server\'s four (no "Other", which it refuses)');
+    w.type('bk_label', 'Rivergate Community Bank'); w.type('bk_type', 'Savings'); w.type('bk_last4', '4321');
+    w.run('saveBank()'); await settle();
+    eq(w.posts[0] && w.posts[0].body && w.posts[0].body.details, { type: 'Savings', last4: '4321' }, 'an account\'s type is saved as `type`');
+  }
+  {
+    const w = makeWizard();
+    w.type('vn_label', 'Rivergate Plumbing'); w.type('vn_w9', 'Yes'); w.type('vn_insexp', '2027-03-01');
+    w.run('saveVendor()'); await settle();
+    eq(w.posts[0] && w.posts[0].body && w.posts[0].body.details, { w9: 'On file', insurance_expiry: '2027-03-01' }, 'W-9 "Yes" is saved as w9 "On file"; insurance_expiry stays');
+    w.type('vn_label', 'Rivergate Roofing'); w.type('vn_w9', 'No'); w.type('vn_insexp', '');
+    w.run('saveVendor()'); await settle();
+    eq(w.posts[1] && w.posts[1].body && w.posts[1].body.details, { w9: 'Missing' }, 'W-9 "No" is saved as w9 "Missing"');
+    w.type('vn_label', 'Rivergate Paint'); w.type('vn_w9', '');
+    w.run('saveVendor()'); await settle();
+    eq(w.posts[2] && w.posts[2].body && w.posts[2].body.details, undefined, 'no answer saves no W-9 at all');
+  }
+  {
+    // the on-file lists read the new keys, and still read records saved under the old ones
+    const w = makeWizard({ data: {
+      bank_account: [{ label: 'New acct', details: { type: 'Checking' } }, { label: 'Old acct', details: { account_type: 'Savings' } }],
+      loan: [{ label: 'New loan', details: { collateral: 'Unit A' } }, { label: 'Old loan', details: { secured_by: 'Unit B' } }],
+      vendor: [{ label: 'New vendor', details: { w9: 'Requested' } }, { label: 'Old vendor', details: { w9_on_file: 'Yes' } }],
+    } });
+    w.run('loadBanks(); loadLoans(); loadVendors()'); await settle();
+    const bt = w.$('bankOnfile').textContent, lt = w.$('loanOnfile').textContent, vt = w.$('vendorOnfile').textContent;
+    ok(/Checking/.test(bt) && /Savings/.test(bt), 'accounts show their type, new key and old (' + bt + ')');
+    ok(/secured by Unit A/.test(lt) && /secured by Unit B/.test(lt), 'loans show what secures them, new key and old (' + lt + ')');
+    ok(/W-9 Requested/.test(vt) && /W-9 On file/.test(vt), 'vendors show the W-9, new key and old in the tile\'s words (' + vt + ')');
+  }
+
+  /* ── 13. PG4 / B2: no guessed bank, no first-customer names in the entity step ── */
+  section('13. The entity step guesses no bank and shows no first-customer names (PG4, B2, PG8)');
+  {
+    ok(!/Altra|VeraBank|ECH[ _]NEWCO/.test(HTML), 'no owner bank or "ECH NEWCO" example anywhere on the page');
+    const w = makeWizard();
+    w.win.flAccess = { mayCreateNow: () => Promise.resolve({ ok: true }) };
+    eq(w.$('ent_bank').value, '', 'the primary bank box starts empty');
+    w.type('ent_code', 'RIVERGATE_NEWCO'); w.type('ent_name', 'Rivergate Newco LLC');
+    w.run('saveEntity()'); await settle();
+    const p = w.posts.filter((x) => x.what === 'entities');
+    eq(p[0] && p[0].body, { code: 'RIVERGATE_NEWCO', name: 'Rivergate Newco LLC', legal_form: 'LLC', primary_bank: '' },
+      'a blank bank box sends primary_bank "" (blank stays blank; the server would otherwise fill in its own default)');
+    eq(w.$('ent_bank').value, '', 'and the box is empty again after the save');
+    w.type('ent_code', 'RIVERGATE_TWO'); w.type('ent_name', 'Rivergate Two LLC'); w.type('ent_bank', '  Rivergate Community Bank ');
+    w.run('saveEntity()'); await settle();
+    const q = w.posts.filter((x) => x.what === 'entities');
+    eq(q[1] && q[1].body && q[1].body.primary_bank, 'Rivergate Community Bank', 'a typed bank is sent, trimmed');
+    eq(w.$('ent_bank').value, '', 'and the box is not refilled with a guess');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

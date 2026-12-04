@@ -247,7 +247,7 @@ const M3 = { id: 'aaaaaaaa-0000-0000-0000-000000000003', title: '<img src=x oner
   ok(!/FLIngest|STUB_LEGAL_RULES|STUB_CASELAW/.test(LEGAL_HTML), 'no sample rules or sample cases are fetched');
   ok(!/415|Skiles/i.test(LEGAL_HTML), 'no hard-coded closing');
   ok(!/onclick="[^"]*\+/.test(LEGAL_HTML), 'no data is put into an inline handler');
-  ok(!/v=20261203|v=2026120/.test(LEGAL_HTML + SIGN_HTML), 'cache-bust tokens are left to the integrator');
+  ok(((LEGAL_HTML + SIGN_HTML).match(/\?v=(\d+[a-z])/g) || []).every((t) => t === '?v=' + require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8').match(/tcc-tilehome-live-(\d+[a-z])/)[1]), 'cache-bust tokens carry the wave stamp in sw.js');
   ok(!/Sloane|Avery/.test(read('layers/legal/learning/EMPLOYEE.md') + read('layers/sign/learning/EMPLOYEE.md')), 'the employee files name Dean, not Sloane or Avery');
   {
     let matters = [M1, M2, M3];

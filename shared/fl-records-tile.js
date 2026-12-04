@@ -330,7 +330,8 @@
       '<div id="rec-form-host"></div>' +
       '<div id="rec-loading" class="small muted" style="padding:8px 2px">Loading…</div>' +
       '<div id="rec-list"></div>' +
-      '<div class="wire-note" style="text-align:center;margin-top:14px">Saved to <code>/api/admin-records</code> (RLS-scoped, ' + esc(plainWords('record_kind', cfg.kind, 'kind=' + cfg.kind)) + '). Blank = UNKNOWN · a typed 0 is a real zero.</div>';
+      // plain words for a non-technical owner: no route names, no database terms (B6)
+      '<div class="wire-note" style="text-align:center;margin-top:14px">Saved to your account as: ' + esc(plainWords('record_kind', cfg.kind, 'kind=' + cfg.kind)) + '. Only people given access to your account can see it. A blank field means not known yet; a typed 0 is a real zero.</div>';
 
     if (!(window.flApi && window.flApi.authed && window.flApi.authed())) {
       document.getElementById('rec-loading').style.display = 'none';

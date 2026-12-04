@@ -31,8 +31,8 @@
   <div class="preview-banner">
     <b>Your applicants — read live from your account.</b> Add applicants, record their signed
     screening consent, move them through the steps, and turn an approved applicant into a renter
-    with a draft lease. <b>No consent, no screening:</b> an applicant cannot move to screening
-    until the signed consent is recorded. <b>Screening reports are not connected</b> — no
+    with a draft lease. <b>No consent, no screening or approval:</b> an applicant cannot move to
+    screening or approval, or get a lease, until the signed consent is recorded. <b>Screening reports are not connected</b> — no
     provider is set up, so no credit, criminal or eviction report runs from here.
     <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dean</b> and say "remove the text leads section" — Dean reshapes this view and it sticks.</div>
   </div>
@@ -115,10 +115,10 @@
   });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════
    The Tenant Screening tile, wired to the Foundation Layer API (W2-28).
@@ -128,10 +128,12 @@
      · list applicants, filter by status, real counts by status
      · add an applicant (contact fields save only for the owner or someone cleared for
        renter details — the server says so with a 403, shown in plain words)
-     · move an applicant between statuses; 'screening' stays locked until a signed consent
-       is recorded (the server refuses it too: "no consent, no screening")
+     · move an applicant between statuses; 'screening' and 'approved' stay locked until a
+       signed consent is recorded (the server refuses both too, with a 409: "no consent, no
+       screening, no approval and no lease")
      · record the signed consent (date signed)
-     · turn an approved applicant into a renter and a DRAFT lease (POST /convert)
+     · turn an approved applicant with a recorded consent into a renter and a DRAFT lease
+       (POST /convert; locked until the consent is on file, as the server requires)
      · remove an applicant
      · make an applicant from a text lead, by hand (POST /from-lead/{id})
    PII honesty: a field the server withheld shows "withheld from you"; a field that is truly
@@ -294,12 +296,14 @@
       ? '<span class="pill rg">SIGNED ' + esc(shortDate(row.consent_signed_at)) + '</span>'
       : '<span class="pill rr">NOT YET</span> <button type="button" class="ts-btn" data-act="consent-open" data-id="' + id + '">Record signed consent</button>';
     var moves = MOVES.filter(function (s) { return s !== row.status && row.status !== 'leased'; }).map(function (s) {
-      var locked = s === 'screening' && !row.consent_recorded;
+      var locked = (s === 'screening' || s === 'approved') && !row.consent_recorded;
       return '<button type="button" class="ts-btn" data-act="status" data-id="' + id + '" data-status="' + esc(s) + '"' +
-        (locked ? ' disabled title="Record the signed consent first — no consent, no screening"' : '') + '>' + esc(LABEL[s]) + '</button>';
+        (locked ? ' disabled title="Record the signed consent first — no consent, no screening or approval"' : '') + '>' + esc(LABEL[s]) + '</button>';
     }).join(' ');
+    // the server refuses a lease without the consent on file (409), so the button waits for it
     var lease = row.status === 'approved' && !row.lease_id
-      ? ' <button type="button" class="ts-btn ts-primary" data-act="convert-open" data-id="' + id + '">Make lease</button>' : '';
+      ? ' <button type="button" class="ts-btn ts-primary" data-act="convert-open" data-id="' + id + '"' +
+        (row.consent_recorded ? '' : ' disabled title="Record the signed consent first — no consent, no lease"') + '>Make lease</button>' : '';
     if (row.lease_id) lease = ' <span class="small muted">draft lease made — finish it in Rent Roll</span>';
     return '<tr data-row="' + id + '">' +
       '<td><b>' + esc(row.full_name) + '</b><div class="small muted">' + where + '</div>' +

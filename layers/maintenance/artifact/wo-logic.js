@@ -302,10 +302,13 @@
   }
 
   // The vendor's paperwork as recorded in Vendors & Professionals (details.w9 / details.coi).
+  // Vendors saved by the setup wizard before CT1 carry w9_on_file 'Yes' / 'No' instead: read in the tile's words.
+  var OLD_W9 = { Yes: 'On file', No: 'Missing' };
   function vendorPapers(v) {
     if (!v) return '';
     var d = v.details || {};
-    var w9 = blank(d.w9) ? 'not recorded' : String(d.w9);
+    var w9raw = !blank(d.w9) ? d.w9 : (OLD_W9[d.w9_on_file] || d.w9_on_file);
+    var w9 = blank(w9raw) ? 'not recorded' : String(w9raw);
     var coi = blank(d.coi) ? 'not recorded' : String(d.coi);
     return 'W-9: ' + w9 + ' · Insurance (COI): ' + coi;
   }

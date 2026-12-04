@@ -27,6 +27,7 @@ const { createDocument, Event } = require('./mini_dom');
 const ROOT = path.join(__dirname, '..');
 const API_SRC = fs.readFileSync(path.join(ROOT, 'shared', 'fl-api.js'), 'utf8');
 const PLANS_SRC = fs.readFileSync(path.join(ROOT, 'shared', 'fl-api-plans.js'), 'utf8');
+const STATE_SRC = fs.readFileSync(path.join(ROOT, 'shared', 'fl-state.js'), 'utf8');   // the real per-person copies (25)
 const SCREEN = fs.readFileSync(path.join(ROOT, 'layers', 'business-plan', 'artifact', 'index.html'), 'utf8');
 
 let passed = 0, failed = 0;
@@ -93,6 +94,7 @@ function makeServer(opts) {
       }
       const row = plans.get(id);
       if (!row) return { status: 404, body: { detail: 'business plan not found' } };
+      if (method === 'GET') return { status: 200, body: JSON.parse(JSON.stringify(row)) };   // GET /api/business-plans/{id}
       if (method === 'PATCH') {
         if (S.patchStatus) return { status: S.patchStatus, body: { detail: 'x' } };
         const pf = S.patchFail && S.patchFail(data);
@@ -102,7 +104,10 @@ function makeServer(opts) {
         Object.assign(row, data, { updated_at: nextStamp() });
         return { status: 200, body: JSON.parse(JSON.stringify(row)) };
       }
-      if (method === 'DELETE') { plans.delete(id); return { status: 204, body: null }; }
+      if (method === 'DELETE') {
+        if (S.deleteStatus) return { status: S.deleteStatus, body: { detail: 'x' } };
+        plans.delete(id); return { status: 204, body: null };
+      }
     }
     return { status: 404, body: { detail: 'Not Found' } };
   };
@@ -112,7 +117,7 @@ function makeServer(opts) {
 function makeScreen(server, opts) {
   opts = opts || {};
   const doc = createDocument(screenBody());
-  const store = new Map([['fl_auth_token', 'tok-1']]);
+  const store = opts.store || new Map([['fl_auth_token', 'tok-1']]);   // opts.store: one browser across page loads
   const timers = [];
   const local = opts.sharedLocal || new Map();
   Object.entries(opts.local || {}).forEach(([k, v]) => local.set(k, v));
@@ -144,8 +149,14 @@ function makeScreen(server, opts) {
   };
   win.window = win;
   win.parent = { postMessage: (m) => win.posted.push(m) };
-  win.flAuth = { needsRefresh: () => false };
-  win.FLState = {
+  // opts.realState: the real shared/fl-state.js keeps each person's copies under their own name in the
+  // window's localStorage (TD-264); otherwise a fake FLState with one shared map
+  win.flAuth = opts.realState
+    ? { needsRefresh: () => false, token: () => (store.has('fl_auth_token') ? store.get('fl_auth_token') : null),
+        email: () => (store.has('fl_auth_email') ? store.get('fl_auth_email') : null) }
+    : { needsRefresh: () => false };
+  if (opts.realState) win.atob = (b) => Buffer.from(b, 'base64').toString('binary');
+  if (!opts.realState) win.FLState = {
     local: k => (local.has(k) ? JSON.parse(JSON.stringify(local.get(k))) : null),
     setLocal: (k, v) => { stateCalls.push(['setLocal', k]); local.set(k, JSON.parse(JSON.stringify(v))); },
     save: (key, k, v) => { stateCalls.push(['save', key]); local.set(k, JSON.parse(JSON.stringify(v))); },
@@ -158,12 +169,13 @@ function makeScreen(server, opts) {
   };
   const ctx = vm.createContext(win);
   vm.runInContext(API_SRC, ctx, { filename: 'fl-api.js' });
+  if (opts.realState) vm.runInContext(STATE_SRC, ctx, { filename: 'fl-state.js' });
   if (!opts.noPlansFile) vm.runInContext(PLANS_SRC, ctx, { filename: 'fl-api-plans.js' });
   // opts.pageScript: the page's own inline script does the mounting (as in a browser)
   if (opts.pageScript) vm.runInContext(opts.pageScript, ctx, { filename: 'business-plan/index.html' });
   const ctl = opts.pageScript ? null : win.FLPlanScreen.mount({ now: opts.now });
   async function runTimers() { await settle(); while (timers.some(Boolean)) { const t = timers.splice(0); t.forEach(f => f && f()); await settle(); } }
-  return { win, doc, ctl, server, local, stateCalls, runTimers, $: id => doc.getElementById(id) };
+  return { win, doc, ctl, server, local, store, stateCalls, runTimers, $: id => doc.getElementById(id) };
 }
 const ownerMe = { user_id: OWNER, role: 'owner', tenant_id: TENANT, is_genesis: false };
 const memberMe = { user_id: MEMBER, role: 'user', tenant_id: TENANT, is_genesis: false };
@@ -1136,8 +1148,10 @@ async function main() {
     // a reload that opens the plan the kept words belong to asks at once; "Discard them" asks first
     const answers = { confirm: false };
     const srvB = makeServer({ me: ownerMe });
-    srvB.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
-    const sharedB = new Map([[KEPT, { items: [{ key: 'k1', plan_id: 'a', base: null, mode: 'manual', sections: { exec: 'kept for the active plan' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
+    const rowB = srvB.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    // BW1: the entry carries the plan's updated_at as its base (as keptPut always stores it); this
+    // fixture used base:null, which now reads as "cannot tell whether the plan changed" (see 25)
+    const sharedB = new Map([[KEPT, { items: [{ key: 'k1', plan_id: 'a', base: rowB.updated_at, mode: 'manual', sections: { exec: 'kept for the active plan' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
     const b = makeScreen(srvB, { sharedLocal: sharedB });
     b.win.confirm = () => answers.confirm;
     await b.ctl.ready; await b.runTimers();
@@ -1235,6 +1249,164 @@ async function main() {
     await f.ctl.ready; await f.runTimers();
     const picks = Array.from(f.doc.querySelectorAll('[data-pick]'));
     ok(picks.some(p => p.getAttribute('data-pick') === badId) && picks.every(p => !p.hasAttribute('onmouseover')), 'a plan id is an attribute value, never markup');
+  }
+
+  section('25. BW1: kept words never silently replace newer text saved to their plan since');
+  {
+    const shared = new Map();
+    const srv = makeServer({ me: memberMe });
+    srv.add({ id: 'd1', status: 'draft', summary: 'first draft', created_by: MEMBER });
+    srv.add({ id: 'd2', status: 'draft', summary: 'second draft', created_by: MEMBER });
+    const scr = makeScreen(srv, { sharedLocal: shared });
+    await scr.ctl.ready; await scr.runTimers();
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'second draft', 'her newest draft opens');
+    srv.patchStatus = 500;
+    typeInto(scr, 'exec', 'old words typed on device 1');
+    await scr.runTimers();
+    scr.doc.querySelector('[data-pick="d1"]').click();
+    await scr.runTimers();
+    eq(keptOf(shared).map(k => [k.plan_id, k.base === srv.plans.get('d2').updated_at]), [['d2', true]], 'the words are kept for d2 with d2\'s updated_at as their base');
+    // the plan changes in the account afterwards (her other device, or the owner)
+    srv.patchStatus = null;
+    srv.handle('PATCH', '/api/business-plans/d2', JSON.stringify({ summary: 'NEWER words saved later elsewhere' }));
+    // the same visit: the list this screen read is old, so the check happens when she presses
+    clickIf(scr.doc.querySelector('[data-plan-kept] [data-kept]'));
+    await scr.runTimers();
+    ok(!!scr.doc.querySelector('[data-plan-hold="kept"]'), 'from the old list the plan looks unchanged, so "Put them back" is offered');
+    clickIf(scr.doc.querySelector('[data-act="hold-yes"]'));
+    await scr.runTimers();
+    eq(srv.plans.get('d2').summary, 'NEWER words saved later elsewhere', 'pressing it checks the account first: the newer text is not replaced');
+    ok(!!scr.doc.querySelector('[data-plan-hold="kept_changed"]'), 'and the card says the plan has changed since');
+    ok(/has changed in your account since/.test(textOf(scr.doc.querySelector('[data-plan-hold]'))), 'in plain words');
+    eq(keptOf(shared).length, 1, 'the words are still kept');
+    clickIf(scr.doc.querySelector('[data-act="hold-later"]'));
+    await scr.runTimers();
+    eq(scr.doc.querySelector('textarea[data-sec="exec"]').value, 'NEWER words saved later elsewhere', '"Not now" shows the plan as the account has it');
+    ok(!!scr.doc.querySelector('[data-plan-kept] [data-kept]'), 'and the words stay listed on the card');
+
+    // a reload: the plan changed since the words were kept, so the card says so at once
+    const back = makeScreen(srv, { sharedLocal: shared });
+    await back.ctl.ready; await back.runTimers();
+    clickIf(back.doc.querySelector('[data-plan-kept] [data-kept]'));
+    await back.runTimers();
+    ok(!!back.doc.querySelector('[data-plan-hold="kept_changed"]'), 'after a reload the changed plan is named at once (no "Put them back")');
+    ok(!back.doc.querySelector('[data-plan-hold="kept"]'), 'and nothing offers to replace the newer text');
+    eq(back.doc.querySelector('textarea[data-sec="exec"]').value, 'old words typed on device 1', 'the kept words are shown');
+    ok(/can be seen by the account owner/.test(textOf(back.doc.querySelector('#bp-plan'))), 'a member is told a new draft can be seen by the owner');
+    const posts0 = writes(srv, 'POST').length;
+    clickIf(back.doc.querySelector('[data-act="hold-yes"]'));
+    await back.runTimers();
+    eq(writes(srv, 'POST').slice(posts0).map(p => JSON.parse(p.body).summary), ['old words typed on device 1'], '"Save them as a new draft" makes a new draft of them');
+    eq(srv.plans.get('d2').summary, 'NEWER words saved later elsewhere', 'and the newer text in d2 survives');
+    eq(keptOf(shared).length, 0, 'the kept copy is cleared once the account has them');
+
+    // a kept entry whose base cannot be read is treated as changed, never put back unseen
+    const srvN = makeServer({ me: ownerMe });
+    srvN.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const sharedN = new Map([['fl_business_plan_unsaved_v1', { items: [{ key: 'k1', plan_id: 'a', base: null, mode: 'manual', sections: { exec: 'kept, base unknown' }, saved_at: '2026-12-01T00:00:00.000Z' }] }]]);
+    const n = makeScreen(srvN, { sharedLocal: sharedN });
+    await n.ctl.ready; await n.runTimers();
+    ok(!!n.doc.querySelector('[data-plan-hold="kept_changed"]'), 'base unknown: the card asks as for a changed plan');
+    n.doc.querySelector('[data-act="hold-no"]').click();
+    await n.runTimers();
+    eq([keptOf(sharedN).length, srvN.plans.get('a').summary], [0, 'Active'], '"Discard them" (confirmed) drops the words; the plan keeps its text');
+  }
+
+  section('26. BW2: words never land in the shared signed-out copy, nor reach the next person on the browser');
+  {
+    const b64 = (s) => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const tok = (sub) => b64('{"alg":"ES256"}') + '.' + b64(JSON.stringify({ sub, exp: 4102444800 })) + '.sig';
+    const store = new Map([['fl_auth_token', tok(OWNER)], ['fl_auth_email', 'owner@rivergate.example']]);
+    const anonKeys = () => Array.from(store.keys()).filter(k => /::anon$/.test(k) && /business_plan/.test(k));
+    const srv = makeServer({ me: ownerMe });
+    srv.add({ id: 'd', status: 'draft', summary: 'Account words', created_by: OWNER });
+    const a = makeScreen(srv, { store, realState: true });
+    await a.ctl.ready; await a.runTimers();
+    eq(a.doc.querySelector('textarea[data-sec="exec"]').value, 'Account words', 'the owner opens his draft (real per-person copies)');
+    typeInto(a, 'exec', 'private words typed before the session ended');
+    // the session ends on its own before the save goes out: token and address gone, the expiry note left
+    store.delete('fl_auth_token'); store.delete('fl_auth_email'); store.set('fl_auth_ended', '1');
+    await a.runTimers();
+    eq(anonKeys(), [], 'the failed save writes nothing into the shared signed-out copy');
+    const own = JSON.parse(store.get('fl_business_plan_draft_v1::' + OWNER) || 'null') || {};
+    eq([own.plan_id, own.pending, (own.sections || {}).exec], ['d', true, 'private words typed before the session ended'], 'his words are in his own copy, marked unsaved');
+    typeInto(a, 'exec', 'typed after the end');
+    await a.runTimers();
+    eq(anonKeys(), [], 'typing after the end writes nothing there either');
+    ok(/no longer signed in/.test(textOf(a.doc.querySelector('[data-plan-note]'))), 'and the card says nothing more can be kept until he signs in');
+    ok(a.doc.querySelector('textarea[data-sec="exec"]').hasAttribute('readonly'), 'typing stops');
+    eq(a.doc.querySelector('textarea[data-sec="exec"]').value, 'private words typed before the session ended', 'the screen shows the words that are kept, not the stray keystroke');
+    // a new page on the same browser with nobody signed in (the demo entry, the screen by its own address)
+    const anon = makeScreen(srv, { store, realState: true });
+    await anon.ctl.ready; await anon.runTimers();
+    const anonText = anon.doc.querySelector('textarea[data-sec="exec"]').value;
+    ok(!/private words|typed after the end|Account words/.test(anonText), 'the next signed-out visitor never sees his words (' + JSON.stringify(anonText) + ')');
+    // he signs back in on the same browser: his words go to his plan
+    store.delete('fl_auth_ended'); store.set('fl_auth_token', tok(OWNER)); store.set('fl_auth_email', 'owner@rivergate.example');
+    const again = makeScreen(srv, { store, realState: true });
+    await again.ctl.ready; await again.runTimers();
+    eq(srv.plans.get('d').summary, 'private words typed before the session ended', 'on his return the words reach his plan');
+    // RB2: the first page, kept without a reload, lifts its lock once the same person is back
+    ok(/no longer signed in/.test(textOf(a.doc.querySelector('[data-plan-note]'))), 'the first page still shows the lock before anything tells it');
+    a.win.fire('storage');
+    await a.runTimers();
+    ok(!/no longer signed in/.test(textOf(a.doc.querySelector('[data-plan-note]'))), 'RB2: a storage event with the same person back clears the signed-out note');
+    ok(!a.doc.querySelector('textarea[data-sec="exec"]').hasAttribute('readonly'), 'RB2: and typing works again');
+    // the signed-out page (opened for nobody) stays locked for the owner's words
+    ok(anon.doc.querySelector('textarea[data-sec="exec"]').hasAttribute('readonly') || !/private words/.test(anon.doc.querySelector('textarea[data-sec="exec"]').value), 'the page opened for nobody does not take up his words');
+    // someone else signing in does not lift the first page's lock
+    const b2 = makeServer({ me: ownerMe });
+    const other = makeScreen(b2, { store: new Map([['fl_auth_token', tok(OWNER)]]), realState: true });
+    await other.ctl.ready; await other.runTimers();
+    other.store.set('fl_auth_token', tok(MEMBER));
+    typeInto(other, 'exec', 'x');
+    await other.runTimers();
+    ok(/no longer signed in/.test(textOf(other.doc.querySelector('[data-plan-note]'))), 'another person at the browser locks the page');
+    other.win.fire('storage');
+    await other.runTimers();
+    ok(/no longer signed in/.test(textOf(other.doc.querySelector('[data-plan-note]'))), 'and a storage event for that other person keeps it locked');
+  }
+
+  section('27. BW3 / B7: a failed delete keeps unsaved words unsaved; the badge stays truthful after a failed save');
+  {
+    const shared = new Map();
+    const srv = makeServer({ me: ownerMe });
+    srv.add({ id: 'd1', status: 'draft', summary: 'first', created_by: OWNER });
+    srv.add({ id: 'd2', status: 'draft', summary: 'second', created_by: OWNER });
+    const scr = makeScreen(srv, { sharedLocal: shared });
+    await scr.ctl.ready; await scr.runTimers();
+    srv.patchStatus = 500;
+    typeInto(scr, 'exec', 'words the account did not take');
+    await scr.runTimers();
+    eq(textOf(scr.$('bp-persist')), 'not saved to your account yet: kept on this device', 'B7: after a 500 the badge says the words are not saved');
+    typeInto(scr, 'exec', 'words the account did not take!');
+    await scr.runTimers();
+    eq(textOf(scr.$('bp-persist')), 'not saved to your account yet: kept on this device', 'and keeps saying so while saves keep failing');
+    srv.deleteStatus = 500;
+    scr.doc.querySelector('[data-act="delete"]').click();
+    await scr.runTimers();
+    ok(srv.plans.has('d2'), 'the DELETE failed: the plan is still there');
+    scr.doc.querySelector('[data-pick="d1"]').click();
+    await scr.runTimers();
+    eq(keptOf(shared).map(k => [k.plan_id, k.sections.exec]), [['d2', 'words the account did not take!']], 'the switch keeps the unsaved words for d2');
+    srv.patchStatus = null; srv.deleteStatus = null;
+    const back = makeScreen(srv, { sharedLocal: shared });
+    await back.ctl.ready; await back.runTimers();
+    ok(!!back.doc.querySelector('[data-plan-kept] [data-kept]'), 'and offers them after a reload');
+
+    // 422, then a save that works: the badge follows the account's answer
+    const srv2 = makeServer({ me: ownerMe });
+    srv2.add({ id: 'a', status: 'active', summary: 'Active', created_by: OWNER });
+    const s2 = makeScreen(srv2);
+    await s2.ctl.ready; await s2.runTimers();
+    srv2.patchStatus = 422;
+    typeInto(s2, 'exec', 'refused value');
+    await s2.runTimers();
+    eq(textOf(s2.$('bp-persist')), 'not saved to your account yet: kept on this device', 'after a 422 the badge says not saved');
+    srv2.patchStatus = null;
+    typeInto(s2, 'exec', 'accepted value');
+    await s2.runTimers();
+    eq(textOf(s2.$('bp-persist')), '✓ saved to your account', 'once a save works the badge says saved');
   }
 
   section('6. the file follows the board rules');

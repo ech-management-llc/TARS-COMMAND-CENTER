@@ -39,16 +39,16 @@
     <div class="card" data-view-section="reconciliation" style="margin-top:8px">
       <div class="section-label">RENT DATA — connects with RentRedi</div>
       <div class="small muted">Tenant names, lease terms, monthly rent, payment status and late-fee tracking live in <b>RentRedi</b>. They flow in at the connector phase (RentRedi API → hub), then reconcile against rent inflows on the operating account (Plaid → Foundation Layer → entity map). Until then this tile shows the real <b>property/unit base</b> and an honest empty rent state — no placeholder tenants.</div>
-      <div class="wire-note" style="margin-top:8px">Operating account: <b id="rr-opacct">ECH MGMT · Altra · sandbox $0</b> — real balances arrive at Plaid production (Nov compliance).</div>
+      <div class="wire-note" style="margin-top:8px">Operating account: <b id="rr-opacct">not connected yet</b> — balances show here once a bank is linked.</div>
     </div>
   </div>
 
   <div class="wire-note" style="text-align:center;margin-top:14px">Property base: <code>/api/properties</code> (live). Rent/tenants: RentRedi (not yet wired). Leases file in <button class="xref" type="button" onclick="flOpen('document-navigator')">Document Navigator</button>.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
 <script>
   var PROPS=[];
   function $(id){ return document.getElementById(id); }
@@ -101,7 +101,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>try{ FLSettings.mount({tileId:'rent-roll'}); }catch(e){}</script>
 </body>
 </html>

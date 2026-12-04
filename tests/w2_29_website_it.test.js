@@ -384,7 +384,7 @@ async function main() {
     });
     ok(!/\son[a-z]+\s*=/i.test(HTML), 'no inline event handlers');
     const tokens = (HTML.match(/\?v=[^"']+/g) || []);
-    ok(tokens.length === 4 && tokens.every((t) => t === '?v=20261128a'), 'the cache tokens are the ones already there');
+    ok(tokens.length === 4 && tokens.every((t) => t === '?v=' + require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8').match(/tcc-tilehome-live-(\d+[a-z])/)[1]), 'the cache tokens carry the wave stamp in sw.js');
     ok(HTML.indexOf("You don't have access to any companies yet.") < 0 || HTML.indexOf('Ask the owner of this account to give you access.') >= 0, 'frozen wording untouched');
   }
 

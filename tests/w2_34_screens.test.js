@@ -321,15 +321,45 @@ const CF_DOCS = [
     await settle();
     eq(w2.calls.filter(c => c.fn === 'list').length, before, 'no target set: changing the type again asks the server nothing');
 
-    // C-3: Delete follows the server's rule (genesis or the uploader); the owner may still Edit
-    const w3 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS } });
+    // C-3: Delete follows the server's rule (genesis or the uploader); the owner may still Edit a file
+    // of a company he holds. CT3: someone else's file with no company is one the owner sees only
+    // through the record it is attached to, and the server refuses his change (404): no Edit there.
+    // (This pin used to say "owner, someone else's file: Edit stays" about D2, the no-company file;
+    // that intent now sits on D3, a file of a company the owner holds.)
+    const D3DOC = { id: D3, name: 'Permit set.pdf', kind: 'permit', created_by: OTHER, entity_code: 'RIVERGATE_HOLD', uploaded_at: '2026-11-04T15:00:00Z' };
+    const ownerMe = { user_id: ME, email: 'owner@rivergate.example', role: 'owner', is_genesis: false, entity_codes: ['RIVERGATE_HOLD'] };
+    const w3 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS.concat([D3DOC]), me: ownerMe } });
     w3.win.flConstructionFiles.start(w3.doc);
     await settle();
     const own = Array.from(cfRows(w3)).find(r => r.getAttribute('data-doc-id') === D1);
-    const theirs = Array.from(cfRows(w3)).find(r => r.getAttribute('data-doc-id') === D2);
+    const theirs = Array.from(cfRows(w3)).find(r => r.getAttribute('data-doc-id') === D3);
+    const viaRecord = Array.from(cfRows(w3)).find(r => r.getAttribute('data-doc-id') === D2);
     ok(!!btnIn(own, 'Delete') && !!btnIn(own, 'Edit'), 'owner, own file: Delete and Edit');
     ok(!btnIn(theirs, 'Delete'), "owner, someone else's file: no Delete (the server would refuse it)");
-    ok(!!btnIn(theirs, 'Edit'), "owner, someone else's file: Edit stays");
+    ok(!!btnIn(theirs, 'Edit'), "owner, someone else's file of a company he holds: Edit stays");
+    ok(!btnIn(viaRecord, 'Edit'), "owner, someone else's file with no company: no Edit (the server would answer 404)");
+    {
+      // the same under a property filter, and an older server whose /api/me has no entity_codes
+      const w5 = world(CF_HTML, CF_SRC, { srv: { docs: [CF_DOCS[1]], me: ownerMe } });
+      w5.win.flConstructionFiles.start(w5.doc);
+      await settle();
+      change(w5.$('cf-f-type'), 'property');
+      await settle();
+      change(w5.$('cf-f-target'), P1);
+      await settle();
+      ok(cfRows(w5).length === 1 && !btnIn(cfRows(w5)[0], 'Edit'), 'a file listed only through the property filter has no Edit');
+      const w6 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS.concat([D3DOC]) } });
+      w6.win.flConstructionFiles.start(w6.doc);
+      await settle();
+      const rowsOf6 = (id) => Array.from(cfRows(w6)).find(r => r.getAttribute('data-doc-id') === id);
+      ok(!!btnIn(rowsOf6(D1), 'Edit'), 'no entity_codes from the server: the owner still edits his own upload');
+      ok(!btnIn(rowsOf6(D3), 'Edit') && !btnIn(rowsOf6(D2), 'Edit'), 'and gets no Edit on files he did not upload');
+      const w7 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS.concat([D3DOC]), me: { user_id: ME, email: 'crew@rivergate.example', role: 'user', is_genesis: false, entity_codes: ['RIVERGATE_HOLD'] } } });
+      w7.win.flConstructionFiles.start(w7.doc);
+      await settle();
+      const r7 = Array.from(cfRows(w7)).find(r => r.getAttribute('data-doc-id') === D3);
+      ok(!!r7 && !btnIn(r7, 'Edit'), "a member with a grant on the file's company gets no Edit on someone else's file (view may be read-only)");
+    }
     const w4 = world(CF_HTML, CF_SRC, { srv: { docs: CF_DOCS, me: { user_id: U('e'), email: 'support@platform.example', role: 'genesis', is_genesis: true } } });
     w4.win.flConstructionFiles.start(w4.doc);
     await settle();

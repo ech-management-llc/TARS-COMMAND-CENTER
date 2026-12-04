@@ -104,17 +104,17 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's bills (<code>/api/payables</code>). Mark paid is a record only; no money moves.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-api-payables.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-api-payables.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
 <script>
   /* VENDORS_PAYABLES_TILE — the live bills screen (W2-20). Every value drawn into the page goes through
      esc(); actions are data attributes read by one delegated listener (no data in inline handlers). */
   (function(){
     'use strict';
     var P = window.flPayables;
-    var S = { bills: [], summary: null, summaryStatus: null, visible: null, vendors: [], vendorNames: {},
+    var S = { bills: [], summary: null, summaryStatus: null, summaryCode: null, needsCompany: false, visible: null, vendors: [], vendorNames: {},
               accounts: [], accountById: {}, accountsStatus: null, wos: [], woById: {}, props: [], propById: {},
               entities: [], entitiesStatus: null, editing: null, opened: null, amountLocked: false,
               paying: null, payOpened: '', today: P ? P.isoDay(new Date()) : '' };
@@ -161,6 +161,7 @@
       if(!s){
         var why = S.summaryStatus===404 ? 'Totals arrive with the next server update.'
           : S.summaryStatus===503 ? 'Totals need a database update that has not been applied yet.'
+          : (S.summaryStatus===422 && S.needsCompany) ? 'Pick a company in the filter above to see its totals.'
           : 'Totals could not be loaded just now.';
         $('pv-kpis').innerHTML = kpi('', 'UNPAID', 'not available', why) + kpi('', 'DUE ≤7 DAYS', 'not available', '') +
           kpi('', 'OVERDUE', 'not available', '') + kpi('', 'NO AMOUNT YET', 'not available', '');
@@ -176,6 +177,7 @@
         kpi(unknown!=='0'?'ry':'rg', 'NO AMOUNT YET', unknown, v===false?'hidden at your access level':'unpaid bills without an amount');
       if(v===false) note = s.withheld_reason || 'Amounts are hidden at your access level.';
       else if(s.no_due_date) note = bills(s.no_due_date)+' unpaid with no due date (counted in Unpaid, not in the due windows).';
+      if(S.summaryCode) note = 'Totals for the company picked in the filter.' + (note ? ' '+note : '');
       $('pv-kpi-note').textContent = note;
     }
 
@@ -274,6 +276,8 @@
       S.amountLocked = S.visible===false || (S.visible!==true && r.amount==null);
       if(S.visible===false){
         amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','withheld — only someone with financial access can change it');
+      } else if(S.amountLocked && S.needsCompany){
+        amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','pick a company in the filter above, then open the bill again to edit the amount');
       } else if(S.amountLocked){
         amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','the totals could not be loaded — reload to edit the amount');
       } else { amt.disabled=false; amt.value = r.amount==null ? '' : String(r.amount); }
@@ -369,15 +373,30 @@
       else if(act==='delete') del(id);
     });
     ['pv-f-status','pv-f-due','pv-f-entity','pv-f-vendor'].forEach(function(id){ var el=$(id); if(el) el.addEventListener('change', renderRows); });
+    // once the server has said the totals need a company (the platform account), picking one re-reads them (CT2)
+    var fEnt=$('pv-f-entity'); if(fEnt) fEnt.addEventListener('change', function(){ if(S.needsCompany) refreshSummary(); });
     var q=$('pv-f-q'); if(q) q.addEventListener('input', renderRows);
 
     // ── loading ──────────────────────────────────────────────────────────────────────────────
+    // the same day the rows' due tags use (the browser's), not the server's clock (C-4). The platform account must
+    // name a company (the server answers 422 without one): only after that answer does the company picked in the
+    // filter go with the request, and only a real company code ('(none)' is not one) (CT2).
+    function summaryOpts(){
+      var o={ as_of: S.today }, ec=val('pv-f-entity');
+      if(S.needsCompany && ec && ec!=='(none)') o.entity_code=ec;
+      return o;
+    }
+    function takeSummary(r, code){
+      S.summaryStatus = r ? r.status : 0;
+      if(S.summaryStatus===422 && r.data && typeof r.data.detail==='string') S.needsCompany=true;
+      S.summary = r && r.ok ? r.data : null;
+      S.summaryCode = S.summary ? (code||null) : null;
+      S.visible = S.summary ? !!S.summary.amounts_visible : null;
+    }
     function refreshSummary(){
-      // the same day the rows' due tags use (the browser's), not the server's clock (C-4)
-      return P.summary({ as_of: S.today }).then(function(r){
-        S.summaryStatus = r ? r.status : 0;
-        S.summary = r && r.ok ? r.data : null;
-        S.visible = S.summary ? !!S.summary.amounts_visible : null;
+      var o=summaryOpts();
+      return P.summary(o).then(function(r){
+        takeSummary(r, o.entity_code);
         renderKpis(); renderRows();
       });
     }
@@ -408,9 +427,7 @@
           return;
         }
         S.bills=list.data||[];
-        S.summaryStatus = out[1] ? out[1].status : 0;
-        S.summary = out[1] && out[1].ok ? out[1].data : null;
-        S.visible = S.summary ? !!S.summary.amounts_visible : null;
+        takeSummary(out[1], null);
         S.vendors=data(out[2]); S.vendors.forEach(function(v){ S.vendorNames[v.id]=v.label||'vendor'; });
         S.accountsStatus = out[3] ? out[3].status : 0;
         S.accounts=data(out[3]); S.accounts.forEach(function(a){ S.accountById[a.id]=a; });
@@ -427,7 +444,7 @@
     start();
   })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>try{ FLSettings.mount({tileId:'vendors-payables'}); }catch(e){}</script>
 </body>
 </html>

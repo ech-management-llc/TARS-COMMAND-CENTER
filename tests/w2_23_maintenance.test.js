@@ -177,6 +177,10 @@ const L = require('../layers/maintenance/artifact/wo-logic.js');
   ok(/through its property/.test(L.errText({ ok: false, status: 404, data: { detail: 'work order not found' } }, 'saved', { viaProperty: true })), 'a 404 on a job seen through its property says why');
   eq(L.errText({ ok: false, status: 404, data: { detail: 'work order not found' } }, 'saved', { viaProperty: false }), 'Not found: work order not found. Nothing was saved.', 'a 404 on a job with no property keeps the plain words');
   eq(L.vendorPapers({ details: { w9: 'On file' } }), 'W-9: On file · Insurance (COI): not recorded', 'vendor paperwork reads as words');
+  // CT1: vendors the setup wizard saved before the fix carry w9_on_file Yes / No; they read in the tile's words
+  eq(L.vendorPapers({ details: { w9_on_file: 'Yes' } }), 'W-9: On file · Insurance (COI): not recorded', 'an older wizard "Yes" reads as On file');
+  eq(L.vendorPapers({ details: { w9_on_file: 'No' } }), 'W-9: Missing · Insurance (COI): not recorded', 'an older wizard "No" reads as Missing');
+  eq(L.vendorPapers({ details: { w9: 'Requested', w9_on_file: 'Yes' } }), 'W-9: Requested · Insurance (COI): not recorded', 'the tile\'s own w9 wins over the older key');
 
   /* ── 3. the screen ── */
   section('3. the screen against a fake API');

@@ -55,8 +55,8 @@
   <div class="art-head">📅 Calendar &amp; Deadlines</div>
 
   <div class="preview-banner">
-    <b>One unified view of everything dated.</b> Live from your account: <b>deadlines</b>
-    (<code>/api/deadlines</code>), <b>recurring</b> items (<code>/api/recurring</code>), and
+    <b>One unified view of everything dated.</b> Live from your account: your <b>deadlines</b>,
+    your <b>recurring</b> items (from the Recurring screen), and
     <b>loan maturities</b> (from your Loans &amp; Lenders records). Sources not built yet are listed
     honestly as "connects when wired" — never faked. Google Calendar two-way sync is Phase 4.
   </div>
@@ -99,7 +99,7 @@
     <div class="card cal-form">
       <div class="section-label">ADD A DEADLINE</div>
       <div class="cal-grid">
-        <div class="cal-field full"><span class="cal-lab">Item *</span><input class="cal-in" id="cal_item" placeholder="e.g. ECH MABANK annual report"></div>
+        <div class="cal-field full"><span class="cal-lab">Item *</span><input class="cal-in" id="cal_item" placeholder="e.g. Rivergate Holdings annual report"></div>
         <div class="cal-field"><span class="cal-lab">Due date *</span><input class="cal-in" id="cal_due" type="date"></div>
         <div class="cal-field"><span class="cal-lab">Type</span><select class="cal-in" id="cal_type"><option value="">—</option><option value="filing">filing</option><option value="loan">loan</option><option value="insurance">insurance</option><option value="lease">lease</option><option value="tax">tax</option><option value="other">other</option></select></div>
         <div class="cal-field"><span class="cal-lab">Owning entity</span><select class="cal-in" id="cal_entity"><option value="">— not entity-specific —</option></select></div>
@@ -119,12 +119,12 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Aggregated from <code>/api/deadlines</code> + <code>/api/recurring</code> + loan records. Two-way Google Calendar sync is Phase 4.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Gathered from your deadlines, your recurring items and your loan records. Two-way Google Calendar sync is Phase 4.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
 <script>
   var DEADLINES=[], RECS=[], LOANS=[], POLICIES=[], ENTITIES=[], PROPS=[], GEVENTS=[];
   // false when that list gave no answer: the screen then says so instead of showing it as empty
@@ -135,7 +135,8 @@
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  // to the board that holds this screen only (its own origin), never to whatever page framed it (B5)
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function pad(n){ return String(n).padStart(2,'0'); }
   function todayStr(){ var t=new Date(); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); }
@@ -451,7 +452,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>try{ FLSettings.mount({tileId:'calendar'}); }catch(e){}</script>
 </body>
 </html>

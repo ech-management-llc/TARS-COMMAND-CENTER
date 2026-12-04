@@ -357,7 +357,8 @@ const reg = JSON.parse(read('config/layers.json'));
 const drills = reg.layers.map((l) => l.drilldown).filter(Boolean);
 ok(drills.length > 20, 'derive-zero: the registry has ' + drills.length + ' drilldowns');
 drills.forEach((d) => ok(covered(d), 'the registry opens ' + d + ' and _site carries it'));
-['tests', 'scripts', '.github', 'README.md', 'package.json', 'TARS_BOOT_COMMAND.txt'].forEach((p) => {
+// PG11: TCC_LAST_BUMP.md is an end-of-day session note (operator name, vault paths): not served
+['tests', 'scripts', '.github', 'README.md', 'package.json', 'TARS_BOOT_COMMAND.txt', 'TCC_LAST_BUMP.md'].forEach((p) => {
   ok(!copied.some((c) => c === p || c.startsWith(p + '/')), p + ' is not published');
 });
 ok(copied.includes('.last-deployed'), 'the deploy marker is published (the live copy verifies a deploy)');

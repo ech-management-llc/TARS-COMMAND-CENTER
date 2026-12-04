@@ -20,6 +20,9 @@
  *                      { ok:true, url } | { ok:false, message } | { ok:false, quiet:true }.
  *   canDelete          bool or fn(doc) -> bool: show Delete (the server still decides: 403 is shown)
  *   canEdit            bool or fn(doc) -> bool: show Edit (PATCH /api/documents/{id}, W2-33)
+ *   mayEditDirect      fn(doc) -> bool: the caller's guess that the viewer sees the file directly
+ *                      (not only through the record of a ?target= list); a 404 on Edit is then
+ *                      worded "no longer available", not "seen through the record"
  *   editKinds          kinds offered in Edit (default: same tier as the document; a sensitive
  *                      document is never offered a non-sensitive kind — that demotion is the
  *                      owner's ruling, not a button here)
@@ -375,9 +378,22 @@
       }
       save.disabled = false; cancel.disabled = false; save.textContent = 'Save changes';
       var s = r && r.status, d = detailText(r);
+      // a list narrowed to a record (?target=) also shows files seen only through that record;
+      // the server answers 404 to a change from such a viewer while the file is still listed (CT3).
+      // When the caller's own guess says this viewer sees the file directly, a 404 means it is gone
+      // (deleted since the list loaded): say so and reload the list (RB1).
+      var direct = s === 404 && ctx.opts.target && typeof opts.mayEditDirect === 'function'
+        && decide(opts.mayEditDirect, doc);
+      if (direct) {
+        await ctx.reload('This file is no longer available to you.');
+        return;
+      }
       say(row, (s === 405 || s === 501)
           ? 'Correcting a file is not available yet: the server update for it has not been '
             + 'deployed. Nothing was changed.'
+        : (s === 404 && ctx.opts.target)
+          ? 'You can see this file through the record it is attached to, but only the person '
+            + 'who uploaded it or people given its company can change it. Nothing was changed.'
         : s === 404 ? 'This file is no longer available to you.'
         : s === 403 ? (d || 'You can see this file but cannot change it.')
         : s === 422 ? 'Not saved: ' + (d || 'one of the values was not accepted.')

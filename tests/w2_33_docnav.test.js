@@ -36,6 +36,15 @@ eq(N.folderForKind(V, 'permit'), 'permits', 'a permit files under Permits');
 eq(N.folderForKind(V, 'insurance_policies'), 'insurance', 'the old folder-name slug still files correctly');
 eq(N.folderForKind(V, 'inbound_unclassified'), 'inbox', 'unsorted inbound mail files under Waiting to be sorted');
 eq(N.folderForKind(V, 'brand_new_kind'), 'general', 'an unknown type files under General, never an invented folder');
+// B8: signed copies have their own folder, right after Contracts and closings (the API's FOLDERS order)
+['signed_documents', 'signed_lease', 'signed_notice', 'signed_closing'].forEach((k) => eq(N.folderForKind(V, k), 'signed', k + ' files under Signed documents'));
+{
+  const ids = V.folders.map((f) => f.id);
+  eq(ids.indexOf('signed'), ids.indexOf('contracts') + 1, 'the Signed documents folder sits directly after Contracts and closings');
+  ok(ids.indexOf('signed') < ids.indexOf('records') && ids.indexOf('signed') < ids.indexOf('general'), 'and before the catch-all folders');
+  const sf = V.folders.filter((f) => f.id === 'signed')[0] || {};
+  eq([sf.label, sf.source_tile], ['Signed documents', 'sign'], 'named "Signed documents", from the Sign tile');
+}
 ok(N.isSensitive(V, 'owner_pii') && !N.isSensitive(V, 'lease') && N.isCost(V, 'quote'), 'tiers');
 const SERVER = { folders: [{ id: 'leases', label: 'Leases', source_tile: 'rent-roll', upload_kind: 'lease', kinds: ['lease'] },
   { id: 'zz', label: 'Odd', kinds: ['odd_kind'] }, { id: 'general', label: 'General', upload_kind: 'general', kinds: ['general'] }],
@@ -123,7 +132,7 @@ ok(!/\son[a-z]+\s*=/i.test(HTML.replace(/<script[\s\S]*?<\/script>/g, '')), 'no 
 ok(!/onclick=/.test(HTML), 'no inline onclick anywhere (data goes through data- attributes)');
 ['Dana', 'pass #6', 'vault wiring', 'Standalone public view', 'A UI/index never owns', 'STUB_DOCUMENTS', 'exactly what your account holds']
   .forEach(w => ok(HTML.indexOf(w) < 0, 'no developer or false wording: ' + JSON.stringify(w)));
-ok(/\?v=20261128a/.test(HTML), 'the cache-bust tokens on shared scripts are left as they were');
+ok(HTML.includes('?v=' + require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8').match(/tcc-tilehome-live-(\d+[a-z])/)[1]), 'the cache-bust tokens on shared scripts carry the wave stamp in sw.js');
 
 function bodyMarkup() {
   const b = /<body>([\s\S]*?)<script/.exec(HTML)[1];

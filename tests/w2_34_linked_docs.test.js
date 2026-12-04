@@ -323,6 +323,51 @@ const DOCS = [
       eq(w3.calls.filter(c => c.fn === 'list').length, 1, 'edit ' + status + ': no reload, the form stays');
     }
 
+    {
+      // CT3: under a record filter (?target=) the list also shows files seen only through that record;
+      // a 404 on a save there is explained, not called "no longer available" while the file is listed
+      const w5 = world({ answers: { list: () => ({ ok: true, status: 200, data: DOCS.slice(0, 1) }), patch: () => ({ ok: false, status: 404, data: { detail: 'document not found' } }) } });
+      w5.LD.mountCategory(w5.host, { canEdit: true, target: 'property:' + ID1 });
+      await settle();
+      const rr = rows(w5)[0];
+      btnIn(rr, 'Edit').click();
+      rr.querySelectorAll('.fl-ldoc-panel .fl-ldoc-in')[3].value = 'changed';
+      btnIn(rr, 'Save changes').click();
+      await settle();
+      ok(/through the record it is attached to/.test(rr.textContent) && /Nothing was changed/.test(rr.textContent), 'a 404 under a record filter says why the change was refused');
+      ok(rr.textContent.indexOf('no longer available') < 0, 'and does not say the file is gone');
+    }
+
+    {
+      // RB1: under a record filter, a viewer the caller's guess says sees the file directly (the
+      // uploader, genesis, an owner with its company) gets a 404 only when the file is gone
+      let listed = DOCS.slice(0, 1);
+      const w6 = world({ answers: { list: () => ({ ok: true, status: 200, data: listed }), patch: () => ({ ok: false, status: 404, data: { detail: 'document not found' } }) } });
+      w6.LD.mountCategory(w6.host, { canEdit: true, mayEditDirect: () => true, target: 'property:' + ID1 });
+      await settle();
+      const rr = rows(w6)[0];
+      btnIn(rr, 'Edit').click();
+      rr.querySelectorAll('.fl-ldoc-panel .fl-ldoc-in')[3].value = 'changed';
+      listed = [];   // deleted by someone else since the list loaded
+      btnIn(rr, 'Save changes').click();
+      await settle();
+      ok(text(w6).indexOf('through the record') < 0, 'a direct viewer is not told "seen through the record"');
+      ok(w6.host.querySelector('.fl-ldoc-note') && w6.host.querySelector('.fl-ldoc-note').textContent === 'This file is no longer available to you.', 'it is told the file is no longer available');
+      eq(w6.calls.filter(c => c.fn === 'list').length, 2, 'and the list is reloaded');
+      eq(rows(w6).length, 0, 'the gone file leaves the list');
+
+      // the guess saying "not direct" keeps the CT3 words
+      const w7 = world({ answers: { list: () => ({ ok: true, status: 200, data: DOCS.slice(0, 1) }), patch: () => ({ ok: false, status: 404, data: null }) } });
+      w7.LD.mountCategory(w7.host, { canEdit: true, mayEditDirect: () => false, target: 'property:' + ID1 });
+      await settle();
+      const r7 = rows(w7)[0];
+      btnIn(r7, 'Edit').click();
+      r7.querySelectorAll('.fl-ldoc-panel .fl-ldoc-in')[3].value = 'changed';
+      btnIn(r7, 'Save changes').click();
+      await settle();
+      ok(/through the record it is attached to/.test(r7.textContent), 'not direct: the through-the-record words stay');
+    }
+
     const sens = [{ id: ID1, name: 'W2 2025.pdf', kind: 'tax_form_w2' }];
     const w4 = world({ answers: { list: () => ({ ok: true, status: 200, data: sens }) } });
     w4.LD.mountCategory(w4.host, { category: 'sensitive', unlocked: true, canEdit: true, editKinds: ['general', 'blueprint', 'tax_form_w2', 'tax_form_1099'] });

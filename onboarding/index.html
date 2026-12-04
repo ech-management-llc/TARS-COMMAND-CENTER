@@ -191,12 +191,12 @@
     <div class="card" id="ent_add_card" style="display:none">
       <div class="ttl">ADD AN ENTITY</div>
       <div class="grid2">
-        <div><label>Code (natural key) *</label><input id="ent_code" placeholder="e.g. ECH_NEWCO"></div>
-        <div><label>Legal name *</label><input id="ent_name" placeholder="e.g. ECH NEWCO LLC"></div>
+        <div><label>Code (natural key) *</label><input id="ent_code" placeholder="e.g. RIVERGATE_NEWCO"></div>
+        <div><label>Legal name *</label><input id="ent_name" placeholder="e.g. Rivergate Newco LLC"></div>
       </div>
       <div class="grid2">
         <div><label>Type</label><select id="ent_legal"><option>LLC</option><option>Inc</option><option>S-Corp</option><option>Partnership</option><option>Sole proprietor</option></select></div>
-        <div><label>Primary bank</label><input id="ent_bank" value="Altra"></div>
+        <div><label>Primary bank</label><input id="ent_bank" placeholder="optional"></div>
       </div>
       <label>Parent entity (optional)</label>
       <select id="ent_parent"><option value="">— top-level (no parent) —</option></select>
@@ -248,8 +248,8 @@
     <div class="card">
       <div class="ttl">OR RECORD AN ACCOUNT MANUALLY</div>
       <div class="grid2">
-        <div><label>Bank / institution *</label><input id="bk_label" placeholder="e.g. Altra Federal CU"></div>
-        <div><label>Account type</label><select id="bk_type"><option value="">—</option><option>Checking</option><option>Savings</option><option>Credit card</option><option>Line of credit</option><option>Other</option></select></div>
+        <div><label>Bank / institution *</label><input id="bk_label" placeholder="e.g. Rivergate Community Bank"></div>
+        <div><label>Account type</label><select id="bk_type"><option value="">—</option><option>Checking</option><option>Savings</option><option>Credit card</option><option>Line of credit</option></select></div>
       </div>
       <div class="grid2">
         <!-- TD-251 / TD-216: the shared digits:4 rule, not maxlength (maxlength silently keeps the FIRST four digits
@@ -273,7 +273,7 @@
     <div class="card">
       <div class="ttl">ADD A LOAN</div>
       <div class="grid2">
-        <div><label>Lender *</label><input id="ln_label" placeholder="e.g. VeraBank"></div>
+        <div><label>Lender *</label><input id="ln_label" placeholder="e.g. Rivergate Credit Union"></div>
         <div><label>Loan type</label><input id="ln_type" placeholder="mortgage / term / HELOC"></div>
       </div>
       <div class="grid2">
@@ -421,10 +421,10 @@
   window.FL_SUPABASE = window.FL_SUPABASE || {url:'https://vnsbmzbnvszgsibttkot.supabase.co', anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL'};
   window.FL_API_BASE = window.FL_API_BASE || 'https://api.foundationlayerhq.com';
 </script>
-<script src="../shared/fl-auth.js?v=20261128a"></script>
-<script src="../shared/fl-api.js?v=20261128a"></script>
-<script src="../shared/fl-access.js?v=20261128a"></script>
-<script src="../shared/fl-state.js?v=20261128a"></script>
+<script src="../shared/fl-auth.js?v=20261204a"></script>
+<script src="../shared/fl-api.js?v=20261204a"></script>
+<script src="../shared/fl-access.js?v=20261204a"></script>
+<script src="../shared/fl-state.js?v=20261204a"></script>
 <script>
 const LAST_STEP=11;
 let ENTITIES=[];   // cached real entities for the dropdowns
@@ -697,14 +697,14 @@ function saveEntity(){
   if(!isAuthed()){if(btn)btn.disabled=false;setMsg('ent_msg','err','Please sign in first.');return;}
   const code=txt('ent_code'),name=txt('ent_name');
   if(!code||!name){if(btn)btn.disabled=false;setMsg('ent_msg','err','Code and legal name are both required.');return;}
-  const payload={code:code,name:name,legal_form:val('ent_legal')||'LLC',primary_bank:(val('ent_bank')||'').trim()||'Altra'};
+  const payload={code:code,name:name,legal_form:val('ent_legal')||'LLC',primary_bank:(val('ent_bank')||'').trim()};   // blank stays blank: the server's own default would guess a bank
   const parent=val('ent_parent');if(parent)payload.parent_entity_id=parent;
   setMsg('ent_msg','sub','Saving…');
   window.flEntities.create(payload).then(function(res){
     if(btn)btn.disabled=false;
     if(!res){setMsg('ent_msg','err',(window.flApi&&!flApi.authed())?failCopy():'Save failed — that code may already exist, or you may not have create access. Try a different code.');return;}
     setMsg('ent_msg','ok','✓ '+esc(res.name||name)+' created.');
-    ['ent_code','ent_name','ent_bank'].forEach(function(id){if($(id))$(id).value=(id==='ent_bank'?'Altra':'');});
+    ['ent_code','ent_name','ent_bank'].forEach(function(id){if($(id))$(id).value='';});
     loadEntities();
   });
 }
@@ -756,7 +756,7 @@ function loadBanks(){
   window.flRecords.list('bank_account').then(function(rows){
     renderList('bankOnfile',rows,function(r){
       const d=r.details||{};
-      const bits=[d.account_type,(d.last4?('ending '+d.last4):null),d.purpose,r.entity_code].filter(Boolean).join(' · ');
+      const bits=[(d.type||d.account_type),(d.last4?('ending '+d.last4):null),d.purpose,r.entity_code].filter(Boolean).join(' · ');   // account_type: saved here before CT1
       return ofItem(r.label||'(account)',bits,'manual');
     },'No manual accounts on file yet.');
   }).catch(function(){});
@@ -802,7 +802,7 @@ function saveBank(){
   const l4=digitValue('bk_last4');
   if(!l4.ok){setMsg('bk_msg','err',esc(l4.msg));return;}
   const payload={kind:'bank_account',label:label,
-    details:details({account_type:txt('bk_type'),last4:l4.value,purpose:txt('bk_purpose')})};
+    details:details({type:txt('bk_type'),last4:l4.value,purpose:txt('bk_purpose')})};   // `type`: the Accounts tile's key (CT1)
   const ec=val('bk_entity');if(ec)payload.entity_code=ec;
   setMsg('bk_msg','sub','Saving…');
   window.flRecords.create(payload).then(function(res){
@@ -820,18 +820,21 @@ function loadLoans(){
   if(!isAuthed())return;
   refreshEntities();
   window.flRecords.list('loan').then(function(rows){
-    renderList('loanOnfile',rows,function(r){const d=r.details||{};return ofItem(r.label||'(lender)',[d.loan_type,(d.current_balance!=null?('bal $'+d.current_balance):null),(d.secured_by?('secured by '+d.secured_by):null),(r.entity_code||null)].filter(Boolean).join(' · '),'loan');},'No loans on file yet.');
+    renderList('loanOnfile',rows,function(r){const d=r.details||{};const sec=d.collateral||d.secured_by;   // secured_by: loans saved here before CT1
+      return ofItem(r.label||'(lender)',[d.loan_type,(d.current_balance!=null?('bal $'+d.current_balance):null),(sec?('secured by '+sec):null),(r.entity_code||null)].filter(Boolean).join(' · '),'loan');},'No loans on file yet.');
   }).catch(function(){});
 }
 function saveLoan(){
   if(!isAuthed()){setMsg('ln_msg','err','Please sign in first.');return;}
   const label=txt('ln_label');
   if(!label){setMsg('ln_msg','err','Lender name is required.');return;}
-  const n=collectNums([['original_amount','ln_orig','Original amount',{min:0}],['current_balance','ln_balance','Current balance',{min:0}],
-    ['rate','ln_rate','Rate'],['monthly_payment','ln_pmt','Monthly payment',{min:0}]]);
+  // The Loans & Lenders tile's keys (original_balance, payment, maturity, lender, collateral): the same words the
+  // loan summary and the server's field rules read, so what is typed here shows up there (CT1).
+  const n=collectNums([['original_balance','ln_orig','Original amount',{min:0}],['current_balance','ln_balance','Current balance',{min:0}],
+    ['rate','ln_rate','Rate'],['payment','ln_pmt','Monthly payment',{min:0}]]);
   if(n.bad.length){setMsg('ln_msg','err',badCopy(n.bad));return;}
   const payload={kind:'loan',label:label,
-    details:details(Object.assign({loan_type:txt('ln_type'),maturity_date:txt('ln_maturity'),secured_by:txt('ln_secured')},n.out))};
+    details:details(Object.assign({lender:label,loan_type:txt('ln_type'),maturity:txt('ln_maturity'),collateral:txt('ln_secured')},n.out))};
   const ec=val('ln_entity');if(ec)payload.entity_code=ec;
   setMsg('ln_msg','sub','Saving…');
   window.flRecords.create(payload).then(function(res){
@@ -843,19 +846,23 @@ function saveLoan(){
 }
 
 /* ───────── H — vendors → vendor record ───────── */
+const W9_WORDS={Yes:'On file',No:'Missing'};   // the "W-9 on file?" answer in the Vendors tile's words
 function loadVendors(){
   if(!isAuthed())return;
   refreshEntities();
   window.flRecords.list('vendor').then(function(rows){
-    renderList('vendorOnfile',rows,function(r){const d=r.details||{};return ofItem(r.label||'(vendor)',[d.trade,d.contact,(d.w9_on_file?('W-9 '+d.w9_on_file):null)].filter(Boolean).join(' · '),'vendor');},'No vendors on file yet.');
+    renderList('vendorOnfile',rows,function(r){const d=r.details||{};const w9=d.w9||W9_WORDS[d.w9_on_file]||d.w9_on_file;   // w9_on_file: saved here before CT1
+      return ofItem(r.label||'(vendor)',[d.trade,d.contact,(w9?('W-9 '+w9):null)].filter(Boolean).join(' · '),'vendor');},'No vendors on file yet.');
   }).catch(function(){});
 }
 function saveVendor(){
   if(!isAuthed()){setMsg('vn_msg','err','Please sign in first.');return;}
   const label=txt('vn_label');
   if(!label){setMsg('vn_msg','err','Name / company is required.');return;}
+  // `w9` in the Vendors tile's words (On file / Missing), which maintenance and the server's field rules read (CT1);
+  // insurance_expiry stays, because the COI deadline reads it.
   const payload={kind:'vendor',label:label,
-    details:details({trade:txt('vn_trade'),contact:txt('vn_contact'),w9_on_file:txt('vn_w9'),insurance_expiry:txt('vn_insexp')})};
+    details:details({trade:txt('vn_trade'),contact:txt('vn_contact'),w9:W9_WORDS[txt('vn_w9')],insurance_expiry:txt('vn_insexp')})};
   const ec=val('vn_entity');if(ec)payload.entity_code=ec;
   setMsg('vn_msg','sub','Saving…');
   window.flRecords.create(payload).then(function(res){

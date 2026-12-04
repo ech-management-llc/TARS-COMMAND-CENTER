@@ -170,10 +170,10 @@
       "id": "cap-rate",
       "title": "Rental yield (cap rate)",
       "icon": "％",
-      "plain": "Typical return for rentals in your area.",
+      "plain": "Typical return for rentals in the county you picked.",
       "tag": {
-        "label": "In range",
-        "tone": "good"
+        "label": "County figure",
+        "tone": "fyi"
       },
       "group": "market",
       "enabled": true,
@@ -192,7 +192,7 @@
       "id": "vacancy-all",
       "title": "Empty homes — all types",
       "icon": "🏚️",
-      "plain": "Mostly seasonal lake homes — your rental vacancy is ~8%.",
+      "plain": "Counts every empty home, seasonal and vacation homes too: not the same as rental vacancy.",
       "tag": {
         "label": "Just context",
         "tone": "fyi"
@@ -214,10 +214,10 @@
       "id": "rental-vacancy",
       "title": "Rental vacancy",
       "icon": "🔑",
-      "plain": "Fairly low — decent pricing power.",
+      "plain": "Share of the county's rental homes that stand empty (Census).",
       "tag": {
-        "label": "Healthy",
-        "tone": "good"
+        "label": "County figure",
+        "tone": "fyi"
       },
       "group": "market",
       "enabled": true,

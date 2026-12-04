@@ -517,9 +517,9 @@ function handleSetup(v){
     if (!entityStepOpen()){ aBubble(entityStepClosed()); return true; }   // no company offered to someone not given access
     var b=aBubble('Let’s capture your business and people. Your business (an LLC) becomes an <b>entity</b>; the owner is filed under <b>Personal Information</b>. Add any other entities one per line.'+
       '<div class="setup-mini">'+
-        '<label class="setup-mini-l">Business / primary entity name (LLC)</label><input class="setup-mini-in" id="su-biz" placeholder="e.g. ECH Management Services LLC">'+
-        '<label class="setup-mini-l">Owner name (the person)</label><input class="setup-mini-in" id="su-owner" placeholder="e.g. Jerry Eads">'+
-        '<label class="setup-mini-l">Other entities — one per line (optional)</label><textarea class="setup-mini-in" id="su-ents" rows="2" placeholder="ECH Mabank LLC&#10;ECH Athens LLC"></textarea>'+
+        '<label class="setup-mini-l">Business / primary entity name (LLC)</label><input class="setup-mini-in" id="su-biz" placeholder="e.g. Rivergate Holdings LLC">'+
+        '<label class="setup-mini-l">Owner name (the person)</label><input class="setup-mini-in" id="su-owner" placeholder="e.g. Pat Rivergate">'+
+        '<label class="setup-mini-l">Other entities — one per line (optional)</label><textarea class="setup-mini-in" id="su-ents" rows="2" placeholder="Rivergate North LLC&#10;Rivergate South LLC"></textarea>'+
         '<div class="su-dim" id="su-codes"></div>'+
         '<label class="su-dim" style="display:flex;gap:6px;align-items:flex-start;margin-top:4px"><input type="checkbox" id="su-subs" style="margin-top:2px" disabled><span>The other entities are subsidiaries of the primary business — sets their <b>Parent entity</b> to it. Their ownership % stays <b>not established</b> until you set it in Legal → Entities (only 100.00 consolidates). <span id="su-subs-note">Enter the primary business first.</span></span></label>'+
         '<button type="button" class="echip on" id="su-biz-go">Create &amp; file</button>'+
@@ -816,7 +816,7 @@ function handleSetup(v){
         if(R && R.state==='exists'){ if(settledNow.indexOf(R)<0) skippedExists++; continue; }   // the server said it exists: a retry cannot create it (one settled this click is said once, below)
         if(R && R.state==='refused'){ skippedRefused++; continue; }         // refused (403): a retry cannot change that
         if(R && R.state==='unconfirmed'){ skippedUnconfirmed++; continue; } // saved without a record in the reply: re-sending would duplicate or 409
-        var payload={ code:code, name:name, legal_form:'LLC' };
+        var payload={ code:code, name:name, legal_form:'LLC', primary_bank:'' };   // no bank asked here: blank stays blank, never the server's guessed default (PG4)
         if(subs && i>0 && primary && primary.id) payload.parent_entity_id=primary.id;
         var res=null, st=0, okNoRecord=false, tokBefore=!!(window.flApi && flApi.authed && flApi.authed());
         // a symbol-only name the deployed walkthrough stored before was keyed ENTITY_<line number>: a company under that key

@@ -29,7 +29,7 @@ Money reads $0 / sample until Plaid production (Nov compliance gate).
 
 ## Education (what I'm grounded in)
 - P&L vs cash flow vs balance sheet for a small RE operator
-- Entity separation (Mabank / Athens / Malakoff / 4E)
+- Entity separation (each company's books kept apart)
 
 ## Memory (what I accumulate over time)
 - Entity-to-account mapping

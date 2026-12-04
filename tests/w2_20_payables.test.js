@@ -417,6 +417,79 @@ const BILL3 = '55555555-eeee-4eee-8eee-555555555555';
   }
 
   {
+    // CT2: the platform account must name a company for totals (422 GENESIS_NEEDS_ENTITY without one)
+    const okSummary = { status: 200, data: { as_of: '2027-03-10', due_soon_days: 7, amounts_visible: true, withheld_reason: null,
+      unpaid: { count: 1, total: 1250.5, unknown_amount: 0 }, due_soon: { count: 0, total: 0, unknown_amount: 0 },
+      overdue: { count: 1, total: 1250.5, unknown_amount: 0 }, unknown_amount_count: 0, no_due_date: 0, by_entity: [] } };
+    const gBills = [
+      { id: BILL1, item: 'Roof', status: 'unpaid', due_date: '2020-01-05', amount: 1250.5, entity_code: 'RIVERGATE_A', details: null },
+      { id: BILL2, item: 'Water', status: 'unpaid', due_date: null, amount: null, entity_code: 'RIVERGATE_A', details: null }];
+    const t = makeTile({ bills: gBills, routes: { 'GET /api/payables/summary': (body, p) => (/[?&]entity_code=/.test(p) ? okSummary
+      : { status: 422, data: { detail: 'The platform account must name the company (entity_code) to total its bills.' } }) } });
+    browserSelects(t);
+    await settle();
+    const day = t.win.flPayables.isoDay(new Date());
+    const note = () => t.$('pv-kpi-note').textContent;
+    ok(/Pick a company in the filter above to see its totals/.test(note()), 'a 422 asks for a company (' + note() + ')');
+    ok(!/could not be loaded/.test(note()), 'and is not called a temporary failure');
+    ok(!/entity_code/.test(t.$('pv-kpis').textContent + note()), 'the server\'s field name is not shown');
+    ok(click(t, 'edit', BILL2), 'the bill with no amount is listed');
+    ok(t.$('pv-amount').disabled && /pick a company/.test(t.$('pv-amount').getAttribute('placeholder')),
+      'a blank amount says to pick a company, not "reload"');
+    t.$('pv-cancel').click();
+    const sums = () => t.api.calls.filter(c => c.path.split('?')[0] === '/api/payables/summary').map(c => c.path);
+    const before = sums().length;
+    t.$('pv-f-entity').value = '(none)';
+    t.$('pv-f-entity').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    ok(sums().length > before, 'changing the company filter re-reads the totals');
+    ok(sums().every(p => !/entity_code/.test(p)), '"Not assigned to a company" is never sent as a company code');
+    ok(/Pick a company/.test(note()), 'and still asks for a company');
+    t.$('pv-f-entity').value = 'RIVERGATE_A';
+    t.$('pv-f-entity').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    eq(sums()[sums().length - 1], '/api/payables/summary?entity_code=RIVERGATE_A&as_of=' + day, 'the picked company goes with the request');
+    ok(t.$('pv-kpis').textContent.indexOf('$1,250.50') >= 0, 'and that company\'s totals show');
+    ok(/Totals for the company picked in the filter/.test(note()), 'labelled as that company\'s totals');
+    ok(click(t, 'edit', BILL2), 'the bill is still listed under its company');
+    ok(!t.$('pv-amount').disabled, 'with the totals read, a blank amount can be edited');
+  }
+  {
+    // CT2: an account the server answers without a company keeps its all-company totals, whatever the filter
+    const t = makeTile();
+    browserSelects(t);
+    await settle();
+    t.$('pv-f-entity').value = 'RIVERGATE_A';
+    t.$('pv-f-entity').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    ok(t.api.calls.filter(c => /entity_code/.test(c.path)).length === 0, 'no company is added to the totals request for an ordinary account');
+  }
+
+  {
+    // B4: an edit never sends the paid-from account, so it cannot erase one the person cannot see
+    const hidden = { id: BILL3, item: 'Pest', status: 'paid', due_date: '2020-01-01', paid_date: '2020-01-02', amount: 80,
+      entity_code: 'RIVERGATE_A', paid_from_account_id: '99999999-9999-4999-8999-999999999999', details: null };
+    const masked = Object.assign({}, hidden, { id: BILL1, status: 'unpaid', paid_date: null });
+    delete masked.paid_from_account_id;   // the server withholds it from a reader without financial access
+    const t = makeTile({ bills: [hidden, masked], accounts403: true });
+    browserSelects(t);
+    await settle();
+    t.$('pv-f-status').value = 'all';
+    t.$('pv-f-status').dispatchEvent(new Event('change', { bubbles: true }));
+    ok(click(t, 'edit', BILL3), 'the paid bill can be edited');
+    t.$('pv-notes').value = 'checked';
+    t.$('pv-save').click();
+    await settle();
+    const ed = last(t, 'PATCH');
+    ok(ed && ed.body && !('paid_from_account_id' in ed.body), 'an edit of a bill paid from an unlisted account leaves the account out (' + JSON.stringify(ed && ed.body) + ')');
+    ok(click(t, 'pay', BILL1), 'the unpaid bill can be marked paid');
+    t.$('pv-pay-date').value = '2027-03-09';
+    t.$('pv-pay-save').click();
+    await settle();
+    eq(last(t, 'PATCH').body, { status: 'paid', paid_date: '2027-03-09' }, 'mark paid with a withheld account sends no account at all');
+  }
+
+  {
     const t = makeTile({ routes: { 'GET /api/payables': { status: 500, data: { detail: 'boom' } } } });
     await settle();
     ok(/error 500/.test(t.$('pv-rows').textContent), 'a failed list says it failed — never "no bills yet"');

@@ -126,7 +126,7 @@ jobs:
         run: echo "deployed_at=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$GITHUB_OUTPUT"
 
       # W1-08: publish only what the board serves, never the whole repository (tests/,
-      # scripts/, .github/, README and the session notes stay out). Every path sw.js precaches
+      # scripts/, .github/, README and the session notes, TCC_LAST_BUMP.md included, stay out). Every path sw.js precaches
       # and every page the registry opens lives under the files and folders copied here;
       # tests/w1_08_ci.test.js pins that against the real tree. .last-deployed rides along
       # because the live copy is how a deploy is verified from outside; it is rewritten below
@@ -142,7 +142,7 @@ jobs:
           rm -rf _site
           mkdir _site
           cp index.html app.js agents.js sw.js styles.css artifact.css manifest.json \
-             icon-192.png icon-512.png CNAME .nojekyll .last-deployed TCC_LAST_BUMP.md _site/
+             icon-192.png icon-512.png CNAME .nojekyll .last-deployed _site/
           cp -r config data layers shared onboarding reset-password _site/
           printf 'Last deployed: %s\nTriggered by: %s\nReason: %s\n' \
             "$DEPLOYED_AT" "$EVENT_NAME" "$REASON" > _site/.last-deployed

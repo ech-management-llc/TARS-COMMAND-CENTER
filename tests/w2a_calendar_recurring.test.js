@@ -84,7 +84,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 async function boot(opts) {
   opts = opts || {};
   const doc = createDocument('<body>' + bodyHtml() + '</body>');
-  const opened = [], deleted = [];
+  const opened = [], deleted = [], origins = [];
   const win = {
     document: doc, console: console, Date: FixedDate,
     confirm: () => true,
@@ -100,7 +100,7 @@ async function boot(opts) {
     flProperties: { list: () => Promise.resolve([]) },
   };
   win.window = win;
-  win.parent = { postMessage: (msg) => opened.push(msg) };
+  win.parent = { postMessage: (msg, origin) => { opened.push(msg); origins.push(origin); } };
   const ctx = vm.createContext(win);
   vm.runInContext(PAGE, ctx, { filename: 'calendar/index.html' });
   await settle();
@@ -112,7 +112,7 @@ async function boot(opts) {
     del: el.querySelector('[data-del]') ? el.querySelector('[data-del]').getAttribute('data-del') : null,
     open: el.querySelector('[data-open]') ? el.querySelector('[data-open]').getAttribute('data-open') : null,
   }));
-  return { doc, win, ctx, opened, deleted,
+  return { doc, win, ctx, opened, deleted, origins,
            upcoming: () => rowsOf('cal-upcoming'), repeating: () => rowsOf('cal-repeating'),
            text: (id) => doc.getElementById(id).textContent };
 }
@@ -263,6 +263,21 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
     const t = await boot();
     eq(t.ctx.esc('&<>"\''), '&amp;&lt;&gt;&quot;&#39;', 'esc() escapes all five characters');
     ok(/source_kind==='recurring'/.test(PAGE), 'recurring dates are read from the server\'s calendar rows');
+  }
+
+  section('9. B5 / B2: opening another screen posts to the board only; the words name no routes and no real company');
+  {
+    const t = await boot();
+    const chip = t.doc.querySelector('[data-open]');
+    ok(!!chip, 'there is a chip that opens another screen');
+    if (chip) chip.click();
+    await settle();
+    ok(t.opened.length >= 1 && t.opened[0].type === 'tcc:open-layer', 'the chip asks the board to open the screen');
+    ok(t.origins.length >= 1 && t.origins.every((o) => o === 'https://board.example.test'),
+      'and posts to the board\'s own origin, never "*" (got ' + JSON.stringify(t.origins) + ')');
+    const shown = Array.from(t.doc.querySelectorAll('.preview-banner, .wire-note')).map((e) => e.textContent).join(' ');
+    ok(shown.length > 0 && !/\/api\//.test(shown), 'the banner and the footer name no API routes (' + shown.slice(0, 80) + '...)');
+    ok(!/ECH|MABANK/i.test(HTML.replace(/<script[\s\S]*?<\/script>/g, '')), 'no first-customer name in the page (the item example included)');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

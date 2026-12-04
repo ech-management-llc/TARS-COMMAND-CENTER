@@ -42,6 +42,9 @@
     ['deeds', 'Deeds and titles', 'property-file', 'deed', ['deed', 'title', 'deeds', 'deeds_titles']],
     ['contracts', 'Contracts and closings', 'legal', 'contract',
       ['contract', 'closing', 'closing_statement', 'purchase_agreement', 'contracts', 'contracts_closings']],
+    // the Sign tile's drop stores signed copies as 'signed_documents' (B8, mirrors the API's FOLDERS)
+    ['signed', 'Signed documents', 'sign', 'signed_documents',
+      ['signed_documents', 'signed_lease', 'signed_notice', 'signed_closing']],
     ['tax', 'Tax returns and tax forms', 'taxes', 'tax_return',
       ['tax_return', 'tax_form_1099', 'tax_form_w2', 'tax_form_w4', 'tax_form_i9', 'tax_form_k1', 'tax', 'tax_returns']],
     ['entity', 'Company formation', 'entities', 'entity_formation',
@@ -76,7 +79,7 @@
   var FALLBACK_RECORD_KINDS = ['personal_info', 'bank_account', 'loan', 'vendor'];
 
   var ICONS = {
-    leases: '📜', insurance: '🛡️', deeds: '🏠', contracts: '🖋️', tax: '🏛️', entity: '🏢',
+    leases: '📜', insurance: '🛡️', deeds: '🏠', contracts: '🖋️', signed: '✍️', tax: '🏛️', entity: '🏢',
     applications: '📝', permits: '📋', invoices: '🧾', plans: '📐', 'legal-review': '⚖️',
     'personal-info': '🪪', accounts: '🏦', 'loans-lenders': '💵', 'vendors-professionals': '🧰',
     inbox: '📥', records: '🗂️', general: '📁'

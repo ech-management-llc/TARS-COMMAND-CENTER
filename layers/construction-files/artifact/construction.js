@@ -278,11 +278,16 @@
     var filters = { tier: '', entity: '' };
     var activeTarget = null;   // the "Attached to" record the list is narrowed to, if any
 
-    // Edit: the owner may correct any file (PATCH lets an owner with edit rights through).
+    // Edit: a guess for display; the server decides. PATCH needs the file seen directly (genesis,
+    // the uploader, or a grant on the file's company), so the owner gets Edit on someone else's file
+    // only when its company is one /api/me lists for them. A file listed only through the record
+    // it is attached to (?target=) has no Edit; with no entity_codes (an older server) neither (CT3).
     function mayEdit(d) {
-      if (!me) return false;
-      if (me.is_genesis || me.role === 'owner') return true;
-      return !!(d && d.created_by && me.user_id && String(d.created_by) === String(me.user_id));
+      if (!me || !d) return false;
+      if (me.is_genesis) return true;
+      if (d.created_by && me.user_id && String(d.created_by) === String(me.user_id)) return true;
+      if (me.role !== 'owner' || !d.entity_code || !Array.isArray(me.entity_codes)) return false;
+      return me.entity_codes.map(String).indexOf(String(d.entity_code)) >= 0;
     }
     // Delete: the server allows only genesis or the person who uploaded the file.
     function mayDelete(d) {
@@ -310,6 +315,7 @@
       forbiddenText: "You don't have access to construction files on this account.",
       canDelete: mayDelete,
       canEdit: mayEdit,
+      mayEditDirect: mayEdit,
       editKinds: LD().CONSTRUCTION_KINDS,
       entities: function () { return entities; },
       renderDetails: renderDetails,

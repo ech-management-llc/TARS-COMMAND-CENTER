@@ -283,6 +283,11 @@
       'Save them as a new draft', 'Discard them'],
     kept: ['This device has words for this plan that were not saved to your account. They are shown below.',
       'Put them back in this plan', 'Discard them'],
+    // the plan changed in the account after the words were kept: putting them back would replace
+    // the newer text unseen, so they become a new draft or are discarded (BW1). The third button
+    // shows the plan as the account has it; the words stay listed on the card.
+    kept_changed: ['This device has words for this plan that were not saved to your account, and the plan has changed in your account since. Putting them back would replace the newer text, so you can save them as a new draft instead. The words from this device are shown below.',
+      'Save them as a new draft', 'Discard them', 'Not now: show the plan as your account has it'],
   };
 
   window.FLPlanModel = {
@@ -332,6 +337,7 @@
       unlocked: null,        // another person's draft the owner chose to edit
       saveFailed: false,     // the last save could not reach the account; retried later
       refused: false,        // the last save was refused for good (403): not a connection problem
+      saveErr: false,        // the last save failed for any reason (a 500, a 422 too): the badge says so (B7)
       retryAt: 0,
     };
     var timer = null, saving = null, dirty = false, connecting = null, edits = 0, oldTyped = false;
@@ -347,8 +353,19 @@
 
     // ── browser copies (this person's, TD-264) ──
     function F() { return window.FLState || null; }
+    // The person the screen opened for (TD-264). Once someone else, or nobody, holds the browser
+    // (a session that ended while a save was out, a sign-out in another window), nothing more is
+    // written to the browser copies: FLState would put it in the shared signed-out copy or in the
+    // next person's, where another person could read it (BW2). Words typed before that are already
+    // in the person's own copy and come back on their return.
+    function acctNow() {
+      var f = F();
+      try { return (f && typeof f.account === 'function') ? (f.account() || null) : undefined; } catch (e) { return undefined; }
+    }
+    var asAtMount = acctNow();
+    function samePerson() { return asAtMount === undefined || acctNow() === asAtMount; }
     function lsGet(k) { var f = F(); return (f && f.local) ? f.local(k) : null; }
-    function lsSet(k, v) { var f = F(); if (f && f.setLocal) f.setLocal(k, v); }
+    function lsSet(k, v) { var f = F(); if (f && f.setLocal && samePerson()) f.setLocal(k, v); }
     function legacyMode() {
       try {
         var f = F(); if (!(f && f.storageKey && win.localStorage)) return null;
@@ -374,7 +391,7 @@
     // holds whose words live in the device copy (kept words have their own copy: h.stash)
     function deviceHeld() { return S.holds.some(function (h) { return h.kind !== 'earlier' && !h.stash; }); }
     function localWrite(pending) {
-      if (!F()) return;
+      if (!F() || !samePerson()) return;    // another person's (or the shared signed-out) copy: BW2
       if (S.slot === 'old') {               // personal notes, the old way (tile-state)
         oldTyped = true;
         if (F().save) F().save(STATE_KEY, PLAN_KEY, { mode: S.st.mode, sections: copyOf(S.st).sections, saved_at: iso() });
@@ -386,7 +403,7 @@
     }
     function markEarlierMoved() {
       var f = F();
-      if (f && f.save) f.save(STATE_KEY, PLAN_KEY, { mode: 'manual', sections: {}, moved_to_plan: true, saved_at: iso() });
+      if (f && f.save && samePerson()) f.save(STATE_KEY, PLAN_KEY, { mode: 'manual', sections: {}, moved_to_plan: true, saved_at: iso() });
     }
     function writePick(id) { lsSet(PICK_KEY, id == null ? null : String(id)); }
     function deviceHas(st, id) {
@@ -443,11 +460,17 @@
         : (row ? 'Words for: ' + choiceLabel(row) : 'Words for a plan that is gone or that you can no longer open');
       return what + (sn ? ' ("' + sn + '")' : '');
     }
-    // what opening a kept entry asks: back into its plan when this person can still change it and
-    // the server did not refuse them; otherwise a new draft of their own, or discard
+    // what opening a kept entry asks: back into its plan when this person can still change it, the
+    // server did not refuse them and the plan is as it was when they were kept (its updated_at is
+    // the stored base); a plan that changed since, or whose base is unknown, is not overwritten
+    // unseen (BW1). Otherwise a new draft of their own, or discard.
+    function unchangedSince(row, base) { return !!base && String(row.updated_at || '') === String(base); }
     function holdFromKept(e, row) {
       var st = fromStored(e) || emptyState();
-      if (row && e.refused !== true && mayEdit(row)) return { kind: 'kept', st: st, stash: e.key, plan_id: row.id };
+      if (row && e.refused !== true && mayEdit(row)) {
+        var kind = unchangedSince(row, e.base) ? 'kept' : 'kept_changed';
+        return { kind: kind, st: st, stash: e.key, plan_id: row.id, base: e.base || null };
+      }
       return { kind: 'orphan', st: st, gone: e.plan_id != null, stash: e.key };
     }
     function raiseKept(row) {
@@ -527,7 +550,8 @@
         }
         h += '<div class="row-sb" style="gap:8px;flex-wrap:wrap">' +
           '<button class="btn" type="button" data-act="hold-yes">' + esc(w[1]) + '</button>' +
-          '<button class="btn" type="button" data-act="hold-no">' + esc(w[2]) + '</button></div>';
+          '<button class="btn" type="button" data-act="hold-no">' + esc(w[2]) + '</button>' +
+          (w[3] ? '<button class="btn" type="button" data-act="hold-later">' + esc(w[3]) + '</button>' : '') + '</div>';
       } else {
         h += '<div data-plan-line style="font-size:12.5px;margin:4px 0 8px">' + esc(statusLine()) + '</div>';
         if (readOnly()) {
@@ -606,7 +630,7 @@
       var el = $('bp-persist'); if (!el) return;
       var ok = false, words;
       if (S.server === 'ready' && S.holds.length) words = 'not in your account yet';
-      else if (S.server === 'ready' && (S.saveFailed || S.refused)) words = 'not saved to your account yet: kept on this device';
+      else if (S.server === 'ready' && (S.saveFailed || S.refused || S.saveErr)) words = 'not saved to your account yet: kept on this device';
       else if (S.server === 'ready' && saved) { words = '✓ saved to your account'; ok = true; }
       else if (S.server === 'ready') words = readOnly() ? 'view only' : 'signed in: your edits save to your account';
       else words = 'kept on this device';
@@ -617,7 +641,7 @@
     function renderSections() {
       var held = S.holds.length && S.server === 'ready';
       var view = held ? S.holds[0].st : S.st;
-      var m = view.mode, p = view.sections || {}, ro = readOnly() || !!held;
+      var m = view.mode, p = view.sections || {}, ro = readOnly() || !!held || !samePerson();
       var seg = $('bp-seg');
       if (seg) seg.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === m); });
       var note = $('bp-mode-note');
@@ -639,17 +663,41 @@
       if (m === 'manual' && !ro) {
         body.querySelectorAll('textarea[data-sec]').forEach(function (ta) {
           ta.addEventListener('input', function () {
+            if (!samePerson()) { lockForOther(); return; }   // nowhere of this person's to keep it (BW2)
             S.st.sections[ta.getAttribute('data-sec')] = ta.value;
             changed();
           });
         });
       }
     }
+    // The person the screen opened for is no longer the one signed in: what is typed now could be
+    // kept nowhere of theirs, so typing stops and the card says so (BW2). The words on the screen
+    // are the ones already kept for them.
+    var SIGNED_OUT_WORDS = 'You are no longer signed in here, so nothing more typed on this screen can be kept. Sign in again to keep writing; the words you typed before are kept on this device for you.';
+    function lockForOther() {
+      if (timer) { win.clearTimeout(timer); timer = null; }
+      S.note = SIGNED_OUT_WORDS;
+      render(false);
+    }
 
-    function render(saved) { renderCard(); renderSections(); updateBadge(saved); }
+    // The same person signed back in without a reload (the board keeps the page): the lock lifts
+    // on the next render, and a sign-in in another window or the board around it re-renders (RB2)
+    function releaseLock() {
+      if (S.note === SIGNED_OUT_WORDS && samePerson()) { S.note = ''; return true; }
+      return false;
+    }
+    function render(saved) { releaseLock(); renderCard(); renderSections(); updateBadge(saved); }
+    if (win && typeof win.addEventListener === 'function') {
+      win.addEventListener('storage', function (e) {
+        var k = e && e.key;
+        if (k && k !== 'fl_auth_token' && k !== 'fl_auth_email') return;
+        if (S.note === SIGNED_OUT_WORDS && samePerson()) render(false);
+      });
+    }
 
     // ── saving ──
     function changed() {
+      if (!samePerson()) { lockForOther(); return; }
       dirty = true; edits++;
       localWrite(true);
       if (timer) { win.clearTimeout(timer); timer = null; }
@@ -678,7 +726,7 @@
       S.holds.unshift({ kind: 'orphan', st: copyOf(S.st), gone: true });
       S.plan = null; S.source = null; S.unlocked = null; S.st = emptyState();
       S.note = 'That plan was deleted or archived somewhere else.';
-      S.saveFailed = false; S.retryAt = 0; S.refused = false;   // the account answered; the words wait in the hold
+      S.saveFailed = false; S.retryAt = 0; S.refused = false; S.saveErr = false;   // the account answered; the words wait in the hold
       dirty = false;
       render(false);
     }
@@ -701,7 +749,7 @@
     }
     function cleanSlate() {
       if (timer) { win.clearTimeout(timer); timer = null; }
-      dirty = false; S.saveFailed = false; S.retryAt = 0; S.refused = false;
+      dirty = false; S.saveFailed = false; S.retryAt = 0; S.refused = false; S.saveErr = false;
     }
     // the unsaved words leave the screen: kept on this device first. -> false when they could not
     // be kept (the caller then leaves them where they are)
@@ -732,11 +780,12 @@
           if (r && r.ok && isObj(r.data)) {
             S.plan = r.data; upsertRow(r.data);
             S.archived = false; S.note = ''; S.saveFailed = false; S.retryAt = 0; S.refused = false;
+            S.saveErr = false;
             if (!dirty) localWrite(false);
             return true;
           }
           if (target && r && r.status === 404) { planGone(target); return false; }
-          noteProblem(r, 'save'); dirty = true;
+          noteProblem(r, 'save'); dirty = true; S.saveErr = true;   // the badge stays truthful (B7)
           // refused for good (V2-2): said plainly; the words stay on this device and the person
           // can open another plan (the refused words are not sent again unless they change)
           S.refused = !!r && r.status === 403;
@@ -807,6 +856,12 @@
       S.busy = true;
       var done = function (v) { S.busy = false; render(v === true); return v; };
       if (what === 'hold-yes' || what === 'hold-no') return resolveHold(what === 'hold-yes').then(done);
+      if (what === 'hold-later') {
+        // "Not now" on kept words: they stay listed on the card; the plan shows as the account has it
+        var hl = S.holds[0];
+        if (hl && hl.stash && (HOLD_WORDS[holdKind(hl)] || [])[3]) S.holds.shift();
+        return Promise.resolve(done(false));
+      }
       if (what === 'pick') return choose(arg).then(done);
       if (what === 'kept') return openKept(arg).then(done);
       if (what === 'unlock') { if (S.plan) S.unlocked = S.plan.id; return Promise.resolve(done(false)); }
@@ -829,6 +884,9 @@
         var yes = typeof win.confirm === 'function' ? win.confirm('Delete this plan for good? This cannot be undone.') : false;
         if (!yes || !S.plan) return Promise.resolve(done(false));
         if (timer) { win.clearTimeout(timer); timer = null; }
+        // no follow-up save races the DELETE; if the DELETE fails, words the account had not taken
+        // are unsaved again, so a later switch keeps them instead of dropping them (BW3)
+        var wasDirty = dirty;
         dirty = false;
         var gone = S.plan;
         return serial(function () { return api.del(gone.id); }).then(function (r) {
@@ -838,6 +896,7 @@
             cleanSlate();
             localWrite(false); return done(false);
           }
+          if (wasDirty) dirty = true;
           noteProblem(r, 'delete'); return done(false);
         });
       }
@@ -933,16 +992,39 @@
         return Promise.resolve(false);
       }
       if (hd.kind === 'kept') {
-        // kept words go back into their plan (the open one) and are saved
+        // kept words go back into their plan (the open one) and are saved, but only once the
+        // account confirms the plan is still as it was when they were kept: the list read may be
+        // old, and the save itself would overwrite whatever the plan holds now (BW1)
         if (unsavedHere()) { S.note = S.refused ? REFUSED_WORDS : UNSAVED_WORDS; return Promise.resolve(false); }
-        S.holds.shift();
-        if (!mine(S.plan) && S.mayActivate) S.unlocked = S.plan.id;   // a team member's draft he was editing
-        S.st = copyOf(hd.st); dirty = true; edits++;
-        writeDevice(true);                    // from here on the device copy carries them for this plan
-        if (deviceHas(hd.st, S.plan.id)) keptDrop(hd.stash);
-        return save(true).then(function (okd) {
-          if (okd) keptDrop(hd.stash);
-          return okd;
+        var planNow = S.plan;
+        return api.get(planNow.id).then(function (r) {
+          if (S.holds[0] !== hd || S.plan !== planNow) return false;   // something else happened meanwhile
+          var fresh = r && r.ok && isObj(r.data) ? r.data : null;
+          if (!fresh && !(r && r.status === 404)) {
+            S.note = 'Your account could not be checked just now, so the words were not put back. They are still kept on this device. Try again in a moment.';
+            return false;
+          }
+          if (!fresh || !(fresh.status === 'active' || fresh.status === 'draft') || !mayEdit(fresh)) {
+            // the plan is gone, archived, or no longer this person's to change: a new draft or discard
+            if (fresh) upsertRow(fresh); else dropRow(planNow.id);
+            S.holds[0] = { kind: 'orphan', st: hd.st, gone: true, stash: hd.stash };
+            S.plan = null; S.source = null; S.unlocked = null; S.st = emptyState();
+            return false;
+          }
+          if (!unchangedSince(fresh, hd.base)) {
+            S.plan = fresh; upsertRow(fresh); S.st = fromPlan(fresh); localWrite(false);
+            S.holds[0] = { kind: 'kept_changed', st: hd.st, stash: hd.stash, plan_id: fresh.id, base: hd.base };
+            return false;
+          }
+          S.holds.shift();
+          if (!mine(S.plan) && S.mayActivate) S.unlocked = S.plan.id;   // a team member's draft he was editing
+          S.st = copyOf(hd.st); dirty = true; edits++;
+          writeDevice(true);                    // from here on the device copy carries them for this plan
+          if (deviceHas(hd.st, S.plan.id)) keptDrop(hd.stash);
+          return save(true).then(function (okd) {
+            if (okd) keptDrop(hd.stash);
+            return okd;
+          });
         });
       }
       // The words become a new draft of this person's own. Unsaved words on the screen are saved
@@ -1006,6 +1088,7 @@
       segEl.querySelectorAll('[data-mode]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (readOnly() || (S.holds.length && S.server === 'ready')) return;
+          if (!samePerson()) { lockForOther(); return; }
           S.st.mode = b.getAttribute('data-mode') === 'auto' ? 'auto' : 'manual';
           renderSections(); changed();
         });
@@ -1076,7 +1159,7 @@
         var early = earlierFrom(e);
         if (timer) { win.clearTimeout(timer); timer = null; }
         S.server = 'ready'; S.slot = 'new'; S.offlineCtx = null; S.note = '';
-        S.saveFailed = false; S.retryAt = 0; S.refused = false; S.rows = rows; dirty = false;
+        S.saveFailed = false; S.retryAt = 0; S.refused = false; S.saveErr = false; S.rows = rows; dirty = false;
         var dev = lsGet(DRAFT_KEY);
         var pend = (isObj(dev) && dev.pending === true) ? fromStored(dev) : null;
         var holds = [], target = null, push = false, unlock = false;

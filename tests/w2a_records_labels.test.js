@@ -177,7 +177,9 @@ const cfgWith = (over) => Object.assign({}, BASE_CFG, over || {});
     ok(!/\b7yr\b/.test(text(W.$('rec-form'))), p.id + ': no stored retention code on the add-form');
 
     const note = text(W.doc.querySelector('.wire-note'));
-    ok(note.indexOf('(RLS-scoped, ' + p.words + ').') >= 0, p.id + ': the record kind reads "' + p.words + '" (got ' + JSON.stringify(note) + ')');
+    // B6: the note is plain words (it used to read "Saved to /api/admin-records (RLS-scoped, <kind>)")
+    ok(note.indexOf('Saved to your account as: ' + p.words + '.') >= 0, p.id + ': the record kind reads "' + p.words + '" (got ' + JSON.stringify(note) + ')');
+    ok(!/\/api\/|RLS|admin-records/.test(note), p.id + ': the note names no route and no database term');
     ok(note.indexOf('kind=') < 0 && (p.kind === p.words.toLowerCase() || note.indexOf(p.kind) < 0), p.id + ': the stored kind code is not on the page');
 
     // a save still sends the stored codes
@@ -199,7 +201,7 @@ const cfgWith = (over) => Object.assign({}, BASE_CFG, over || {});
     await settle();
     eq(Array.from(W.doc.querySelectorAll('.rec-ret')).map(text), ['10yr', 'Until sold'], 'an unknown retention code is shown humanized');
     eq(text(W.doc.querySelector('#rec-form .rec-hint b')), 'Until sold', 'an unknown retention default is shown humanized');
-    ok(text(W.doc.querySelector('.wire-note')).indexOf('(RLS-scoped, Storage unit).') >= 0, 'an unknown kind is shown humanized');
+    ok(text(W.doc.querySelector('.wire-note')).indexOf('Saved to your account as: Storage unit.') >= 0, 'an unknown kind is shown humanized');
   }
   {
     const W = mountTile(cfgWith(), { labels: false, records: [{ id: 'n1', label: 'Rivergate plain', retention: '7yr' }] });
@@ -207,7 +209,7 @@ const cfgWith = (over) => Object.assign({}, BASE_CFG, over || {});
     ok(!W.win.FLLabels, 'this world has no label map');
     eq(text(W.doc.querySelector('.rec-ret')), 'retain: 7yr', 'without the map the badge shows the stored value');
     eq(text(W.doc.querySelector('#rec-form .rec-hint b')), '7yr', 'without the map the add-form shows the stored value');
-    ok(text(W.doc.querySelector('.wire-note')).indexOf('(RLS-scoped, kind=bank_account).') >= 0, 'without the map the kind shows as stored');
+    ok(text(W.doc.querySelector('.wire-note')).indexOf('Saved to your account as: kind=bank_account.') >= 0, 'without the map the kind shows as stored');
     eq(text(W.doc.querySelector('.rec-label')), 'Rivergate plain', 'and the record still draws');
   }
   {
@@ -223,7 +225,7 @@ const cfgWith = (over) => Object.assign({}, BASE_CFG, over || {});
     // signed out: the kind still reads as plain words, and nothing is asked of the API
     const W = mountTile(cfgWith(), { signedOut: true });
     await settle();
-    ok(text(W.doc.querySelector('.wire-note')).indexOf('(RLS-scoped, Bank account).') >= 0, 'signed out, the kind still reads as plain words');
+    ok(text(W.doc.querySelector('.wire-note')).indexOf('Saved to your account as: Bank account.') >= 0, 'signed out, the kind still reads as plain words');
     eq(W.sent.length, 0, 'signed out, nothing is asked of the API');
     ok(/SIGN IN REQUIRED/.test(text(W.$('rec-auth'))), 'signed out, the sign-in card shows');
   }

@@ -9,8 +9,8 @@
      1. The helpers: the escaper covers all five characters; counts by status; a withheld field says
         "withheld from you" and an empty one "—"; plain-English error sentences; the form -> body
         builders leave blanks out and refuse bad numbers.
-     2. A row: hostile text is escaped; 'screening' is locked until consent is recorded; "Make lease"
-        only for an approved applicant with no lease yet.
+     2. A row: hostile text is escaped; 'screening' and 'approved' are locked until consent is recorded;
+        "Make lease" only for an approved applicant with no lease yet, and locked without consent (B1).
      3. The live screen: signed out shows the sign-in card and calls nothing; signed in it loads real
         counts, filters, moves a status, records consent, makes a draft lease, removes (only after the
         confirm), shows text leads honestly (or says they are not part of the account) and makes an
@@ -157,11 +157,17 @@ function makeApi(over) {
   ok(h.indexOf('data-id="x&quot;1"') > 0, 'id escaped inside attributes');
   ok(h.indexOf('withheld from you') > 0, 'withheld PII says so');
   ok(/data-status="screening" disabled/.test(h), 'screening locked without consent');
+  // B1: the server refuses approval and a lease without the consent too (409)
+  ok(/data-status="approved" disabled/.test(h), 'approval locked without consent');
+  ok(!/data-status="denied" disabled/.test(h) && !/data-status="withdrawn" disabled/.test(h), 'denied and withdrawn need no consent');
+  const approvedNoConsent = S.rowHtml(Object.assign({}, fixtures().apps[1], { consent_recorded: false, consent_signed_at: null }), {});
+  ok(/data-act="convert-open"[^>]*disabled/.test(approvedNoConsent), 'Make lease locked for an approved applicant without consent');
   ok(h.indexOf('Make lease') < 0, 'no lease button for an applied applicant');
   const withConsent = S.rowHtml(Object.assign({}, hostile, { consent_recorded: true, consent_signed_at: '2026-11-21T12:00:00Z' }), {});
   ok(!/data-status="screening" disabled/.test(withConsent) && withConsent.indexOf('SIGNED 2026-11-21') > 0, 'screening open once consent is on file');
+  ok(!/data-status="approved" disabled/.test(withConsent), 'approval open once consent is on file');
   const approved = S.rowHtml(fixtures().apps[1], { [P1]: fixtures().props[0] });
-  ok(approved.indexOf('data-act="convert-open"') > 0, 'approved applicant offers Make lease');
+  ok(approved.indexOf('data-act="convert-open"') > 0 && !/data-act="convert-open"[^>]*disabled/.test(approved), 'approved applicant with consent offers Make lease');
   const leased = S.rowHtml(fixtures().apps[2], {});
   ok(leased.indexOf('data-act="status"') < 0 && leased.indexOf('draft lease made') > 0, 'a leased applicant has no status moves');
 
@@ -205,12 +211,17 @@ function makeApi(over) {
     ok(list.textContent.indexOf('No applicants with the status') >= 0, 'empty filter says so');
     filter.value = ''; filter.dispatchEvent(new Event('change', { bubbles: true }));
 
-    // status move
+    // status move (B1: a1 has no consent, so 'approved' is locked and its click sends nothing;
+    // this used to click 'approved' on a1, which the server now refuses with a 409)
     let btn = doc.querySelector('tr[data-row="a1"] [data-act="status"][data-status="approved"]');
+    ok(btn && btn.disabled, 'approval is locked for an applicant without consent');
+    btn.click(); await settle();
+    ok(!m.calls.some((c) => c.method === 'PATCH'), 'and a click on it sends nothing');
+    btn = doc.querySelector('tr[data-row="a1"] [data-act="status"][data-status="withdrawn"]');
     btn.click(); await settle();
     const patch = m.calls.find((c) => c.method === 'PATCH');
-    eq(patch && patch.body, { status: 'approved' }, 'status button sends the status');
-    ok(doc.getElementById('ts-msg').textContent.indexOf('Moved Avery Rivergate to Approved') >= 0, 'status confirmation');
+    eq(patch && patch.body, { status: 'withdrawn' }, 'status button sends the status');
+    ok(doc.getElementById('ts-msg').textContent.indexOf('Moved Avery Rivergate to Withdrawn') >= 0, 'status confirmation');
 
     // consent
     doc.querySelector('tr[data-row="a1"] [data-act="consent-open"]').click(); await settle();
