@@ -169,10 +169,22 @@ section('A7. edits send only what changed');
   eq(CL.deadlinePatch(row, { item: 'x', due_date: '2026-12-10', type: 'party' }).error, 'Pick a type from the list.', 'only the server\'s types');
   const ev = { id: 'e', summary: 'Inspection (SAMPLE)', start_at: '2026-12-10T09:00:00', end_at: '2026-12-10T10:00:00', location: 'Unit 4' };
   const v = CL.eventFormValues(ev);
-  eq(v, { title: 'Inspection (SAMPLE)', date: '2026-12-10', start: '09:00', end: '10:00', location: 'Unit 4' }, 'the edit form starts from the appointment in local time');
+  eq(v, { title: 'Inspection (SAMPLE)', date: '2026-12-10', start: '09:00', endDate: '2026-12-10', end: '10:00', location: 'Unit 4' }, 'the edit form starts from the appointment in local time');
   eq(CL.eventPatch(ev, v, () => 360), { ok: true, patch: {} }, 'nothing changed: an empty patch');
   eq(CL.eventPatch(ev, Object.assign({}, v, { end: '11:00', location: '' }), () => 360).patch, { end_at: '2026-12-10T11:00:00-06:00', location: null }, 'only the end and the cleared place');
   eq(CL.eventPatch(ev, Object.assign({}, v, { start: '12:00' }), () => 0).error, 'The end time has to be after the start time.', 'an inverted time is refused here too');
+  // an appointment over several days, or past midnight, keeps its end when only the title changes
+  const multi = { id: 'm', summary: 'Conference (SAMPLE)', start_at: '2026-12-10T09:00:00', end_at: '2026-12-12T17:00:00', location: null };
+  const mv = CL.eventFormValues(multi);
+  eq([mv.date, mv.endDate, mv.end], ['2026-12-10', '2026-12-12', '17:00'], 'the form has the day it ends');
+  eq(CL.eventPatch(multi, Object.assign({}, mv, { title: 'Conference (moved room) (SAMPLE)' }), () => 360), { ok: true, patch: { summary: 'Conference (moved room) (SAMPLE)' } }, 'a three-day appointment: a title-only edit sends the title alone');
+  const night = { id: 'n', summary: 'Night pour (SAMPLE)', start_at: '2026-12-10T22:00:00', end_at: '2026-12-11T01:00:00', location: null };
+  const nv = CL.eventFormValues(night);
+  eq(CL.eventPatch(night, Object.assign({}, nv, { title: 'Night concrete pour (SAMPLE)' }), () => 360), { ok: true, patch: { summary: 'Night concrete pour (SAMPLE)' } }, 'an overnight appointment: a title-only edit is accepted and sends the title alone');
+  eq(CL.eventPatch(night, Object.assign({}, nv, { end: '02:00' }), () => 360).patch, { end_at: '2026-12-11T02:00:00-06:00' }, 'an overnight end moved keeps its own day');
+  eq(CL.eventPatch(multi, Object.assign({}, mv, { endDate: '2026-12-13' }), () => 360).patch, { end_at: '2026-12-13T17:00:00-06:00' }, 'a changed end day is sent');
+  eq(CL.eventPatch(ev, Object.assign({}, v, { date: '2026-12-11' }), () => 360).patch, { start_at: '2026-12-11T09:00:00-06:00', end_at: '2026-12-11T10:00:00-06:00' }, 'a one-day appointment moved to another day takes its end with it');
+  eq(CL.eventPatch(multi, Object.assign({}, mv, { endDate: '2026-12-09' }), () => 360).error, 'The end time has to be after the start time.', 'an end day before the start is refused');
 }
 
 section('A8. words and escaping');
@@ -473,6 +485,15 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
     ok(/Cancel "Inspector walk-through/.test(t.confirms[t.confirms.length - 1]), 'after asking first');
     ok(!named(t.upcoming(), 'Inspector walk-through (SAMPLE)').length, 'and it leaves the list');
 
+    const mt = await boot({ events: [{ id: 'ev-m', summary: 'Trade show (SAMPLE)', start_at: '2026-12-10T09:00:00', end_at: '2026-12-12T17:00:00', created_by: 'u-owner', cancelled: false }] });
+    named(mt.upcoming(), 'Trade show (SAMPLE)')[0].el.querySelector('[data-evedit]').click();
+    await settle();
+    eq(mt.$('ev_enddate').value, '2026-12-12', 'the edit form shows the day a several-day appointment ends');
+    mt.$('ev_title').value = 'Trade show, hall B (SAMPLE)';
+    mt.doc.querySelector('[data-evsave]').click();
+    await settle();
+    eq(mt.writes(), [['PATCH', '/api/calendar/events/ev-m', { summary: 'Trade show, hall B (SAMPLE)' }]], 'a title-only edit of a three-day appointment sends the title alone (its end is not cut to the first day)');
+
     const m = await boot({ me: { user_id: 'u-x', role: 'user', is_genesis: false } });
     ok(!named(m.upcoming(), 'Inspector walk-through (SAMPLE)')[0].edit, 'someone who neither added it nor owns the account gets no edit');
   }
@@ -535,6 +556,19 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
     ok(named(t.pending(), 'Roof estimate (SAMPLE)').length === 1 && !named(t.upcoming(), 'Roof estimate (SAMPLE)').length, 'it waits for an OK and is not on the calendar yet');
     ok(/Waiting for your OK: Roof estimate \(SAMPLE\) on Monday, Dec 14, 2026/.test(t.text('ap-msg')), 'the message names the day in words (Monday, counted the server\'s way)');
     eq(t.$('ap_title').value, '', 'the form clears');
+
+    // the waiting list did not load: proposing does not pretend the list is now complete
+    const e = await boot({ override: (m, p) => (m === 'GET' && p === '/api/calendar/pending' ? [500, { detail: 'boom' }] : null) });
+    e.$('ap_title').value = 'Gutter quote (SAMPLE)';
+    e.$('ap_date').value = '2026-12-15';
+    e.$('ap_start').value = '09:00';
+    e.$('ap_end').value = '10:00';
+    e.$('ap-savebtn').click();
+    await settle();
+    eq(e.writes().map((c) => [c[0], c[1]]), [['POST', '/api/calendar/propose']], 'the draft is still sent');
+    ok(/could not be loaded right now/.test(e.text('cal-pending')) && !named(e.pending(), 'Gutter quote (SAMPLE)').length, 'the waiting card keeps saying it could not be loaded, and does not list the new draft alone as if complete');
+    ok(/WAITING<\/div><div class="rv">—</.test(e.$('cal-kpis').innerHTML), 'the WAITING count stays a dash');
+    ok(/Waiting for your OK: Gutter quote \(SAMPLE\)/.test(e.text('ap-msg')), 'the message under the form says it was sent');
   }
 
   section('B7. Subscribe in your phone');
@@ -579,6 +613,23 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
     ok(/WAITING<\/div><div class="rv">—</.test(t.$('cal-kpis').innerHTML), 'the WAITING count is a dash, not a zero');
     const d = await boot({ deadlinesNull: true });
     ok(/Your deadlines could not be loaded right now/.test(d.text('cal-overdue')) && !/Nothing is overdue/.test(d.text('cal-overdue')), 'overdue never claims nothing is overdue when the deadlines did not load');
+  }
+
+  section('B8b. a passed recurring row whose item is gone');
+  {
+    const orphan = { id: 'dl-orph', source_kind: 'recurring', source_id: 'gone', due_date: '2026-01-01', item: 'Old pest control (SAMPLE) (next occurrence)', type: 'other', created_by: 'u-owner', completed_at: null };
+    const g = await boot({ me: { user_id: 'u-g', role: 'genesis', is_genesis: true }, deadlines: DEADLINES.concat([orphan]) });
+    const rp = g.rowsOf('cal-repeating').filter((r) => r.name === 'Old pest control (SAMPLE)');
+    eq(rp.length, 1, 'it is listed under Repeating');
+    eq(rp[0].del, 'dl-orph', 'with the break-glass delete for genesis');
+    ok(/no longer in Recurring/.test(rp[0].subs.join(' ')) && /Jan 1, 2026/.test(rp[0].subs.join(' ')), 'saying its item is gone and when it was due (' + JSON.stringify(rp[0].subs) + ')');
+    ok(!g.rowsOf('cal-repeating').some((r) => r.del && r.name !== 'Old pest control (SAMPLE)'), 'no other Repeating row gets a delete');
+    rp[0].el.querySelector('[data-del]').click();
+    await settle();
+    ok(g.legacy.indexOf('del dl-orph') >= 0 && !g.rowsOf('cal-repeating').some((r) => r.name === 'Old pest control (SAMPLE)'), 'delete removes it');
+    const o = await boot({ deadlines: DEADLINES.concat([orphan]) });
+    const ro = o.rowsOf('cal-repeating').filter((r) => r.name === 'Old pest control (SAMPLE)');
+    ok(ro.length === 1 && !ro[0].del, 'the owner sees it too, with no delete (only genesis may)');
   }
 
   section('B9. source');

@@ -274,18 +274,25 @@
     return { ok: true, patch: patch };
   }
   // inline edit of an FL appointment -> {ok, patch} with only the changed fields, or {ok:false, error}
+  // The form has a Day and an End day: an appointment can run past midnight or over several days (a
+  // draft approved from chat or a text can have any end after its start). Each end is compared with
+  // the form's own starting values, so a title-only edit never moves the end. When a one-day
+  // appointment is moved to another day and its End day is left alone, the end moves with it.
   function eventPatch(ev, f, offsetOf) {
     ev = ev || {}; f = f || {}; offsetOf = offsetOf || offsetFor;
     var title = String(f.title == null ? '' : f.title).trim().replace(/\s+/g, ' ');
     if (!title) return { ok: false, error: 'Give the appointment a name.' };
+    var orig = eventFormValues(ev);
     var ds = String(f.date || '').trim(), st = String(f.start || '').trim(), et = String(f.end || '').trim();
+    var de = String(f.endDate == null ? '' : f.endDate).trim() || ds;
+    if (f.endDate != null && de === orig.endDate && orig.endDate === orig.date && ds !== orig.date) de = ds;
     if (!isDateStr(ds) || !isTimeStr(st) || !isTimeStr(et)) return { ok: false, error: 'Pick the day, a start time and an end time.' };
-    if (et <= st) return { ok: false, error: 'The end time has to be after the start time.' };
-    var s0 = eventStart(ev), e0 = new Date(ev.end_at);
+    if (!isDateStr(de)) return { ok: false, error: 'Pick the day it ends.' };
+    if (de + 'T' + et <= ds + 'T' + st) return { ok: false, error: 'The end time has to be after the start time.' };
     var patch = {};
     if (title !== String(ev.summary == null ? '' : ev.summary)) patch.summary = title;
-    if (!s0 || ymd(s0) !== ds || hhmm(s0) !== st) patch.start_at = isoWithOffset(ds, st, offsetOf(ds, st));
-    if (isNaN(e0) || ymd(e0) !== ds || hhmm(e0) !== et) patch.end_at = isoWithOffset(ds, et, offsetOf(ds, et));
+    if (ds !== orig.date || st !== orig.start) patch.start_at = isoWithOffset(ds, st, offsetOf(ds, st));
+    if (de !== orig.endDate || et !== orig.end) patch.end_at = isoWithOffset(de, et, offsetOf(de, et));
     var loc = String(f.location == null ? '' : f.location).trim();
     if ((loc || null) !== (ev.location || null)) patch.location = loc || null;
     return { ok: true, patch: patch };
@@ -294,7 +301,7 @@
   function eventFormValues(ev) {
     var s = eventStart(ev), e = new Date(ev && ev.end_at);
     return { title: (ev && ev.summary) || '', date: s ? ymd(s) : '', start: s ? hhmm(s) : '',
-             end: isNaN(e) ? '' : hhmm(e), location: (ev && ev.location) || '' };
+             endDate: isNaN(e) ? '' : ymd(e), end: isNaN(e) ? '' : hhmm(e), location: (ev && ev.location) || '' };
   }
 
   // a failed {ok, status, data} answer in plain words

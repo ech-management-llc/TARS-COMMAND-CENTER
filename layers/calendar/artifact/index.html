@@ -371,6 +371,7 @@
       '<div class="cal-field"><span class="cal-lab">Where</span><input class="cal-in" id="ev_location" value="'+esc(v.location)+'"></div>'+
       '<div class="cal-field"><span class="cal-lab">Starts</span><input class="cal-in" id="ev_start" type="time" value="'+esc(v.start)+'"></div>'+
       '<div class="cal-field"><span class="cal-lab">Ends</span><input class="cal-in" id="ev_end" type="time" value="'+esc(v.end)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">End day</span><input class="cal-in" id="ev_enddate" type="date" value="'+esc(v.endDate)+'"></div>'+
       '</div><div class="cal-btns"><button type="button" class="cal-act go" data-evsave="'+esc(ev.id)+'">Save changes</button><button type="button" class="cal-act" data-evclose="1">Close</button>'+
       '<button type="button" class="cal-del" data-evcancel="'+esc(ev.id)+'">Cancel this appointment</button></div>'+
       '<div class="cal-msg" id="ev-msg"></div></div>';
@@ -556,11 +557,23 @@
     applyGridCollapse();
   }
 
+  // a passed recurring row whose item is not in the Recurring list: shown under Repeating so it can be
+  // seen, and removed by genesis where the server allows it (nothing would put it back)
+  function orphanStaleHtml(today){
+    if(!RECS_OK) return '';
+    return sorted().stale.filter(function(d){ return isRecurringRow(d) && !recById(d.source_id); }).map(function(d){
+      var it=deadlineItem(d, today, false), due=String(d.due_date).slice(0,10);
+      it.sub='recurring · its item is no longer in Recurring · was due '+fmt(due)+(d.entity_code?(' · '+d.entity_code):'');
+      return rowHtml(it);
+    }).join('');
+  }
+
   function renderRepeating(){
     if(!RECS_OK){ $('cal-repeating').innerHTML='<div class="small err" style="padding:4px 2px">Your recurring items could not be loaded right now. Reload to try again.</div>'; return; }
-    if(!RECS.length){ $('cal-repeating').innerHTML='<div class="small muted" style="padding:4px 2px">No recurring items yet.</div>'; return; }
-    var dates=recurringDates(), today=todayStr();
-    $('cal-repeating').innerHTML=RECS.map(function(r){
+    var today=todayStr(), orphans=orphanStaleHtml(today);
+    if(!RECS.length){ $('cal-repeating').innerHTML=orphans || '<div class="small muted" style="padding:4px 2px">No recurring items yet.</div>'; return; }
+    var dates=recurringDates();
+    $('cal-repeating').innerHTML=orphans+RECS.map(function(r){
       // the date column is the SERVER's next date for the item; the words under it say why when there is none
       var st=recurringStatus(r, dates, today);
       var f=cadenceWords(r)+(r.autopay?' · AUTOPAY':'')+(r.hard?' · HARD':'');
@@ -640,7 +653,7 @@
   // ── an FL appointment: edit or cancel (the person who added it, or the owner) ──
   function saveEvent(id){
     var ev=eventById(id); if(!ev || !CL || !CAPI) return;
-    var r=CL.eventPatch(ev, {title:val('ev_title'), date:val('ev_date'), start:val('ev_start'), end:val('ev_end'), location:val('ev_location')});
+    var r=CL.eventPatch(ev, {title:val('ev_title'), date:val('ev_date'), start:val('ev_start'), endDate:val('ev_enddate'), end:val('ev_end'), location:val('ev_location')});
     if(!r.ok){ say('ev-msg','err',r.error); return; }
     if(!Object.keys(r.patch).length){ EVEDIT=null; renderAll(); say('cal-row-msg','ok','Nothing changed.'); return; }
     say('ev-msg','muted','Saving…');
@@ -685,7 +698,9 @@
     CAPI.propose(r.payload).then(function(res){
       btn.disabled=false;
       if(!res || !res.ok){ say('ap-msg','err','Not sent. '+errWords(res)); return; }
-      if(res.data && res.data.id!=null){ DRAFTS.push(res.data); if(DRAFTS_STATE!=='ok'){ DRAFTS_STATE='ok'; } }
+      // add it to the list only when the list itself loaded: otherwise the card keeps saying it could not
+      // be loaded (other drafts may be waiting), and the message under the form says this one was sent
+      if(DRAFTS_STATE==='ok' && res.data && res.data.id!=null) DRAFTS.push(res.data);
       ['ap_title','ap_date','ap_start','ap_end','ap_location','ap_notes'].forEach(function(id){ if($(id)) $(id).value=''; });
       renderAll();
       say('ap-msg','ok','Waiting for your OK: '+r.payload.summary+' on '+CL.longDay(val('ap_date')||String(r.payload.start_iso).slice(0,10))+'. Approve it in WAITING FOR YOUR OK to put it on the calendar.');
