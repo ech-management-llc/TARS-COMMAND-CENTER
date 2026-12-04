@@ -21,7 +21,7 @@
   <div class="art-head">🏗️ Build &amp; Renovate</div>
 
   <div class="preview-banner">
-    <b>AI outputs here are ESTIMATES and design assists</b> — renderings, floor plans, and budgets are starting points for human + contractor verification, <b>not firm bids</b>. Nothing commits money until you approve it. Sample data; model + connectors not wired yet.
+    <b>AI outputs here are ESTIMATES and design assists</b> — renderings, floor plans, and budgets are starting points for human + contractor verification, <b>not firm bids</b>. Nothing commits money until you approve it. The design helpers and price feeds are not connected yet, so nothing below is filled in for you.
   </div>
 
   <div class="section-label">THE BUILD TEAM — each role: connected tool, or a suggestion until one's wired</div>
@@ -29,10 +29,10 @@
 
   <div class="card">
     <div class="fgrid">
-      <div><label>Property address</label><input id="br-prop" value="415 Skiles St, Malakoff TX"></div>
-      <div><label>Square footage</label><input id="br-sqft" type="number" value="1180"></div>
+      <div><label>Property address</label><input id="br-prop" placeholder="e.g. 123 Main St, Anytown ST"></div>
+      <div><label>Square footage</label><input id="br-sqft" type="number" placeholder="e.g. 1200"></div>
     </div>
-    <div style="margin-top:10px"><label>Renovation scope / notes</label><input id="br-scope" value="gut kitchen + bath, refinish floors, paint, curb appeal"></div>
+    <div style="margin-top:10px"><label>Renovation scope / notes</label><input id="br-scope" placeholder="e.g. kitchen, bath, floors, paint"></div>
     <div class="ba" style="margin-top:12px">
       <div class="ph">📷 exterior + interior<br>photos</div>
       <div class="ph">🎥 video walkthrough</div>
@@ -60,33 +60,23 @@
 
   <div class="card">
     <div class="row-sb"><div class="section-label" style="margin:0">RENO BUDGET <span class="estimate">AI ESTIMATE — verify before committing</span></div></div>
-    <div class="card flush" style="margin-top:8px">
-      <table>
-        <tr><th>LINE ITEM</th><th>EST</th><th>ACTUAL</th><th>VAR</th></tr>
-        <tr><td>Kitchen (cabinets, counters, appliances)</td><td>$14,000</td><td class="muted">—</td><td class="muted">—</td></tr>
-        <tr><td>Bath remodel</td><td>$7,500</td><td class="muted">—</td><td class="muted">—</td></tr>
-        <tr><td>Flooring (refinish + LVP)</td><td>$6,000</td><td class="muted">—</td><td class="muted">—</td></tr>
-        <tr><td>Paint (int/ext)</td><td>$4,500</td><td class="muted">—</td><td class="muted">—</td></tr>
-        <tr><td>Curb appeal + misc</td><td>$3,000</td><td class="muted">—</td><td class="muted">—</td></tr>
-        <tr><td><b>TOTAL (estimate)</b></td><td><b>$35,000</b></td><td class="muted">—</td><td class="muted">—</td></tr>
-      </table>
+    <div class="small muted" style="margin-top:8px">No budget yet. The AI budget helper is not connected, so enter your own total below; it carries into the Deal Analyzer as the rehab budget.</div>
+    <div class="fgrid" style="margin-top:8px">
+      <div><label for="br-budget">Your renovation budget total ($)</label><input id="br-budget" type="number" min="0" inputmode="numeric" placeholder="e.g. 25000"></div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
-      <button class="btn primary" onclick="sendEstimate('est-415-skiles-gut',35000,'415 Skiles St · Mabank, TX','Gut kitchen + bath, floors, paint, curb appeal');note('sent');flOpen('deal-analyzer')">→ Send $35,000 budget to Deal Analyzer</button>
-      <button class="btn" onclick="note('seed');flOpen('vendors-payables')">Seed line items into Vendors &amp; Payables</button>
+      <button class="btn primary" type="button" id="br-send">→ Send this budget to Deal Analyzer</button>
       <span class="small" data-est-note style="color:var(--green);font-weight:700;display:none"></span>
     </div>
-    <div class="wire-note" id="budgetnote">Line items seed Vendors &amp; Payables; actuals reconcile against the estimate (variance) as receipts come in from the field.</div>
+    <div class="wire-note" id="budgetnote">Line-item budgets and actual-versus-estimate tracking arrive with the renovation projects list.</div>
   </div>
 
   <div class="card">
-    <div class="section-label">MATERIAL COSTS — LIVE SCRAPE (one ingestion layer)</div>
-    <div id="materials"><div class="small dim">loading material prices…</div></div>
+    <div class="section-label">MATERIAL COSTS</div>
+    <div id="materials"><div class="small dim">checking for material prices…</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
-      <button class="btn primary" id="send-est" onclick="sendEstimate('est-wo-1041-materials',3100,'102 Remington · Mabank, TX','WO-1041 make-ready materials (cheapest-source mix)');flOpen('deal-analyzer')">Send $3,100 estimate → Deal Analyzer</button>
       <button class="xref" type="button" onclick="flOpen('reserves-capex')" title="Open Reserves &amp; CapEx — funding the work">Reserves &amp; CapEx</button>
       <button class="xref" type="button" onclick="flOpen('sell-exit')" title="Open Sell / Exit — ARV input">Sell / Exit</button>
-      <span class="small" data-est-note style="color:var(--green);font-weight:700;display:none"></span>
     </div>
     <div class="wire-note">⚠️ Retailer scrapes are ToS-aware per source — official price APIs/feeds preferred where they exist; caching + rate limits live in the one ingestion layer, never per-tile. The estimate is an AI/scrape-assisted ESTIMATE — verify before committing money.</div>
   </div>
@@ -95,16 +85,12 @@
     <div class="section-label">FIELD LOGGING — Construction Supervisor</div>
     <div class="small muted">Signs in by <b>phone or email</b> (magic-link / SMS), scoped ONLY to Build &amp; Renovate for their assigned job (set in Team &amp; Access). From their phone they log costs, log crew payroll, and snap receipts.</div>
     <div class="card" style="background:var(--surf2);margin-top:10px">
-      <div class="row-sb"><div><b>📸 Receipt snapped</b><div class="small muted">AI read: Home Depot · $982.14 · Jun 6</div></div><span class="estimate">OCR — confirm</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <button class="btn primary" onclick="note('approve')">One-tap approve → post to Vendors</button>
-        <button class="btn" onclick="note('edit')">Edit (misread?)</button>
-      </div>
-      <div class="wire-note" id="fieldnote">Read-then-confirm — a misread is never silently booked. On approve it posts to Vendors &amp; Payables, linked to the paying account, and reconciles to the budget line.</div>
+      <div><b>No receipts yet.</b> <span class="small muted">Field receipt capture is not connected yet, so nothing has been logged.</span></div>
+      <div class="wire-note" id="fieldnote">When it is: read-then-confirm — a misread is never silently booked. On approve a receipt posts to Vendors &amp; Payables, linked to the paying account.</div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Accounts contract: every cost links to the paying account (entity → account). Permits gate the work — see <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance, Inspections &amp; Permits — WO-1041 reno permit REQUIRED">Compliance, Inspections &amp; Permits</button>. Sample data; Plaid sandbox → $0 honest.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Accounts contract: every cost links to the paying account (entity → account). Permits gate the work — see <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance, Inspections &amp; Permits">Compliance, Inspections &amp; Permits</button>.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
@@ -119,14 +105,23 @@
   // signed IN via FLState key 'reno_estimates' (server /api/tile-state; localStorage
   // fl_reno_estimate_v1 stays the offline cache), signed OUT to localStorage only, honestly
   // labeled. Deal Analyzer reads it as its reno-budget input; Reserves & CapEx and Sell/Exit
-  // read the same record. Totals come from the demo buttons, but the property / sqft / scope
-  // the user typed above ride along in the stored entry.
+  // read the same record. The total is the budget the person typed (never a made-up figure), and
+  // the property / sqft / scope they typed above ride along in the stored entry.
   // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
   function lsEstimates(){
     if(window.FLState && FLState.local) return FLState.local('fl_reno_estimate_v1');
     try{ return JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(e){ return null; }
   }
   function fieldVal(id){ var el=document.getElementById(id); return el&&el.value?String(el.value).trim():''; }
+  // One estimate per property: the id comes from the property the person typed, so sending a
+  // budget for a second property adds to the list instead of replacing the first one. Sending
+  // again for the same property replaces only that property's earlier estimate. With no property
+  // typed, a time-based id keeps each send as its own entry.
+  var _estSeq = 0;
+  function estimateId(property){
+    var slug = String(property||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60);
+    return slug ? 'est-'+slug : 'est-'+Date.now().toString(36)+'-'+(++_estSeq);
+  }
   function sendEstimate(id, total, property, label){
     var entry = { id:id, total:total, property:fieldVal('br-prop')||property, label:label,
                   source:'build-renovate', date:new Date().toISOString().slice(0,10), active:true };
@@ -171,31 +166,40 @@
     })
     .catch(function(){ document.getElementById('role-tools').innerHTML='<div class="small dim">Tool record not reachable — roles render when Connections is back.</div>'; });
 
-  // material price compare — through the ONE ingestion layer, stamped
+  // send the budget the person typed (refuses an empty or non-positive figure; nothing is assumed)
+  document.getElementById('br-send').addEventListener('click', function(){
+    var n = Number(fieldVal('br-budget'));
+    var msgEl = document.getElementById('budgetnote');
+    if(!(n > 0)){ if(msgEl) msgEl.textContent = 'Enter your budget total first. Nothing was sent.'; var b=document.getElementById('br-budget'); if(b) b.focus(); return; }
+    var label = fieldVal('br-scope') || 'Renovation budget';
+    sendEstimate(estimateId(fieldVal('br-prop')), Math.round(n), fieldVal('br-prop'), label);
+    flOpen('deal-analyzer');
+  });
+
+  // material price compare — through the ONE ingestion layer. With no connected source there are
+  // no rows, and the tile says so instead of showing sample prices.
   FLIngest.request('materials').then(function(res){
-    var cols = [['lowes',"LOWE'S"],['ace','ACE'],['local','MABANK LBR (local)']];
-    var html = '<table><tr><th>ITEM (WO-1041 make-ready)</th>'+cols.map(function(c){ return '<th>'+c[1]+'</th>'; }).join('')+'</tr>'+
-      res.rows.map(function(r){
-        var vals = cols.map(function(c){ return r.prices[c[0]]; });
-        var min = Math.min.apply(null, vals.filter(function(v){ return v!=null; }));
+    var rows = (res && res.rows) || [];
+    if(!rows.length){
+      document.getElementById('materials').innerHTML='<div class="small dim">Material prices are not connected yet. No prices are shown until a real source is connected.</div>';
+      return;
+    }
+    var cols = [];
+    rows.forEach(function(r){ Object.keys(r.prices||{}).forEach(function(k){ if(cols.indexOf(k)<0) cols.push(k); }); });
+    var html = '<table><tr><th>ITEM</th>'+cols.map(function(c){ return '<th>'+esc2(String(c).toUpperCase())+'</th>'; }).join('')+'</tr>'+
+      rows.map(function(r){
+        var p = r.prices||{};
+        var vals = cols.map(function(c){ return p[c]; }).filter(function(v){ return v!=null; });
+        var min = vals.length ? Math.min.apply(null, vals) : null;
         return '<tr><td>'+esc2(r.item)+'</td>'+cols.map(function(c){
-          var v = r.prices[c[0]];
+          var v = p[c];
           if(v==null) return '<td class="muted">—</td>';
-          return '<td>'+(v===min?'<b style="color:var(--green)">$'+v.toLocaleString()+'</b>':'$'+v.toLocaleString())+'</td>';
+          var t = '$'+esc2(Number(v).toLocaleString());
+          return '<td>'+(v===min?'<b style="color:var(--green)">'+t+'</b>':t)+'</td>';
         }).join('')+'</tr>';
       }).join('')+'</table>'+FLIngest.stamp(res);
     document.getElementById('materials').innerHTML = html;
-  }).catch(function(){ document.getElementById('materials').innerHTML='<div class="small dim">Material price source not reachable.</div>'; });
-  function note(k){
-    var el=document.getElementById(k==='approve'||k==='edit'?'fieldnote':'budgetnote');
-    var msg={
-      sent:'Live build: the $35K estimate posts to Deal Analyzer as the renovation cost input for the go/no-go.',
-      seed:'Live build: the 5 line items become draft payables in Vendors &amp; Payables (status: estimate), ready to reconcile against receipts.',
-      approve:'Live build: posts Home Depot $982.14 to Vendors &amp; Payables (linked account), reconciled to the "Curb appeal + misc" budget line. (Read-then-confirm — never silently booked.)',
-      edit:'Live build: opens the OCR fields (vendor / amount / date) for correction before anything is booked.'
-    }[k];
-    if(el) el.innerHTML = msg;
-  }
+  }).catch(function(){ document.getElementById('materials').innerHTML='<div class="small dim">Material prices are not connected yet.</div>'; });
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'build-renovate'});</script>

@@ -2,7 +2,9 @@
    fl-text-tars.js — Text-TARS add-on surface + self-serve setup wizard (Lane 3 A2)
    - Renders the add-on card: real entitlement state from GET /api/entitlements
      (server-enforced — never localStorage; TD-110).
-   - Not active -> "what you'll need" checklist + Enable (Stripe Checkout, test mode).
+   - Not active -> "what you'll need" checklist + Enable. Enable follows a Stripe Checkout link
+     only when window.FL_BILLING_LIVE === true (never set; KEEP-GATED, W1-13). Off -> plain
+     "not turned on yet, nothing was charged" and no server call.
    - Active -> wizard: (1) connect Twilio, (2) register team phones (each syncs the
      per-seat Stripe quantity), (3) test (talks to the same L0 advisor the texts reach).
    - Honest fallbacks: signed out -> prompt sign-in; an endpoint returning null ->
@@ -14,6 +16,20 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function authed() { return !!(window.flApi && flApi.authed && flApi.authed()); }
+
+  // KEEP-GATED (W1-13): the board follows a Stripe checkout link only when the page has been
+  // switched live on purpose (window.FL_BILLING_LIVE === true, set nowhere in this repo) AND the
+  // link really points at Stripe Checkout. The server keeps its own billing_checkout_enabled
+  // switch; this is the second, independent lock on the browser side.
+  var CHECKOUT_ORIGIN = 'https://checkout.stripe.com';
+  function checkoutTarget(res, win) {
+    win = win || window;
+    if (!win || win.FL_BILLING_LIVE !== true) return null;
+    if (!res || typeof res.checkout_url !== 'string') return null;
+    try {
+      return new URL(res.checkout_url).origin === CHECKOUT_ORIGIN ? res.checkout_url : null;
+    } catch (e) { return null; }
+  }
 
   var CHECKLIST = [
     'A Twilio account + a phone number you own (BYO — telecom is billed to you by Twilio).',
@@ -57,15 +73,22 @@
       + '<div class="su-dim" id="tt-enable-msg"></div>';
     body.querySelector('#tt-enable').onclick = async function () {
       var msg = body.querySelector('#tt-enable-msg'); msg.textContent = 'Starting checkout…';
+      if (window.FL_BILLING_LIVE !== true) {
+        // switched off: ask the server nothing, charge nothing, say so plainly
+        msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
+          + 'Ask ECH to turn it on for your account.';
+        return;
+      }
       var res = await window.flBilling.subscribe();
-      if (res && res.checkout_url) { window.location.href = res.checkout_url; return; }
-      msg.innerHTML = 'Billing isn’t set up on the server yet (no Stripe keys). An admin can also '
-        + 'enable this account directly for dogfooding.';
+      var go = checkoutTarget(res, window);
+      if (go) { window.location.href = go; return; }
+      msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
+        + 'Ask ECH to turn it on for your account.';
     };
   }
 
   async function renderWizard(body, ent) {
-    body.innerHTML = '<div class="tt-status">✅ Active · <b>' + (ent.seats || 0) + '</b> seat(s)</div>'
+    body.innerHTML = '<div class="tt-status">✅ Active · <b>' + esc(ent.seats || 0) + '</b> seat(s)</div>'
       + '<ol class="tt-wiz">'
       + '<li><b>Connect Twilio</b><div id="tt-tw"></div></li>'
       + '<li><b>Register team phones</b><div id="tt-nums"></div></li>'
@@ -140,5 +163,5 @@
     };
   }
 
-  window.FLTextTars = { mount: mount };
+  window.FLTextTars = { mount: mount, checkoutTarget: checkoutTarget };
 })();

@@ -76,13 +76,13 @@
       <div class="section-label">ADD A COMPANY</div>
       <div class="ent-grid">
         <div class="ent-field"><span class="ent-lab">Short code</span>
-          <input class="ent-in" id="ent-code" placeholder="e.g. ECH_NEWCO — required"></div>
+          <input class="ent-in" id="ent-code" placeholder="e.g. MYCO — required"></div>
         <div class="ent-field"><span class="ent-lab">Legal name</span>
-          <input class="ent-in" id="ent-name" placeholder="e.g. ECH NEWCO LLC — required"></div>
+          <input class="ent-in" id="ent-name" placeholder="e.g. MY COMPANY LLC — required"></div>
         <div class="ent-field"><span class="ent-lab">Type</span>
           <select class="ent-in" id="ent-legal"><option value="LLC">LLC</option><option value="Inc">Inc</option></select></div>
         <div class="ent-field"><span class="ent-lab">Primary bank</span>
-          <input class="ent-in" id="ent-bank" value="Altra"></div>
+          <input class="ent-in" id="ent-bank" placeholder="e.g. the bank this company uses"></div>
         <div class="ent-field"><span class="ent-lab">Parent company (optional)</span>
           <select class="ent-in" id="ent-parent"><option value="">— top-level (no parent) —</option></select></div>
         <div class="ent-field"><span class="ent-lab">Ownership % held by parent</span>
@@ -95,7 +95,7 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account’s company records, read live — you see only the companies you’ve been given access to. Ownership % and parent are saved straight back to the record (no parent = top-level; a company rolls up into its parent only when wholly owned, at exactly 100.00%). Banking: Altra is the primary bank for every company; VeraBank is for pass-through deposits only. EIN, formation date and registered agent will come from the Secretary of State records in a later phase.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account’s company records, read live — you see only the companies you’ve been given access to. Ownership % and parent are saved straight back to the record (no parent = top-level; a company rolls up into its parent only when wholly owned, at exactly 100.00%). Primary bank shows what is on each company's record, or “—” when none is recorded. EIN, formation date and registered agent will come from the Secretary of State records in a later phase.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
@@ -107,6 +107,7 @@
   var ENTS = [], current = 0, viewOps = [], SELE = null, scope = null;
   var NO_CREATE = false, ACCESS = null;   // the empty state: no create offer / the access fact (shared/fl-access.js)
   var CREATE_PENDING = false;             // the add form stays hidden until the list (and, if empty, the access fact) has answered
+  var LOAD_ERROR = false;                 // the list could not be read: no rows, no form, no counts (TD-242)
   // entity id -> {raw: pendingValue} while its ownership PATCH is pending (Set, Clear and Enter all funnel through
   // it; the busy row renders from it), else false/undefined
   var OWN_INFLIGHT = {};
@@ -317,7 +318,8 @@
     if(typeof holdEmpty === 'function') holdEmpty();
   }
   // No create offer stands through every re-render (this function re-shows every section first).
-  function holdCreate(){ if(NO_CREATE || CREATE_PENDING){ var add=document.getElementById('ent-add'); if(add) add.style.display='none'; } }
+  // A load error holds the form hidden too (TD-242 a: this used to come back on the next re-render).
+  function holdCreate(){ if(NO_CREATE || CREATE_PENDING || LOAD_ERROR){ var add=document.getElementById('ent-add'); if(add) add.style.display='none'; } }
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
 
   // (Re)build every surface from the current ENTS array. Called after load, create, and delete.
@@ -381,7 +383,7 @@
     var payload = {
       code: code, name: name,
       legal_form: document.getElementById('ent-legal').value || 'LLC',
-      primary_bank: (document.getElementById('ent-bank').value||'').trim() || 'Altra'
+      primary_bank: (document.getElementById('ent-bank').value||'').trim()   // blank stays blank (shown as "—"), never a guessed bank
     };
     var parent = document.getElementById('ent-parent').value;
     if(parent) payload.parent_entity_id = parent;
@@ -411,7 +413,7 @@
       }
       var res = r.data;
       msg.innerHTML='<span class="ok">✓ Saved.</span> '+esc(res.name||name)+' created — you own it.';
-      ['ent-code','ent-name','ent-bank','ent-own'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=(id==='ent-bank'?'Altra':''); });
+      ['ent-code','ent-name','ent-bank','ent-own'].forEach(function(id){ var el=document.getElementById(id); if(el) el.value=''; });
       var ps = document.getElementById('ent-parent'); if(ps) ps.value = '';   // a finished save starts the next one top-level
       document.getElementById('ent-legal').selectedIndex=0;
       codeTouched = false;
@@ -665,7 +667,7 @@
   // Authenticated but ZERO entity grants: GET /api/entities is 403 by design (require_entity_scope)
   // while POST /api/entities is the self-serve TD-086 create the account is SUPPOSED to use. This
   // is a brand-new operator, NOT read-only and NOT an outage — surface "Create your first company"
-  // (Ashley proving-run find #1: the old path mislabeled this 403 "service unreachable" and hid the
+  // (proving-run find #1: the old path mislabeled this 403 "service unreachable" and hid the
   // form, dead-ending every fresh account).
   function enterFirstRun(){
     ENTS = []; boot();
@@ -721,7 +723,7 @@
   // A person shown no company because she was given none (or because it could not be checked) is not also shown empty
   // company cards: a count of 0 and an empty roster would say "there are no companies".
   function holdEmpty(){
-    var a = ACCESS, hide = !ENTS.length && !!a && (a.kind === 'none' || a.kind === 'unknown');
+    var a = ACCESS, hide = LOAD_ERROR || (!ENTS.length && !!a && (a.kind === 'none' || a.kind === 'unknown'));
     ['kpis','detail-rows','roster'].forEach(function(s){
       var el = document.querySelector('[data-view-section="'+s+'"]'); if(el && hide) el.style.display = 'none';
     });
@@ -767,27 +769,41 @@
       }
       if(r.status === 403){ emptyState(r); return; }         // no grants: which kind of "none" decides what is offered
       if(window.flApi && !flApi.authed()){ showAuth(); return; }  // session died mid-flight
-      loadSampleFallback();   // signed in + API genuinely unreachable -> clearly-labeled dev sample
+      showLoadError(r.status);   // signed in, but the list could not be read -> an honest error state
     }).catch(function(){
       if(window.flApi && !flApi.authed()) showAuth();
-      else loadSampleFallback();
+      else showLoadError(0);
     });
   }
 
-  // Explicit dev fallback ONLY for signed-in-but-API-unreachable. Loudly labeled SAMPLE — never
-  // presented as real, never shown to a signed-in user with a working API.
-  function loadSampleFallback(){
-    var banner = document.createElement('div');
-    banner.className = 'preview-banner';
-    banner.style.cssText = 'background:#7f1d1d;color:#fff;font-weight:700';
-    banner.innerHTML = '⚠ SAMPLE DATA — we couldn’t reach your company records. These rows are examples, not your real companies. Reload when the connection is back.';
+  // TD-242 (b): say what was observed. Status 0 = the request never got an answer (network);
+  // any other status = the server answered with an error. Never "unreachable" for a server error.
+  function loadErrorText(status){
+    status = Number(status) || 0;
+    // No answer at all (status 0) can be the person's connection OR a crash on our side (an
+    // unhandled server error comes back without the headers the browser needs to read it), so
+    // this text does not blame either one.
+    if(!status) return 'No answer came back from the server while loading your companies. This can be your connection or a problem on our side. Reload to try again.';
+    if(status >= 500) return 'The server answered with an error (' + status + ') while loading your companies. This is a problem on our side, not your connection. Reload to try again.';
+    return 'Your companies could not be loaded (error ' + status + '). Reload to try again.';
+  }
+  // The error state (replaces the old sample fallback, which showed another company's records).
+  // No rows, no counts and no add form: there is nothing to create against until the list loads.
+  function showLoadError(status){
+    LOAD_ERROR = true; CREATE_PENDING = false; ENTS = [];
     var live = document.getElementById('ent-live');
-    live.insertBefore(banner, live.firstChild);
-    document.getElementById('ent-add').style.display='none';   // no creating against a dead API
-    fetch('../../../data/STUB_ENTITIES.json',{cache:'no-store'})
-      .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-      .then(function(d){ ENTS = (d.entities||[]).map(function(e){ e._sample=true; return mapEntity(Object.assign({legal_form:e.type, primary_bank:e.bank}, e)); }); boot(); })
-      .catch(function(){ document.getElementById('ent-head').innerHTML='<div class="muted">We couldn’t reach your company records and there’s no sample to show — reload to retry.</div>'; });
+    var banner = document.getElementById('ent-load-error');
+    if(!banner){
+      banner = document.createElement('div');
+      banner.id = 'ent-load-error';
+      banner.className = 'preview-banner';
+      banner.style.cssText = 'background:#7f1d1d;color:#fff;font-weight:700';
+      live.insertBefore(banner, live.firstChild);
+    }
+    banner.textContent = '⚠ ' + loadErrorText(status);
+    boot();
+    document.getElementById('ent-head').innerHTML = '<div class="muted">No companies shown — the list did not load.</div>';
+    holdCreate(); holdEmpty();
   }
 
   start();

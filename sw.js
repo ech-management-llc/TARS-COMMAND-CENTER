@@ -1,9 +1,22 @@
 // Foundation Layer Command Center — Service Worker
-// Platform v1 (tile-home). Offline shell: precache the core + registry + drill-ins.
-// Cache-first for same-origin assets; live sources (FL API, data snapshots) fall
-// through to the network when online.
+// Platform v1 (tile-home). Offline shell: precache the core, the registry, the shared helpers and
+// the drill-ins. Same-origin GETs only; the FL API, the agent and Supabase are cross-origin and are
+// never touched here (they always go to the network).
+//
+// How each request is answered (W1-13):
+//   config/ and data/  -> NETWORK FIRST. The registry and the snapshots change between deploys; a
+//                         fresh copy wins whenever the network answers, the cached one only offline.
+//   layers/            -> STALE-WHILE-REVALIDATE. A drill-in opens at once from the cache and the
+//                         newer copy is fetched in the background for the next open.
+//   page loads         -> NETWORK FIRST (the shell itself), the cached shell when offline.
+//   everything else    -> CACHE FIRST on the exact URL (a ?v= token names exact bytes), then the
+//                         network.
+// Every cache lookup that falls back (offline, or a first visit after a version bump) matches with
+// ignoreSearch, so the precached './shared/fl-api.js' answers a page asking for
+// 'shared/fl-api.js?v=20261128a' when there is no network. Each path keeps ONE cached copy: a newer
+// response replaces every older ?v= variant of the same path.
 
-const CACHE_NAME = 'tcc-tilehome-live-20261128a';   // TD-267: fl-auth.js / fl-api.js changed (one shared refresh) — was 20261121b
+const CACHE_NAME = 'tcc-tilehome-live-20261202a';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
 
 const ASSETS = [
   './',
@@ -21,6 +34,22 @@ const ASSETS = [
   // committed data snapshots (present today)
   './data/REVENTURE_LATEST.json',
   './data/CENSUS_VACANCY_LATEST.json',
+  // shared helpers every tile loads (precached bare; the pages ask for them with ?v=)
+  './shared/docdrop.js',
+  './shared/fl-access.js',
+  './shared/fl-api.js',
+  './shared/fl-auth.js',
+  './shared/fl-brief-router.js',
+  './shared/fl-coach-companion.js',
+  './shared/fl-linked-docs.js',
+  './shared/fl-records-tile.js',
+  './shared/fl-scope-select.js',
+  './shared/fl-state.js',
+  './shared/fl-text-tars.js',
+  './shared/fl-tile-settings.js',
+  './shared/ingest.js',
+  './shared/jurisdiction.js',
+  './shared/quinn.js',
   // drill-ins (each layer's standalone artifact page)
   './layers/financials/artifact/index.html',
   './layers/deal-analyzer/artifact/index.html',
@@ -41,6 +70,66 @@ const ASSETS = [
   './layers/sensitive-documents/artifact/index.html',
   './layers/tenant-portal/artifact/index.html'
 ];
+
+const ANY_VERSION = { ignoreSearch: true };
+
+// The site's own base path ('/' on the custom domain, '/<repo>/' on a project page).
+function basePath() { return new URL('./', self.location.href).pathname; }
+
+// Which strategy answers this request. Pure: (url string, request mode) -> name.
+function strategyFor(url, mode) {
+  const u = new URL(url);
+  const base = basePath();
+  const rel = u.pathname.indexOf(base) === 0 ? u.pathname.slice(base.length) : u.pathname.replace(/^\//, '');
+  if (rel.indexOf('config/') === 0 || rel.indexOf('data/') === 0) return 'network-first';
+  if (rel.indexOf('layers/') === 0) return 'stale-while-revalidate';
+  if (mode === 'navigate') return 'network-first';
+  return 'cache-first';
+}
+
+function cacheable(res) {
+  return !!(res && res.ok && !res.redirected && (res.type === 'basic' || res.type === 'default'));
+}
+
+// Store a fresh response as the one copy of its path (older ?v= variants go first).
+function store(req, res) {
+  if (!cacheable(res)) return Promise.resolve();
+  const copy = res.clone();
+  return caches.open(CACHE_NAME)
+    .then(cache => cache.delete(req, ANY_VERSION).then(() => cache.put(req, copy)))
+    .catch(() => {});
+}
+
+function anyVersion(req) { return caches.match(req, ANY_VERSION); }
+
+function networkFirst(req) {
+  return fetch(req).then(res => {
+    if (!cacheable(res)) return anyVersion(req).then(c => c || res);
+    return store(req, res).then(() => res);
+  }, () => anyVersion(req).then(c => c || Response.error()));
+}
+
+function staleWhileRevalidate(req, waitUntil) {
+  return anyVersion(req).then(cached => {
+    const refresh = fetch(req).then(res => store(req, res).then(() => res), () => null);
+    if (cached) { if (waitUntil) waitUntil(refresh); return cached; }
+    return refresh.then(res => res || Response.error());
+  });
+}
+
+function cacheFirst(req) {
+  return caches.match(req).then(exact => exact || fetch(req).then(res => {
+    if (!cacheable(res)) return anyVersion(req).then(c => c || res);
+    return store(req, res).then(() => res);
+  }, () => anyVersion(req).then(c => c || Response.error())));
+}
+
+function respond(req, waitUntil) {
+  const s = strategyFor(req.url, req.mode);
+  if (s === 'network-first') return networkFirst(req);
+  if (s === 'stale-while-revalidate') return staleWhileRevalidate(req, waitUntil);
+  return cacheFirst(req);
+}
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -68,7 +157,10 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   // Only handle same-origin GET; everything else (FL API cross-origin, POST) → network.
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  event.respondWith(
-    caches.match(req).then(cached => cached || fetch(req).catch(() => cached))
-  );
+  event.respondWith(respond(req, p => event.waitUntil(p)));
 });
+
+// Node tests load this file in a sandbox and read the routing from here; a browser never sets it.
+if (typeof self.__SW_TEST__ === 'object' && self.__SW_TEST__) {
+  self.__SW_TEST__.exports = { CACHE_NAME, ASSETS, strategyFor, respond };
+}

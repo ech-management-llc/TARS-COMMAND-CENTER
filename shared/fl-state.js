@@ -14,6 +14,9 @@
      });
      FLState.save('buybox', 'fl_buybox_v1', value);   // LS immediately + debounced server PUT
      FLState.flush();                                  // force all pending PUTs (e.g. pagehide)
+     FLState.loadOrAdopt('board_setup', 'fl_board_setup_v1', fn) // load(), and on the server's 404 adopt fn()'s
+                                                       //   legacy value once ('migrated'); see loadOrAdopt below
+     FLState.saveNow('board_setup', 'fl_board_setup_v1', value) // LS + an immediate PUT whose answer comes back
      FLState.local('fl_buybox_v1');                    // sync read of THIS person's browser copy
      FLState.setLocal('fl_buybox_v1', value);          // sync browser-only write (no server PUT)
      FLState.removeLocal('fl_buybox_v1');              // sync browser-only remove
@@ -56,6 +59,9 @@
   var timers = {};     // key -> timeout id
   var queued = {};     // key -> latest value awaiting PUT
   var queuedAs = {};   // key -> the account the queued value was typed as
+  var gens = {};       // key -> how many saves this window has made of it (a read sent before a save is older)
+  function gen(key) { return gens[key] || 0; }
+  function bump(key) { gens[key] = gen(key) + 1; }
 
   function rawGet(name) { try { return localStorage.getItem(name); } catch (e) { return null; } }
   function rawSet(name, s) { try { localStorage.setItem(name, s); } catch (e) {} }
@@ -167,9 +173,49 @@
     return { value: local, source: local != null ? 'local' : 'none' };
   }
 
+  // load() plus ONE named exception to the no-resurrection rule above, for a caller that owns legacy browser keys
+  // which predate this file and never went through it (the board's first-run setup flags: TD-262). adopt() is asked
+  // ONLY when the server answered 404 for the person the request was sent for; whatever it returns (null = nothing to
+  // adopt) is that person's first server row — written through saveNow() — and the answer is labelled 'migrated' ONLY
+  // once that PUT has answered ok. The caller clears its legacy keys on the 'migrated' answer, so this happens once. A
+  // PUT that fails answers { value: legacy, source: 'local' }: the account does not have it, the caller keeps its legacy
+  // keys, and the next visit tries the adoption again (C-1). A save of the same key made in this window while the read
+  // was out is newer than the read's answer: then the answer is neither mirrored into the browser copy nor adopted, and
+  // the browser copy (that newer save) comes back as 'local', marked superseded (C-2). The legacy keys are ASSUMED to belong to the first person who signs in on this browser after the change
+  // ships (the owner's ruling for TD-262, assumption recorded in the program); every later account gets the honest
+  // empty answer. Signed out, API down, or another account signed in meanwhile: exactly what load() answers.
+  async function loadOrAdopt(key, lsKey, adopt) {
+    var local = lsKey ? lsGet(lsKey) : null;
+    if (!authed() || !api()) {
+      return { value: local, source: local != null ? 'local' : 'none' };
+    }
+    var as = account();
+    var g0 = gen(key);
+    var r = await flTileState.get(key);
+    if (account() !== as) return { value: null, source: 'none' };
+    if (gen(key) !== g0) {
+      var newer = lsKey ? lsGet(lsKey) : null;
+      return { value: newer, source: newer != null ? 'local' : 'none', superseded: true };
+    }
+    if (r && r.ok) {
+      if (lsKey) lsSet(lsKey, r.data.state);
+      return { value: r.data.state, source: 'server' };
+    }
+    if (r && r.status === 404) {
+      var legacy = null;
+      try { legacy = adopt ? adopt() : null; } catch (e) { legacy = null; }
+      if (legacy == null) return { value: null, source: 'none' };
+      var w = await saveNow(key, lsKey, legacy);
+      if (w && w.ok) return { value: legacy, source: 'migrated' };
+      return { value: legacy, source: 'local' };
+    }
+    return { value: local, source: local != null ? 'local' : 'none' };
+  }
+
   function save(key, lsKey, value) {
     reconcile();
     if (lsKey) lsSet(lsKey, value);                     // cache immediately, never lose input
+    bump(key);
     if (!authed() || !api()) return;
     queued[key] = value;
     queuedAs[key] = account();
@@ -181,6 +227,39 @@
       if (who !== account()) return;                    // typed as one person, never sent as another
       flTileState.put(key, v);                          // fire-and-forget; LS still has it
     }, PUT_DEBOUNCE_MS);
+  }
+
+  // save() without the debounce, for a change the screen must report honestly (a setup switch): the browser copy is
+  // written at once, any queued PUT for the key is dropped (this value supersedes it), and the PUT's answer comes back:
+  //   { ok:true, status }            the account has it
+  //   { ok:false, status, local:true } signed out (status 0, no request) or refused / unreachable — browser copy only
+  // One key's PUTs go out one after another (V1-1): each is sent only once the previous one for that key has answered,
+  // so the server applies them in the order they were made and the last change made is the one the account keeps (two
+  // concurrent PUTs could otherwise land in either order — e.g. the adoption PUT finishing after a click made during it).
+  // A PUT waiting its turn is sent only if the person it was made as is still the one signed in.
+  var chains = {};     // key -> settles when the last PUT sent through saveNow for that key has answered
+  async function saveNow(key, lsKey, value) {
+    reconcile();
+    if (lsKey) lsSet(lsKey, value);
+    bump(key);
+    if (timers[key]) { clearTimeout(timers[key]); delete timers[key]; }
+    delete queued[key]; delete queuedAs[key];
+    if (!authed() || !api()) return { ok: false, status: 0, local: true };
+    var as = account();
+    var body = value;
+    try { body = JSON.parse(JSON.stringify(value)); } catch (e) { body = value; }   // what was made now, not a later edit
+    var prev = chains[key] || Promise.resolve();
+    var mine = prev.then(function () {
+      if (account() !== as) return null;                // made as one person, never sent as another
+      return Promise.resolve().then(function () { return flTileState.put(key, body); })
+        .then(function (r) { return r || { ok: false, status: 0 }; }, function () { return { ok: false, status: 0 }; });
+    });
+    chains[key] = mine;
+    var r = await mine;
+    if (chains[key] === mine) delete chains[key];
+    if (!r || account() !== as) return { ok: false, status: 0, local: true };
+    if (r.ok) return { ok: true, status: r.status || 200 };
+    return { ok: false, status: r.status || 0, local: true };
   }
 
   function flush() {
@@ -209,7 +288,7 @@
   reconcile();
 
   window.FLState = {
-    load: load, save: save, flush: flush,
+    load: load, loadOrAdopt: loadOrAdopt, save: save, saveNow: saveNow, flush: flush,
     local: lsGet, setLocal: lsSet, removeLocal: lsRemove,
     storageKey: storageKey, suffix: suffix, account: account,
   };

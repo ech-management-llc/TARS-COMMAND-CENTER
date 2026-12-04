@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+/* tests/board_shell.test.js — the board shell (index.html + app.js + agents.js) drawn in a test document.
+
+   The real index.html body, the real config/*.json, and the real app.js, agents.js, shared/fl-access.js and
+   shared/fl-brief-router.js run inside a vm window over tests/mini_dom.js (the board has no dependencies, so neither
+   do its tests). The sign-in service and the Foundation Layer API are fakes: window.flAuth / window.flApi answer
+   from a script per case. Nothing here touches the network; every address below is made up.
+
+   What it proves:
+     1. no session                -> the sign-in form (#login-gate) is up, the board is not drawn, and what is under
+                                     the form is out of reach (inert)
+     2. demo owner, first run     -> 9 lassos (section.grp); every area but Administration is locked and opens setup
+                                     (data-setup-area); Administration is partial (some tiles live, the rest locked)
+     3. explored                  -> all 9 unlocked, none carries a setup lock
+     4. field role with a scope   -> one area holding exactly the one scoped tile; the TARS button is hidden
+     5. member access             -> only the tiles of granted sections, granted tiles and the baseline (Inbox,
+                                     Calendar) are drawn
+     6. access fact 'empty'       -> a signed-in owner whose account has no company gets the create card
+                                     (#newop-card); a refused member gets the frozen no-access words and no card
+     7. the brief while ai.live is false -> no brief items at all, and the honest note; with live on, the same
+                                     configured lines DO show (so the empty case is the gate, not a broken render)
+
+   Plain node:   node tests/board_shell.test.js      (exit 1 on any failure) */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { createDocument, Event, CustomEvent, EventTarget } = require('./mini_dom');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const SCRIPTS = ['shared/fl-access.js', 'agents.js', 'shared/fl-brief-router.js', 'app.js'];
+const REGISTRY = JSON.parse(read('config/layers.json'));
+const TENANT = JSON.parse(read('config/tenant.json'));
+
+let passed = 0, failed = 0;
+function ok(cond, msg) { if (cond) passed++; else { failed++; console.log('  FAIL: ' + msg); } }
+function eq(a, b, msg) { ok(JSON.stringify(a) === JSON.stringify(b), msg + ' (got ' + JSON.stringify(a) + ', wanted ' + JSON.stringify(b) + ')'); }
+function section(t) { console.log(t); }
+
+function bodyHtml() {
+  const html = read('index.html');
+  const body = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('</body>'));
+  return body.replace(/<script[\s\S]*?<\/script>/gi, '');
+}
+
+class FakeStorage {
+  constructor(init) { this.m = new Map(Object.entries(init || {})); }
+  get length() { return this.m.size; }
+  key(i) { const k = Array.from(this.m.keys())[i]; return k === undefined ? null : k; }
+  getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }
+  setItem(k, v) { this.m.set(String(k), String(v)); }
+  removeItem(k) { this.m.delete(k); }
+  clear() { this.m.clear(); }
+}
+
+function b64url(s) { return Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function jwt(sub, email) { return b64url('{"alg":"ES256"}') + '.' + b64url(JSON.stringify({ sub, email })) + '.sig'; }
+
+/* One board in one window. opts:
+     session   the board's own record (tcc_session) or null
+     token     { sub, email } for a live API token, or null
+     storage   extra localStorage entries
+     api       (method, path) -> { ok, status, data } for the fake FL API (default: 503 for everything)
+     tenant    fields merged over config/tenant.json */
+async function makeBoard(opts) {
+  opts = opts || {};
+  const doc = createDocument(bodyHtml());
+  const init = Object.assign({}, opts.storage || {});
+  if (opts.session) init.tcc_session = JSON.stringify(opts.session);
+  if (opts.token) { init.fl_auth_token = jwt(opts.token.sub, opts.token.email); init.fl_auth_email = opts.token.email; }
+  const localStorage = new FakeStorage(init);
+  const calls = [];
+  const api = opts.api || (() => ({ ok: false, status: 503, data: null }));
+  const tenant = Object.assign({}, TENANT, opts.tenant || {});
+  const target = new EventTarget();
+  const timers = [];
+  const win = {
+    document: doc, localStorage, sessionStorage: new FakeStorage(),
+    location: { hostname: 'board.example.test', origin: 'https://board.example.test', pathname: '/', search: '', hash: '',
+      href: 'https://board.example.test/', reloads: 0, reload() { this.reloads++; }, replace() {} },
+    history: { replaceState() {} }, navigator: {},
+    console, URL, URLSearchParams, atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    setTimeout: (fn, ms) => { const t = setTimeout(fn, Math.min(ms || 0, 50)); timers.push(t); return t; },
+    clearTimeout: (t) => clearTimeout(t), setInterval: () => 0, clearInterval: () => {},
+    Event, CustomEvent, scrollTo() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    getComputedStyle: () => ({ getPropertyValue: () => '' }), alert() {}, confirm: () => false,
+    addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+    fetch(url) {
+      const u = String(url).replace(/^\.\//, '').split('?')[0];
+      if (u === 'config/tenant.json') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(tenant))) });
+      if (u === 'config/layers.json') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(REGISTRY))) });
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('404')) });   // data/* and anything else: absent
+    },
+  };
+  win.window = win; win.self = win; win.globalThis = win;
+  doc._window = target;
+  const token = () => localStorage.getItem('fl_auth_token');
+  win.flAuth = {
+    configured: () => true, token, email: () => localStorage.getItem('fl_auth_email'),
+    ended: () => null, markEnded() {}, needsRefresh: () => false, refresh: () => Promise.resolve(true),
+    signIn: () => Promise.resolve({ error: 'not in tests' }), signOut() { localStorage.removeItem('fl_auth_token'); },
+    requestPasswordReset: () => Promise.resolve({ ok: true }),
+  };
+  win.flApi = {
+    authed: () => !!token(), token,
+    callX(method, p) { calls.push(method + ' ' + p); return Promise.resolve(api(method, p)); },
+    call(method, p) { return this.callX(method, p).then((r) => (r && r.ok ? r.data : null)); },
+  };
+  const ctx = vm.createContext(win);
+  for (const s of SCRIPTS) vm.runInContext(read(s), ctx, { filename: s });
+  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));   // boot() and its reads settle
+  await new Promise((r) => setTimeout(r, 120));                              // shortened timers fire
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  return { doc, win, calls, home: doc.getElementById('home') };
+}
+
+/* helpers over the drawn board */
+// querySelectorAll hands back a NodeList (no map / filter / every), as a browser does: take an Array explicitly
+const all = (root, sel) => Array.from(root.querySelectorAll(sel));
+const lassos = (b) => all(b.home, 'section.grp[data-group]');
+const groupIds = (b) => lassos(b).map((s) => s.getAttribute('data-group'));
+function tileIds(root) {
+  const ids = new Set(all(root, '[data-tile]').map((e) => e.getAttribute('data-tile')));
+  root.querySelectorAll('.tile-shell').forEach((e) => ids.add(e.id.replace(/^tile-/, '')));
+  return Array.from(ids).sort();
+}
+const visibleToOwner = REGISTRY.layers.filter((l) => l.enabled !== false && l.entitled !== false);
+const groupsWithLayers = REGISTRY.groups.map((g) => g.id).filter((g) => visibleToOwner.some((l) => l.group === g));
+const ME = 'owner.rivergate@example.test';
+
+(async () => {
+  section('1. no session -> the sign-in form, no board');
+  {
+    const b = await makeBoard({});
+    const gate = b.doc.getElementById('login-gate');
+    ok(!!gate, '#login-gate is up');
+    ok(gate && !!gate.querySelector('#gate-email') && !!gate.querySelector('#gate-signin'), 'the form has an email field and a Sign in button');
+    eq(lassos(b).length, 0, 'no lasso is drawn behind the form');
+    const wrap = b.doc.querySelector('.wrap');
+    ok(wrap && wrap.hasAttribute('inert'), 'the page under the form is inert (out of the tab order)');
+    eq(b.doc.activeElement && b.doc.activeElement.id, 'gate-email', 'focus lands on the email field');
+  }
+
+  section('2. demo owner, first run -> 9 lassos, all but Administration locked behind setup');
+  {
+    const b = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' } });
+    ok(!b.doc.getElementById('login-gate'), 'no sign-in form');
+    eq(groupsWithLayers.length, 9, 'the registry defines 9 areas with tiles');
+    eq(groupIds(b), groupsWithLayers, 'every area is drawn, in registry order');
+    const locked = all(b.home, 'section.grp.grp-locked');
+    eq(locked.map((s) => s.getAttribute('data-group')), groupsWithLayers.filter((g) => g !== 'admin'),
+      'every area except Administration is locked');
+    ok(locked.every((s) => s.querySelector('[data-setup-area="' + s.getAttribute('data-group') + '"]')),
+      'each locked area opens its own setup (data-setup-area)');
+    ok(locked.every((s) => tileIds(s).length === 0), 'a locked area shows no tiles');
+    const admin = b.home.querySelector('section.grp[data-group="admin"]');
+    ok(admin && !admin.classList.contains('grp-locked'), 'Administration is open');
+    const live = tileIds(admin), lockedTiles = admin.querySelectorAll('.locked-tile');
+    ok(live.indexOf('document-navigator') >= 0 && live.indexOf('personal-information') >= 0,
+      'Administration\'s first-run tiles are live (Document Navigator, Personal Information): ' + live.join(','));
+    ok(lockedTiles.length > 0 && live.indexOf('team-access') < 0, 'the rest of Administration stays locked (partial): ' + lockedTiles.length + ' locked');
+    ok(!!b.doc.getElementById('tars-firstrun'), 'the first-run setup entry is shown');
+  }
+
+  section('3. explored -> all 9 unlocked');
+  {
+    const b = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
+    eq(groupIds(b), groupsWithLayers, 'all 9 areas drawn');
+    eq(b.home.querySelectorAll('section.grp-locked').length, 0, 'none is locked');
+    eq(b.home.querySelectorAll('.locked-tile').length, 0, 'no locked tiles');
+    ok(lassos(b).every((s) => s.querySelector('.grp-toggle')), 'every area has its open/close header');
+    const drawn = tileIds(b.home);
+    ok(['team-access', 'deal-analyzer', 'rent-roll', 'capital-rules'].every((t) => drawn.indexOf(t) >= 0),
+      'tiles from every kind of area are drawn (' + drawn.length + ' tiles)');
+    ok(drawn.indexOf('investor-reporting') < 0, 'a tile the account is not entitled to is not drawn');
+  }
+
+  section('4. field role with a scope -> one tile, no TARS button');
+  {
+    const scope = 'maintenance';
+    const b = await makeBoard({ session: { name: 'Field user', role: 'field', scope, demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
+    eq(groupIds(b), ['build'], 'only the scoped tile\'s area is drawn');
+    eq(tileIds(b.home), [scope], 'exactly the one scoped tile');
+    eq(b.doc.getElementById('tars-btn').style.display, 'none', 'the global TARS button is hidden');
+    ok(!b.doc.getElementById('tars-firstrun'), 'no setup entry for a field role');
+    // FINDING (reported, not changed here): on a first run a field user's one area is drawn LOCKED behind "click to set
+    // up", and the field role is never shown the "explore on my own" entry — the one-job user must run area setup to
+    // reach the one tile. Pinned as today's behaviour so a fix shows up as a deliberate change to this arm.
+    const fresh = await makeBoard({ session: { name: 'Field user', role: 'field', scope, demo: true, tenant: 'demo' } });
+    eq(groupIds(fresh), ['build'], 'first run: still only the scoped area');
+    eq(tileIds(fresh.home), [], 'first run: the scoped area is locked, so its tile is not drawn (finding)');
+    ok(!!fresh.home.querySelector('[data-setup-area="build"]'), 'first run: the locked area offers its setup');
+  }
+
+  section('5. member -> the whole board; access is per company and enforced by the server (W1-12, TD-101)');
+  {
+    // Wave 1 integration: W1-12 retired the per-tile guess. A member's access is per COMPANY (the server's
+    // entity grants); every tile shows only the granted companies' rows, so the board hides no area on a guess.
+    const access = { sections: ['legal'], tiles: ['rent-roll'] };
+    const b = await makeBoard({ session: { name: 'Member', role: 'member', access, demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
+    const owner = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
+    eq(tileIds(b.home), tileIds(owner.home), 'a member sees the same tiles as the owner, not a guessed subset');
+    eq(groupIds(b), groupIds(owner), 'and the same areas');
+  }
+
+  section('6. the access fact: a new account\'s owner gets the create card; a refused member gets the frozen words');
+  {
+    const owner = await makeBoard({
+      session: { name: 'owner', role: 'owner', contact: ME, supabase: true, tenant: 'demo' },
+      token: { sub: 'u-owner', email: ME }, storage: { fl_explored: 'true' },
+      api: (m, p) => p === '/api/entities' ? { ok: true, status: 200, data: [] }
+        : p === '/api/team' ? { ok: true, status: 200, data: [{ id: 'u-owner', email: ME, active: true, status: 'active' }] }
+        : { ok: false, status: 503, data: null },
+    });
+    ok(owner.calls.indexOf('GET /api/entities') >= 0 && owner.calls.indexOf('GET /api/team') >= 0, 'the company list and the roster were read');
+    ok(!!owner.doc.getElementById('newop-card'), '#newop-card: "Create your first company" is offered');
+    ok(!owner.doc.getElementById('access-note'), 'no no-access note for the owner of an empty account');
+
+    const member = await makeBoard({
+      session: { name: 'member', role: 'owner', contact: 'member.rivergate@example.test', supabase: true, tenant: 'demo' },
+      token: { sub: 'u-member', email: 'member.rivergate@example.test' }, storage: { fl_explored: 'true' },
+      api: (m, p) => p === '/api/entities' ? { ok: false, status: 403, data: { detail: 'No entity access granted' } } : { ok: false, status: 503, data: null },
+    });
+    ok(!member.doc.getElementById('newop-card'), 'a refused member is never offered the create card');
+    const note = member.doc.getElementById('access-note');
+    const text = note ? note.textContent : '';
+    ok(text.indexOf('You don’t have access to any companies yet.') >= 0 && text.indexOf('Ask the owner of this account to give you access.') >= 0,
+      'the frozen no-access words are shown: ' + JSON.stringify(text));
+  }
+
+  section('7. the brief stays empty while ai.live is false');
+  {
+    const lines = { live: false, attention: [{ t: 'Sample attention line', d: 'x' }], brief: [{ t: 'Sample brief line', d: 'y' }] };
+    const b = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' },
+      tenant: { ai_summary: Object.assign({}, TENANT.ai_summary, lines) } });
+    const brief = b.home.querySelector('section.grp[data-group="brief"]');
+    ok(!!brief, 'the Daily Brief area is drawn');
+    eq(brief ? brief.querySelectorAll('.brief-item').length : -1, 0, 'no brief item while the brief is not live, even with lines configured');
+    ok(brief && !!brief.querySelector('#brief-gate-note'), 'the honest "goes live once wired" note is shown');
+    eq(TENANT.ai_summary.live, false, 'the shipped tenant config has the brief switched off');
+
+    const on = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' },
+      tenant: { ai_summary: Object.assign({}, TENANT.ai_summary, lines, { live: true }) } });
+    const items = all(on.home, 'section.grp[data-group="brief"] .brief-item');
+    eq(items.map((i) => i.querySelector('.bi-t').textContent), ['Sample attention line', 'Sample brief line'],
+      'positive control: with live on, the configured lines render (the empty brief above is the gate, not a broken render)');
+    ok(!on.home.querySelector('#brief-gate-note'), 'and the gate note goes');
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('  FAIL: harness error: ' + (e && e.stack || e)); process.exit(1); });

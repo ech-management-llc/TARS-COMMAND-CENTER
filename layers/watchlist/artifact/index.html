@@ -111,7 +111,7 @@
     .then(function(r){ if(!r.ok) throw 0; return r.json(); })
     .then(function(d){ PROPS=d.properties||[]; if(!PROPS.length) throw 0; render(); })
     .catch(function(){
-      document.getElementById('gates').innerHTML='<div class="muted small">Awaiting property record — shared source not reachable.</div>';
+      document.getElementById('gates').innerHTML='<div class="muted small">No properties yet. Add one in Properties and its checks appear here.</div>';
       document.getElementById('wl-rows').innerHTML='';
     });
 </script>

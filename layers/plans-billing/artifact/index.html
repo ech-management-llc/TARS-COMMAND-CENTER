@@ -11,14 +11,13 @@
   <div class="art-head">💳 Plans &amp; Billing</div>
 
   <div class="preview-banner">
-    <b>How you pay ECH:</b> a cheap <b>Foundation</b> base + purchasable layers. Buying a layer turns it on for your command center (flips its entitlement). Billing uses Stripe — <b>charges are stubbed in this build (demo — no real charge)</b>.
+    <b>How you pay ECH:</b> a <b>Foundation</b> base plus the layers you add. <b>Online payment is not turned on yet</b>, so nothing on this page charges a card. To add a layer, send a request below and ECH sets it up for your account.
   </div>
 
   <div class="ruleg">
-    <div class="rule rg"><div class="rn">PLAN</div><div class="rv" style="font-size:15px">Foundation</div><div class="rt">+ your layers</div></div>
-    <div class="rule"><div class="rn">LAYERS ON</div><div class="rv" id="o-count">—</div><div class="rt">active</div></div>
-    <div class="rule rg"><div class="rn">MONTHLY</div><div class="rv" id="o-total">—</div><div class="rt">sample pricing</div></div>
-    <div class="rule rg"><div class="rn">STATUS</div><div class="rv" style="font-size:15px">Active</div><div class="rt">demo</div></div>
+    <div class="rule rg"><div class="rn">LAYERS ON</div><div class="rv" id="o-count">—</div><div class="rt">on your account</div></div>
+    <div class="rule"><div class="rn">MORE LAYERS</div><div class="rv" id="o-market">—</div><div class="rt">you can request</div></div>
+    <div class="rule"><div class="rn">ONLINE PAYMENT</div><div class="rv" style="font-size:15px">Not on yet</div><div class="rt">nothing is charged here</div></div>
   </div>
 
   <div class="card">
@@ -27,72 +26,97 @@
   </div>
 
   <div class="card" id="marketplace-card">
-    <div class="section-label" id="marketplace">MARKETPLACE — ADD A LAYER</div>
-    <div class="small muted">Pick the layers your business needs. One tap turns it on (demo — no real charge).</div>
+    <div class="section-label" id="marketplace">ADD A LAYER</div>
+    <div class="small muted">Pick a layer and send a request. ECH reads every request and gets back to you. Nothing turns on and nothing is charged until ECH sets it up for your account.</div>
     <div class="card flush" style="margin-top:8px"><table><tbody id="market"><tr><td class="muted">loading…</td></tr></tbody></table></div>
-    <div class="wire-note" id="buynote">Each purchase flips that layer’s entitlement ON and it appears on your home immediately.</div>
+    <div class="wire-note" id="buynote" role="status" aria-live="polite"></div>
   </div>
 
   <div class="card">
     <div class="section-label">INVOICES</div>
-    <div class="small muted">No invoices in this demo. Live build: itemized by layer, downloadable, paid via Stripe. <b>No charge runs without explicit approval.</b></div>
+    <div class="small muted">No invoices yet. Online payment is not turned on, so there is nothing to bill here.</div>
   </div>
 
-  <div class="wire-note" style="text-align:center">Modular licensing — layers are the purchasable unit. Pricing is illustrative. This is PRODUCT billing (you → ECH), not tenant rent.</div>
+  <div class="wire-note" style="text-align:center">This is what you pay ECH for the Command Center, not your tenants' rent.</div>
 </div>
 
 <script>
-  // tcc_entitlements stays under its plain name on purpose (TD-264): the board (app.js, Entitlement.overrides)
-  // reads the same plain key to decide which layers show on the home screen, so keying it here alone would hide
-  // purchases from the board. It is a demo purchase stub (no real charge); key both sides together, in one change.
-  var ENT_KEY = 'tcc_entitlements';
-  var BASE = 15;                 // Foundation base (sample $/mo)
-  var TIER = { L0:0, L1:15, L2:15, L3:15 };  // sample add-on $/mo by tier
-  function ents(){ try { return JSON.parse(localStorage.getItem(ENT_KEY)||'{}'); } catch(e){ return {}; } }
-  function isOwned(l){ return l.entitled !== false || ents()[l.id] === true; }
-  function priceOf(l){ return (typeof l.price === 'number') ? l.price : (TIER[l.tier]||0); }
-  function money(n){ return n? '$'+n : 'included'; }
+(function(){
+  'use strict';
+  // W1-13: no free browser-side grants. This page used to flip a layer ON by writing
+  // localStorage 'tcc_entitlements' (anyone could switch on any locked layer for free). It now
+  // shows only what the registry says is on, and "Request this layer" files a request with ECH
+  // (POST /api/feedback, severity 'idea', context 'add-layer'). Any grant an older build left in
+  // this browser is removed here so the board stops honouring it.
+  var OLD_GRANT_KEY = 'tcc_entitlements';
+  var hadOldGrant = false;
+  try { hadOldGrant = localStorage.getItem(OLD_GRANT_KEY) !== null; localStorage.removeItem(OLD_GRANT_KEY); } catch(e){}
+  // The board re-draws its home on 'tcc:purchase'; ask it to, so a removed grant's tile goes away.
+  // Same origin only: the board shell is this site, and no other window gets the message.
+  if (hadOldGrant){
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type:'tcc:purchase', layer:null }, window.location.origin); } catch(e){}
+  }
+
+  var LAYERS = [];
+  var requested = {};   // layer id -> true once ECH has the request (this visit)
+
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function isOwned(l){ return l.entitled !== false; }
+  function byId(id){ for (var i=0;i<LAYERS.length;i++){ if (LAYERS[i].id === id) return LAYERS[i]; } return null; }
+  function note(text){ var n = document.getElementById('buynote'); if (n) n.textContent = text; }
 
   function render(layers){
+    LAYERS = layers;
     var real = layers.filter(function(l){ return l.kind!=='add' && l.status_rules!=='soon' && l.group; });
     var owned = real.filter(isOwned);
     var market = real.filter(function(l){ return !isOwned(l); });
 
-    // owned table (add-ons priced; base layers "included")
     document.getElementById('owned').innerHTML = owned.map(function(l){
-      var p = priceOf(l);
-      return '<tr><td>'+esc(l.icon)+' '+esc(l.title)+'</td><td><span class="tag b-green">on</span></td><td style="text-align:right">'+(p?('$'+p+'/mo'):'included')+'</td></tr>';
+      return '<tr><td>'+esc(l.icon)+' '+esc(l.title)+'</td><td style="text-align:right"><span class="tag b-green">on</span></td></tr>';
     }).join('') || '<tr><td class="muted">none</td></tr>';
 
-    // marketplace table (locked → Add)
     document.getElementById('market').innerHTML = market.length ? market.map(function(l){
-      var p = priceOf(l);
+      var done = requested[l.id] === true;
       return '<tr><td>'+esc(l.icon)+' '+esc(l.title)+'<div class="small muted">'+esc(l.desc||'')+'</div></td>'+
-        '<td style="text-align:right">'+(p?('$'+p+'/mo'):'free')+'</td>'+
-        '<td style="text-align:right"><button class="btn primary" data-buy="'+esc(l.id)+'">Add</button></td></tr>';
-    }).join('') : '<tr><td class="muted">You already have every available layer. 🎉</td></tr>';
+        '<td style="text-align:right"><button type="button" class="btn primary" data-req="'+esc(l.id)+'"'+(done?' disabled':'')+'>'+
+        (done ? 'Requested' : 'Request this layer')+'</button></td></tr>';
+    }).join('') : '<tr><td class="muted">You already have every layer there is today.</td></tr>';
 
-    // totals
-    var total = BASE + owned.reduce(function(s,l){ return s + priceOf(l); }, 0);
     document.getElementById('o-count').textContent = owned.length;
-    document.getElementById('o-total').textContent = '$'+total;
+    document.getElementById('o-market').textContent = market.length;
 
-    // wire Add buttons
-    [].forEach.call(document.querySelectorAll('[data-buy]'), function(btn){
-      btn.onclick = function(){ buy(btn.getAttribute('data-buy'), layers); };
+    [].forEach.call(document.querySelectorAll('[data-req]'), function(btn){
+      btn.onclick = function(){ requestLayer(btn.getAttribute('data-req'), btn); };
     });
   }
 
-  function buy(id, layers){
-    // Stripe stub — demo, no real charge
-    var o = ents(); o[id] = true;
-    try { localStorage.setItem(ENT_KEY, JSON.stringify(o)); } catch(e){}
-    document.getElementById('buynote').innerHTML = '<b style="color:var(--green)">Added (demo — no real charge).</b> Stripe checkout is stubbed in this build; the layer is now ON and appears on your home.';
-    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type:'tcc:purchase', layer:id }, '*'); } catch(e){}
-    render(layers);  // re-render: the layer moves from marketplace to owned
+  function requestLayer(id, btn){
+    var l = byId(id);
+    if (!l || isOwned(l) || requested[id]) return Promise.resolve(false);
+    if (!window.flFeedback || !window.flApi || !flApi.authed()){
+      note('Sign in to the Command Center to send a request.');
+      return Promise.resolve(false);
+    }
+    btn.disabled = true; btn.textContent = 'Sending…'; note('');
+    return Promise.resolve(flFeedback.submit({
+      severity: 'idea',
+      context: 'add-layer',
+      body: 'Please add the "' + String(l.title||id) + '" layer to my account. (layer id: ' + id + ')',
+      route: 'plans-billing#marketplace'
+    })).then(function(res){ return res; }, function(){ return null; }).then(function(res){
+      if (res && res.id){
+        requested[id] = true;
+        btn.textContent = 'Requested';
+        note('Request sent for ' + String(l.title||id) + '. ECH will get back to you. Nothing was charged.');
+        return true;
+      }
+      btn.disabled = false; btn.textContent = 'Request this layer';
+      var expired = !!(window.flApi && flApi.authExpired && flApi.authExpired());
+      note(expired ? 'Your session expired. Sign in again, then send the request.'
+                   : 'Could not send the request just now. Nothing was charged. Try again.');
+      return false;
+    });
   }
-
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 
   fetch('../../../config/layers.json', {cache:'no-store'})
     .then(function(r){ return r.json(); })
@@ -102,7 +126,8 @@
         var m = document.getElementById('marketplace'); if (m) m.scrollIntoView({behavior:'smooth', block:'start'});
       }
     })
-    .catch(function(){ document.getElementById('market').innerHTML='<tr><td class="muted">Could not load the layer catalog.</td></tr>'; });
+    .catch(function(){ document.getElementById('market').innerHTML='<tr><td class="muted">Could not load the layer list.</td></tr>'; });
+})();
 </script>
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
