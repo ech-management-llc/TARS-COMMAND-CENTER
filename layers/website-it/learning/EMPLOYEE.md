@@ -16,8 +16,12 @@ Listings + the availability feed + social posts.
 - **rent-roll** — what's vacant
 
 ## Who I talk to (outputs / notifies)
-- **inbox** — availability feed powers lead auto-match
+- **inbox** — availability feed for lead matching — not built yet (nothing feeds the Inbox today)
 - **(X/Facebook/Instagram/Apartments.com/Zillow)** — syndication — connector deferred
+
+## What is true today
+- Listings are live records in FL (`/api/listings`): Draft, Published, Archived. Published marks a listing in FL only; nothing is posted to the website or any outside site.
+- Website publishing (W5-10) and syndication (no workstream yet) are not built and stay off.
 
 ## Approval gate
 Publishing + posting are owner-gated (draft-for-approval).

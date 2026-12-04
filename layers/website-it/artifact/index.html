@@ -6,81 +6,615 @@
 <title>Website &amp; IT — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-  .ph{height:84px;background:var(--surf2);border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:11px;text-align:center;flex-direction:column;gap:3px}
-  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-  .estimate{display:inline-block;background:var(--yellowbg);border:1px solid var(--yellowln);color:var(--yellow);font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px}
-  @media(max-width:560px){ .grid3{grid-template-columns:1fr 1fr} }
+  .wi-row{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;background:var(--surf2)}
+  .wi-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .wi-row-head b{font-size:13px}
+  .wi-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .wi-acts .btn{padding:5px 10px;font-size:11px}
+  .wi-group{margin-top:12px}
+  .wi-group:first-child{margin-top:0}
+  .wi-msg{font-size:12px;margin-top:8px;min-height:16px;line-height:1.5}
+  .wi-ok{color:var(--green);font-weight:700}
+  .wi-err{color:var(--red);font-weight:700}
+  .wi-field{display:flex;flex-direction:column}
+  .wi-field.full{grid-column:1 / -1}
+  .wi-field input,.wi-field select,.wi-field textarea{width:100%;box-sizing:border-box}
+  .wi-hint{font-size:10.5px;color:var(--dim);margin-top:3px;line-height:1.4}
+  .wi-photos{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+  .wi-photo{width:92px;border:1px solid var(--line);border-radius:8px;padding:4px;background:var(--surf2);text-align:center;font-size:10.5px;color:var(--dim)}
+  .wi-photo img{width:100%;height:60px;object-fit:cover;border-radius:4px;display:block;background:var(--surf)}
+  .wi-photo .btn{padding:2px 8px;font-size:10px;margin-top:4px}
+  .wi-summary{font-size:12px;color:var(--mut);margin-bottom:10px}
+  @media(max-width:560px){ .fgrid{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
-<div class="art-wrap">
+<div class="art-wrap" id="wi-root">
   <div class="art-head">🌐 Website &amp; IT</div>
 
   <div class="preview-banner">
-    <b>PREVIEW.</b> Linked to <b>ech-website → echmanagement.services</b>. Update the live site by clicks or conversation. Publishing a listing updates the availability feed the <b>Inbox lead-matcher</b> reads — Website ↔ Inbox is one pipeline. Connectors (site repo, image/AI-staging model, 360 generator, syndication) aren't wired yet.
+    <b>Your listings, saved in Foundation Layer.</b> Create a listing for a property, edit it, and move it
+    between <b>Draft</b>, <b>Published</b> and <b>Archived</b>. Marking a listing Published records it here
+    only: <b>nothing is posted to your website or any outside site yet.</b>
   </div>
 
-  <div class="card">
-    <div class="section-label">NEW / UPDATE LISTING</div>
+  <div class="card" id="wi-state" style="display:none"><div class="small" id="wi-state-body"></div></div>
+
+  <div class="card" id="wi-list-card" style="display:none">
+    <div class="row-sb"><div class="section-label" style="margin:0">LISTINGS</div>
+      <button class="btn" type="button" data-act="new">+ New listing</button></div>
+    <div class="wi-msg" id="wi-msg"></div>
+    <div id="wi-list"></div>
+  </div>
+
+  <div class="card" id="wi-form-card" style="display:none">
+    <div class="section-label" id="wi-form-title">NEW LISTING</div>
     <div class="fgrid">
-      <div><label>Address</label><input value="102 Remington, Mabank TX"></div>
-      <div><label>Status</label><input value="Available ~1 mo"></div>
-      <div><label>Beds / baths</label><input value="4 / 2"></div>
-      <div><label>Rent</label><input value="$1,900/mo"></div>
-    </div>
-    <div class="section-label" style="margin-top:12px">PHOTOS → AI STAGE → 360</div>
-    <div class="grid3">
-      <div class="ph">📷 drop photos</div>
-      <div class="ph" style="border-color:var(--yellowln)">✨ AI-staged<br><span class="estimate">declutter · light · virtual furniture</span></div>
-      <div class="ph" style="border-color:var(--greenln)">🌀 360 walkthrough</div>
+      <div class="wi-field full"><label for="wi-prop">Property</label>
+        <select id="wi-prop"></select>
+        <div class="wi-hint" id="wi-prop-hint"></div></div>
+      <div class="wi-field"><label for="wi-unit">Unit</label>
+        <select id="wi-unit"></select>
+        <div class="wi-hint" id="wi-unit-hint"></div></div>
+      <div class="wi-field"><label for="wi-unit-label">Unit label (optional)</label>
+        <input id="wi-unit-label" placeholder="e.g. 2B">
+        <div class="wi-hint">Filled from the unit when you pick one and leave this blank.</div></div>
+      <div class="wi-field full"><label for="wi-headline">Headline</label>
+        <input id="wi-headline" placeholder="e.g. Bright two-bedroom near the river"></div>
+      <div class="wi-field"><label for="wi-rent">Asking rent per month ($)</label>
+        <input id="wi-rent" inputmode="decimal" placeholder="blank = not set">
+        <div class="wi-hint" id="wi-rent-hint"></div></div>
+      <div class="wi-field"><label for="wi-date">Available from</label>
+        <input id="wi-date" type="date"></div>
+      <div class="wi-field full"><label for="wi-status">Status</label>
+        <select id="wi-status">
+          <option value="draft">Draft</option>
+          <option value="published">Published (in FL only)</option>
+          <option value="archived">Archived</option>
+        </select>
+        <div class="wi-hint" id="wi-status-hint"></div></div>
+      <div class="wi-field full"><label for="wi-notes">Notes (optional)</label>
+        <textarea id="wi-notes" rows="2"></textarea></div>
+      <div class="wi-field full"><label for="wi-photo-file">Photos</label>
+        <input id="wi-photo-file" type="file" accept="image/*" multiple>
+        <div class="wi-hint">Photos upload to your documents right away and are attached to this listing when you save it.</div>
+        <div class="wi-photos" id="wi-photos"></div></div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button class="btn primary" onclick="publish()">⬆ Publish to website</button>
-      <button class="btn" onclick="note('preview','Live build: opens the staged listing preview before it goes live.')">Preview</button>
+      <button class="btn primary" type="button" id="wi-save" data-act="save">Save listing</button>
+      <button class="btn" type="button" id="wi-cancel" data-act="cancel" style="display:none">Cancel editing</button>
     </div>
-    <div class="wire-note" id="pubnote">One-button publish updates echmanagement.services AND the availability feed <button class="xref" type="button" onclick="flOpen('inbox')" title="Open Inbox — listing leads land here">Inbox</button> reads for lead-matching.</div>
+    <div class="wi-msg" id="wi-form-msg"></div>
   </div>
 
   <div class="card">
-    <div class="row-sb"><div class="section-label" style="margin:0">SOCIAL SYNDICATION</div><span class="estimate">AI writes per-channel copy + picks photo</span></div>
+    <div class="section-label">OUTSIDE SITES (SYNDICATION)</div>
     <div class="card flush" style="margin-top:8px">
-      <table>
-        <tr><th>CHANNEL</th><th>STATUS</th><th>LINKS TO</th></tr>
-        <tr><td>Zillow</td><td><span class="tag b-green">posted</span></td><td>listing + 360</td></tr>
-        <tr><td>Apartments.com</td><td><span class="tag b-green">posted</span></td><td>listing + 360</td></tr>
-        <tr><td>Facebook</td><td><span class="tag b-yellow">draft</span></td><td>listing + 360</td></tr>
-        <tr><td>Instagram</td><td><span class="tag b-yellow">draft</span></td><td>listing + 360</td></tr>
-        <tr><td>X</td><td><span class="tag b-gray">off</span></td><td>—</td></tr>
-      </table>
+      <table id="wi-syn"></table>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-      <button class="btn" onclick="note('syn','Live build: AI drafts per-channel copy + picks the lead photo; each post links to the listing + 360 tour. You approve, then it posts via the syndication connector.')">Syndicate / update enabled channels</button>
-      <button class="btn" onclick="note('syn','Live build: when a unit is rented, listings are pulled from every channel automatically.')">Pull listings (rented)</button>
-    </div>
-    <div class="wire-note" id="synnote">Configurable per channel. Each post links back to the listing + 360 tour; status tracked here; listings pulled when rented.</div>
+    <div class="wire-note" id="wi-syn-note"></div>
   </div>
 
   <div class="card">
-    <div class="section-label">SOCIAL PROFILE LINKS (shown on the website)</div>
-    <div class="fgrid">
-      <div><label>Facebook</label><input value="facebook.com/echmanagement"></div>
-      <div><label>Instagram</label><input value="instagram.com/echmanagement"></div>
+    <div class="section-label">SOCIAL PROFILE LINKS</div>
+    <div class="fgrid" id="wi-profile"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn" type="button" data-act="profile-save">Save links</button>
     </div>
-    <div class="wire-note">These are the profile links the public site displays — managed here, pushed to the site on save.</div>
+    <div class="wi-msg" id="wi-profile-msg"></div>
+    <div class="wire-note">Saved to your account. Your public website does not show these yet: putting them on the site waits on website publishing, which is not built.</div>
   </div>
-
-  <div class="wire-note" style="text-align:center;margin-top:14px">Website ↔ Inbox = one pipeline · syndication via platform APIs or Buffer/Hootsuite/Zapier. Sample data.</div>
 </div>
 
-<script>
-  // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function note(id,msg){ var el=document.getElementById(id==='preview'||id==='publish'?'pubnote':'synnote'); if(el) el.textContent=msg; }
-  function publish(){ document.getElementById('pubnote').innerHTML='<b style="color:var(--green)">Published (preview).</b> Live build: writes the listing to echmanagement.services and updates the availability feed → the Inbox lead-matcher can now match prospects to 102 Remington.'; }
-</script>
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script>
+/* Website & IT — listings on /api/listings (W2-29). Everything the page shows comes from the API or from what
+   the person typed; nothing is made up. Marking a listing Published changes the record in FL only. */
+(function () {
+  'use strict';
+  var STATUSES = ['draft', 'published', 'archived'];
+  var STATUS_LABEL = { draft: 'Draft', published: 'Published in FL', archived: 'Archived' };
+  var GROUP_LABEL = { draft: 'DRAFTS', published: 'PUBLISHED (IN FL ONLY)', archived: 'ARCHIVED' };
+  var STATUS_TAG = { draft: 'b-yellow', published: 'b-green', archived: 'b-gray' };
+  var PUBLISH_NOTE = 'Published marks the listing in FL only. Nothing is posted to your website or any outside site yet.';
+  var SYN_NOTE = 'Not connected. Posting listings to outside sites is not built, so nothing is sent anywhere.';
+  var UNIT_NOTE = 'Linking a listing to a unit needs a database update that has not been applied yet. Use the unit label for now.';
+  var CHANNELS = ['Zillow', 'Apartments.com', 'Facebook', 'Instagram', 'X'];
+  var PROFILE_KEY = 'website_profile', PROFILE_LS = 'fl_website_profile_v1';
+  var PROFILE_FIELDS = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['x', 'X'], ['youtube', 'YouTube'], ['website', 'Website']];
+  var PHOTO_KIND = 'listing_photo', MAX_PHOTOS = 30;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function $(id) { return document.getElementById(id); }
+  function authed() { return !!(window.flApi && flApi.authed && flApi.authed()); }
+  function api(method, path, body) {
+    if (!window.flApi || !flApi.callX) return Promise.resolve({ ok: false, status: 0, data: null });
+    return flApi.callX(method, path, body);
+  }
+
+  var Listings = {
+    list: function () { return api('GET', '/api/listings'); },
+    meta: function () { return api('GET', '/api/listings/meta'); },
+    create: function (b) { return api('POST', '/api/listings', b); },
+    update: function (id, b) { return api('PATCH', '/api/listings/' + encodeURIComponent(id), b); },
+    del: function (id) { return api('DELETE', '/api/listings/' + encodeURIComponent(id)); },
+    properties: function () { return api('GET', '/api/properties'); },
+    units: function (pid) { return api('GET', '/api/units?property_id=' + encodeURIComponent(pid)); },
+  };
+
+  var S = { listings: [], props: [], propById: {}, units: [], unitsFor: null, meta: null, role: '',
+            editing: null, photos: [], confirmDel: null, loaded: false };
+
+  // ── pure helpers (tested in tests/w2_29_website_it.test.js) ──
+  function groupByStatus(rows) {
+    var g = { draft: [], published: [], archived: [] };
+    (rows || []).forEach(function (r) { if (r && g[r.status]) g[r.status].push(r); });
+    return g;
+  }
+  function rentText(v, role) {
+    if (v == null || v === '') {
+      return (role === 'owner' || role === 'genesis') ? 'Asking rent not set'
+        : 'Asking rent not set, or hidden for your access level';
+    }
+    var n = Number(v);
+    if (!isFinite(n)) return 'Asking rent not set';
+    return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 }) + '/mo';
+  }
+  function normalizeUrl(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return { value: '' };
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
+    var u;
+    try { u = new URL(s); } catch (e) { return { error: 'is not a web address' }; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'must be a web address (https://...)' };
+    if (!u.hostname || u.hostname.indexOf('.') < 0) return { error: 'is not a web address' };
+    return { value: u.href };
+  }
+  function detailText(d) {
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d)) {
+      return d.map(function (x) {
+        var where = (x && x.loc && x.loc.length) ? String(x.loc[x.loc.length - 1]).replace(/_/g, ' ') : '';
+        var msg = String((x && x.msg) || '').replace(/^Value error, /, '');
+        return (where && where !== 'body' ? where + ': ' : '') + msg;
+      }).filter(Boolean).join('; ');
+    }
+    return '';
+  }
+  function errorText(r) {
+    var status = r ? r.status : 0;
+    var detail = detailText(r && r.data && r.data.detail);
+    if (detail.length > 300) detail = detail.slice(0, 300) + '…';
+    if (status === 0) {
+      return authed() ? 'Foundation Layer did not answer. Check your connection and try again.'
+        : 'You are signed out. Sign in to the Command Center, then try again.';
+    }
+    if (status === 401) return 'Your session expired. Sign in to the Command Center again, then try again.';
+    if (status === 403) return 'Your access does not let you make this change.' + (detail ? ' (' + detail + ')' : '');
+    if (status === 404) return 'Not found: it may have been removed, or it is outside your access.' + (detail ? ' (' + detail + ')' : '');
+    if (status === 409) return 'That conflicts with a record that already exists.';
+    if (status === 422) return 'Please check the form: ' + (detail || 'one of the values is not valid.');
+    if (status === 503) return detail || 'This needs a database update that has not been applied yet.';
+    return 'Something went wrong on our side (status ' + status + '). Try again shortly.';
+  }
+  function sameList(a, b) { return JSON.stringify(a || []) === JSON.stringify(b || []); }
+  function photoIds(row) {
+    var d = row && row.details;
+    return (d && Array.isArray(d.photo_document_ids)) ? d.photo_document_ids.slice() : [];
+  }
+
+  // The request body for a save. `form` = the raw field values; `orig` = the listing being edited (null on create).
+  // On edit only CHANGED fields are sent, so a field the caller cannot see (an asking rent hidden for their access
+  // level shows blank) is never cleared by saving something else.
+  function buildPayload(form, orig, propById) {
+    var headline = String(form.headline || '').trim();
+    if (!form.property_id) return { error: 'Pick the property this listing is for.' };
+    if (!headline) return { error: 'Give the listing a headline.' };
+    var rentRaw = String(form.rent == null ? '' : form.rent).replace(/[$,\s]/g, '');
+    var rent = null;
+    if (rentRaw !== '') {
+      rent = Number(rentRaw);
+      if (!isFinite(rent) || rent < 0) return { error: 'Asking rent must be a number, like 1850.' };
+    }
+    var full = {
+      property_id: form.property_id,
+      unit_id: form.unit_id || null,
+      unit_label: String(form.unit_label || '').trim() || null,
+      headline: headline,
+      available_date: form.available_date || null,
+      status: STATUSES.indexOf(form.status) >= 0 ? form.status : 'draft',
+      notes: String(form.notes || '').trim() || null,
+    };
+    var prop = propById[form.property_id];
+    var photos = (form.photos || []).slice(0, MAX_PHOTOS);
+    if (!orig) {
+      var body = {};
+      Object.keys(full).forEach(function (k) { if (full[k] !== null) body[k] = full[k]; });
+      if (rent !== null) body.rent_asking = rent;
+      if (prop && prop.entity_code) body.entity_code = prop.entity_code;
+      if (photos.length) body.details = { photo_document_ids: photos };
+      return { body: body };
+    }
+    var patch = {};
+    Object.keys(full).forEach(function (k) {
+      var was = orig[k] == null ? null : orig[k];
+      if (k === 'available_date' && was) was = String(was).slice(0, 10);
+      if (String(full[k]) !== String(was)) patch[k] = full[k];
+    });
+    if (String(form.rent == null ? '' : form.rent).trim() !== String(form.rent_initial == null ? '' : form.rent_initial).trim()) {
+      patch.rent_asking = rent;
+    }
+    if (patch.property_id) patch.entity_code = (prop && prop.entity_code) || null;
+    if (!sameList(photos, photoIds(orig))) {
+      var details = {};
+      var od = orig.details || {};
+      Object.keys(od).forEach(function (k) { details[k] = od[k]; });
+      details.photo_document_ids = photos;
+      patch.details = details;
+    }
+    return { body: patch };
+  }
+
+  // ── rendering ──
+  function showState(html) {
+    var box = $('wi-state');
+    if (!box) return;
+    if (!html) { box.style.display = 'none'; return; }
+    $('wi-state-body').innerHTML = html;
+    box.style.display = 'block';
+  }
+  function signedOutHtml() {
+    if (window.flApi && flApi.authExpired && flApi.authExpired()) {
+      return '<b>Your session expired.</b> Sign in to the Command Center again to see and edit listings.';
+    }
+    return '<b>Sign in to see your listings.</b> Listings are saved to your account in Foundation Layer, not in this browser.';
+  }
+  function propLabel(pid) {
+    var p = S.propById[pid];
+    return p ? (p.address || p.name || 'Property') : 'A property outside your list';
+  }
+  function setMsg(id, html) { var el = $(id); if (el) el.innerHTML = html || ''; }
+
+  function rowHtml(r) {
+    var bits = [esc(propLabel(r.property_id))];
+    if (r.unit_label) bits.push('Unit ' + esc(r.unit_label));
+    bits.push(esc(rentText(r.rent_asking, S.role)));
+    if (r.available_date) bits.push('Available ' + esc(String(r.available_date).slice(0, 10)));
+    var n = photoIds(r).length;
+    bits.push(n ? n + ' photo' + (n === 1 ? '' : 's') : 'No photos');
+    var id = esc(r.id), acts = [];
+    acts.push('<button class="btn" type="button" data-act="edit" data-id="' + id + '">Edit</button>');
+    if (r.status === 'draft') {
+      acts.push('<button class="btn" type="button" data-act="status" data-status="published" data-id="' + id + '">Mark published in FL</button>');
+      acts.push('<button class="btn" type="button" data-act="status" data-status="archived" data-id="' + id + '">Archive</button>');
+    } else if (r.status === 'published') {
+      acts.push('<button class="btn" type="button" data-act="status" data-status="draft" data-id="' + id + '">Back to draft</button>');
+      acts.push('<button class="btn" type="button" data-act="status" data-status="archived" data-id="' + id + '">Archive</button>');
+    } else {
+      acts.push('<button class="btn" type="button" data-act="status" data-status="draft" data-id="' + id + '">Restore to draft</button>');
+    }
+    var confirming = S.confirmDel === String(r.id);
+    acts.push('<button class="btn" type="button" data-act="del" data-id="' + id + '">' + (confirming ? 'Click again to delete for good' : 'Delete') + '</button>');
+    return '<div class="wi-row" data-row="' + id + '">'
+      + '<div class="wi-row-head"><b>' + esc(r.headline) + '</b> <span class="tag ' + STATUS_TAG[r.status] + '">' + esc(STATUS_LABEL[r.status]) + '</span></div>'
+      + '<div class="small muted">' + bits.join(' · ') + '</div>'
+      + '<div class="wi-acts">' + acts.join('') + '</div></div>';
+  }
+
+  function renderList() {
+    var g = groupByStatus(S.listings);
+    var total = g.draft.length + g.published.length + g.archived.length;
+    var html = '<div class="wi-summary">' + g.published.length + ' published in FL · ' + g.draft.length + ' draft'
+      + (g.draft.length === 1 ? '' : 's') + ' · ' + g.archived.length + ' archived</div>';
+    if (!total) {
+      html += '<div class="small muted" id="wi-empty">No listings yet. Use the form below to add the first one.</div>';
+    } else {
+      STATUSES.forEach(function (st) {
+        html += '<div class="wi-group" data-group="' + st + '"><div class="section-label">' + GROUP_LABEL[st] + ' (' + g[st].length + ')</div>'
+          + (g[st].length ? g[st].map(rowHtml).join('') : '<div class="small dim">None.</div>') + '</div>';
+      });
+    }
+    $('wi-list').innerHTML = html;
+    $('wi-list-card').style.display = 'block';
+  }
+
+  function renderSyndication() {
+    var rows = '<tr><th>SITE</th><th>STATUS</th></tr>' + CHANNELS.map(function (c) {
+      return '<tr><td>' + esc(c) + '</td><td><span class="tag b-gray">Not connected</span></td></tr>';
+    }).join('');
+    $('wi-syn').innerHTML = rows;
+    $('wi-syn-note').textContent = (S.meta && S.meta.syndication && S.meta.syndication.note) || SYN_NOTE;
+  }
+
+  function unitReady() { return !(S.meta && S.meta.unit_link && S.meta.unit_link.ready === false); }
+
+  function renderPropOptions(selected) {
+    var sel = $('wi-prop');
+    var opts = '<option value="">Pick a property…</option>' + S.props.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.address || p.name || p.id) + '</option>';
+    }).join('');
+    if (selected && !S.propById[selected]) opts += '<option value="' + esc(selected) + '">A property outside your list</option>';
+    sel.innerHTML = opts;
+    sel.value = selected || '';
+    $('wi-prop-hint').textContent = S.props.length ? '' : 'No properties yet. Add one in Property File first, then come back.';
+  }
+
+  function renderUnitOptions(selected, hint) {
+    var sel = $('wi-unit');
+    var opts = '<option value="">No unit</option>' + S.units.map(function (u) {
+      return '<option value="' + esc(u.id) + '">' + esc(u.label) + (u.status ? ' (' + esc(u.status) + ')' : '') + '</option>';
+    }).join('');
+    sel.innerHTML = opts;
+    sel.value = selected || '';
+    sel.disabled = !unitReady() || !!hint;
+    $('wi-unit-hint').textContent = !unitReady() ? ((S.meta.unit_link.note) || UNIT_NOTE) : (hint || '');
+  }
+
+  function loadUnits(pid, selected) {
+    S.units = []; S.unitsFor = pid || null;
+    if (!pid) { renderUnitOptions('', 'Pick a property first.'); return Promise.resolve(); }
+    if (!unitReady()) { renderUnitOptions(''); return Promise.resolve(); }
+    renderUnitOptions('', 'Loading units…');
+    return Listings.units(pid).then(function (r) {
+      if (S.unitsFor !== pid) return;
+      if (r && r.ok && Array.isArray(r.data)) {
+        S.units = r.data;
+        renderUnitOptions(selected, S.units.length ? '' : 'This property has no units on file. Use the unit label.');
+      } else {
+        renderUnitOptions('', 'Units could not be loaded. Use the unit label.');
+      }
+    });
+  }
+
+  function renderPhotos() {
+    var box = $('wi-photos');
+    if (!S.photos.length) { box.innerHTML = '<div class="small dim">No photos yet.</div>'; return; }
+    box.innerHTML = S.photos.map(function (pid, i) {
+      return '<div class="wi-photo"><img alt="Listing photo ' + (i + 1) + '" data-photo="' + esc(pid) + '">'
+        + '<div>Photo ' + (i + 1) + '</div>'
+        + '<button class="btn" type="button" data-act="photo-del" data-idx="' + i + '">Remove</button></div>';
+    }).join('');
+    if (!window.flDocuments || !flDocuments.downloadUrl) return;
+    S.photos.forEach(function (pid) {
+      flDocuments.downloadUrl(pid).then(function (r) {
+        var img = box.querySelector('img[data-photo="' + pid + '"]');
+        if (!img) return;
+        var u = null;
+        try { u = (r && r.ok && r.data && r.data.url) ? new URL(r.data.url) : null; } catch (e) { u = null; }
+        if (u && u.protocol === 'https:') img.src = u.href;
+        else img.alt = 'Photo not available to you';
+      });
+    });
+  }
+
+  function fillForm(row) {
+    S.editing = row || null;
+    S.photos = row ? photoIds(row) : [];
+    S.confirmDel = null;
+    $('wi-form-title').textContent = row ? 'EDIT LISTING' : 'NEW LISTING';
+    $('wi-cancel').style.display = row ? '' : 'none';
+    renderPropOptions(row ? row.property_id : '');
+    $('wi-unit-label').value = (row && row.unit_label) || '';
+    $('wi-headline').value = (row && row.headline) || '';
+    var rent = (row && row.rent_asking != null) ? String(row.rent_asking) : '';
+    $('wi-rent').value = rent;
+    $('wi-rent').setAttribute('data-initial', rent);
+    $('wi-rent-hint').textContent = (row && row.rent_asking == null && S.role !== 'owner' && S.role !== 'genesis')
+      ? 'Blank can mean not set, or hidden for your access level. Leave it blank to keep whatever is saved.' : '';
+    $('wi-date').value = (row && row.available_date) ? String(row.available_date).slice(0, 10) : '';
+    $('wi-status').value = (row && row.status) || 'draft';
+    $('wi-notes').value = (row && row.notes) || '';
+    $('wi-status-hint').textContent = (S.meta && S.meta.publish && S.meta.publish.note) || PUBLISH_NOTE;
+    setMsg('wi-form-msg', '');
+    renderPhotos();
+    $('wi-form-card').style.display = 'block';
+    return loadUnits(row ? row.property_id : '', row ? row.unit_id : '');
+  }
+
+  // A disabled picker (no units on file, units not loaded, or the link not ready) keeps the saved
+  // unit only while the listing stays at its property: after a move the old unit cannot come
+  // along (the API refuses it), so the move clears it.
+  function formUnitId(propId) {
+    if (!$('wi-unit').disabled) return $('wi-unit').value;
+    if (!S.editing || String(propId) !== String(S.editing.property_id)) return '';
+    return S.editing.unit_id || '';
+  }
+
+  function readForm() {
+    var propId = $('wi-prop').value;
+    return {
+      property_id: propId,
+      unit_id: formUnitId(propId),
+      unit_label: $('wi-unit-label').value,
+      headline: $('wi-headline').value,
+      rent: $('wi-rent').value,
+      rent_initial: $('wi-rent').getAttribute('data-initial'),
+      available_date: $('wi-date').value,
+      status: $('wi-status').value,
+      notes: $('wi-notes').value,
+      photos: S.photos.slice(),
+    };
+  }
+
+  // ── actions ──
+  function reload() {
+    return Listings.list().then(function (r) {
+      if (r && r.ok && Array.isArray(r.data)) { S.listings = r.data; renderList(); showState(''); return true; }
+      if (r && r.status === 0 && !authed()) { showState(signedOutHtml()); return false; }
+      showState('<span class="wi-err">Listings could not be loaded.</span> ' + esc(errorText(r)));
+      return false;
+    });
+  }
+
+  function save() {
+    var built = buildPayload(readForm(), S.editing, S.propById);
+    if (built.error) { setMsg('wi-form-msg', '<span class="wi-err">' + esc(built.error) + '</span>'); return Promise.resolve(false); }
+    if (S.editing && !Object.keys(built.body).length) { setMsg('wi-form-msg', 'Nothing changed.'); return Promise.resolve(false); }
+    var btn = $('wi-save'); btn.disabled = true;
+    setMsg('wi-form-msg', 'Saving…');
+    var p = S.editing ? Listings.update(S.editing.id, built.body) : Listings.create(built.body);
+    return p.then(function (r) {
+      btn.disabled = false;
+      if (!(r && r.ok)) { setMsg('wi-form-msg', '<span class="wi-err">Not saved.</span> ' + esc(errorText(r))); return false; }
+      var row = r.data || {};
+      var said = row.status === 'published' ? ' ' + esc(PUBLISH_NOTE) : '';
+      return reload().then(function () {
+        fillForm(null);
+        setMsg('wi-msg', '<span class="wi-ok">Saved “' + esc(row.headline) + '”.</span>' + said);
+        return true;
+      });
+    });
+  }
+
+  function setStatus(id, status) {
+    setMsg('wi-msg', 'Saving…');
+    return Listings.update(id, { status: status }).then(function (r) {
+      if (!(r && r.ok)) { setMsg('wi-msg', '<span class="wi-err">Not changed.</span> ' + esc(errorText(r))); return false; }
+      var words = status === 'published' ? 'Marked published in FL. Nothing was posted to any website or outside site.'
+        : status === 'archived' ? 'Archived.' : 'Moved back to draft.';
+      return reload().then(function () { setMsg('wi-msg', '<span class="wi-ok">' + esc(words) + '</span>'); return true; });
+    });
+  }
+
+  function del(id) {
+    if (S.confirmDel !== String(id)) { S.confirmDel = String(id); renderList(); return Promise.resolve(false); }
+    S.confirmDel = null;
+    return Listings.del(id).then(function (r) {
+      if (!(r && r.ok)) { renderList(); setMsg('wi-msg', '<span class="wi-err">Not deleted.</span> ' + esc(errorText(r))); return false; }
+      if (S.editing && String(S.editing.id) === String(id)) fillForm(null);
+      return reload().then(function () { setMsg('wi-msg', '<span class="wi-ok">Listing deleted.</span>'); return true; });
+    });
+  }
+
+  function uploadPhotos(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return Promise.resolve(0);
+    if (!window.flDocuments || !flDocuments.upload) { setMsg('wi-form-msg', '<span class="wi-err">Photo upload is not available here.</span>'); return Promise.resolve(0); }
+    var prop = S.propById[$('wi-prop').value];
+    var added = 0, problems = [];
+    var chain = Promise.resolve();
+    list.forEach(function (f) {
+      chain = chain.then(function () {
+        if (S.photos.length >= MAX_PHOTOS) { problems.push('a listing can carry at most ' + MAX_PHOTOS + ' photos'); return; }
+        if (!/^image\//.test(String(f.type || ''))) { problems.push((f.name || 'a file') + ' is not an image'); return; }
+        return flDocuments.upload(f, { kind: PHOTO_KIND, entity_code: prop && prop.entity_code }).then(function (r) {
+          if (r && r.ok && r.data && r.data.id) { S.photos.push(String(r.data.id)); added++; }
+          else problems.push((f.name || 'a photo') + ': ' + errorText(r));
+        });
+      });
+    });
+    setMsg('wi-form-msg', 'Uploading…');
+    return chain.then(function () {
+      renderPhotos();
+      var msg = added ? '<span class="wi-ok">' + added + ' photo' + (added === 1 ? '' : 's') + ' uploaded.</span> Save the listing to attach ' + (added === 1 ? 'it' : 'them') + '.' : '';
+      if (problems.length) msg += (msg ? ' ' : '') + '<span class="wi-err">Not added:</span> ' + esc(problems.join('; '));
+      setMsg('wi-form-msg', msg);
+      return added;
+    });
+  }
+
+  // ── social profile links (tile-state, per signed-in person) ──
+  function renderProfile(values) {
+    values = values || {};
+    $('wi-profile').innerHTML = PROFILE_FIELDS.map(function (f) {
+      return '<div class="wi-field"><label for="wi-pf-' + f[0] + '">' + esc(f[1]) + '</label>'
+        + '<input id="wi-pf-' + f[0] + '" data-pf="' + f[0] + '" placeholder="https://" value="' + esc(values[f[0]] || '') + '"></div>';
+    }).join('');
+  }
+  function loadProfile() {
+    renderProfile({});
+    if (!window.FLState) return Promise.resolve();
+    return FLState.load(PROFILE_KEY, PROFILE_LS).then(function (r) {
+      var v = (r && r.value && typeof r.value === 'object') ? r.value : {};
+      renderProfile(v);
+      if (r && r.source === 'local') setMsg('wi-profile-msg', 'Showing the copy saved on this browser. Sign in to load the links saved to your account.');
+    }, function () { renderProfile({}); });
+  }
+  function saveProfile() {
+    var out = {}, problems = [];
+    PROFILE_FIELDS.forEach(function (f) {
+      var n = normalizeUrl($('wi-pf-' + f[0]).value);
+      if (n.error) problems.push(f[1] + ' ' + n.error);
+      else out[f[0]] = n.value;
+    });
+    if (problems.length) { setMsg('wi-profile-msg', '<span class="wi-err">Not saved.</span> ' + esc(problems.join('; ')) + '.'); return Promise.resolve(false); }
+    renderProfile(out);
+    if (!window.FLState) { setMsg('wi-profile-msg', '<span class="wi-err">Saving is not available here.</span>'); return Promise.resolve(false); }
+    return FLState.saveNow(PROFILE_KEY, PROFILE_LS, out).then(function (r) {
+      if (r && r.ok) { setMsg('wi-profile-msg', '<span class="wi-ok">Links saved to your account.</span>'); return true; }
+      if (!authed()) setMsg('wi-profile-msg', 'Saved on this browser only. Sign in to save the links to your account.');
+      else setMsg('wi-profile-msg', '<span class="wi-err">Not saved to your account</span> (status ' + esc(r ? r.status : 0) + '). They are kept on this browser; try again shortly.');
+      return false;
+    });
+  }
+
+  // ── wiring ──
+  function flOpen(id) {
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, '*'); } catch (e) {}
+  }
+  function onClick(ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!el) return;
+    var act = el.getAttribute('data-act'), id = el.getAttribute('data-id');
+    var row = null;
+    if (id) S.listings.forEach(function (r) { if (String(r.id) === id) row = r; });
+    if (act !== 'del' && S.confirmDel) { S.confirmDel = null; renderList(); }
+    if (act === 'new' || act === 'cancel') { fillForm(null); return; }
+    if (act === 'edit' && row) { fillForm(row); return; }
+    if (act === 'status' && id) { setStatus(id, el.getAttribute('data-status')); return; }
+    if (act === 'del' && id) { del(id); return; }
+    if (act === 'save') { save(); return; }
+    if (act === 'photo-del') { S.photos.splice(Number(el.getAttribute('data-idx')), 1); renderPhotos(); return; }
+    if (act === 'profile-save') { saveProfile(); return; }
+    if (act === 'open') { flOpen(el.getAttribute('data-layer')); }
+  }
+  function bind() {
+    $('wi-root').addEventListener('click', onClick);
+    $('wi-prop').addEventListener('change', function () { loadUnits($('wi-prop').value, ''); });
+    $('wi-photo-file').addEventListener('change', function (ev) {
+      var input = ev.target; uploadPhotos(input.files).then(function () { try { input.value = ''; } catch (e) {} });
+    });
+  }
+
+  function boot() {
+    bind();
+    renderSyndication();
+    var profile = loadProfile();
+    if (!authed()) {
+      showState(signedOutHtml());
+      return profile;
+    }
+    showState('Loading listings…');
+    var me = (window.flMe && flMe.read) ? flMe.read() : Promise.resolve(null);
+    return Promise.all([Listings.properties(), Listings.meta(), me, profile]).then(function (rs) {
+      var pr = rs[0], mr = rs[1], meR = rs[2];
+      S.props = (pr && pr.ok && Array.isArray(pr.data)) ? pr.data : [];
+      S.propById = {}; S.props.forEach(function (p) { S.propById[p.id] = p; });
+      S.meta = (mr && mr.ok && mr.data) ? mr.data : null;
+      S.role = (meR && meR.ok && meR.data && meR.data.role) || '';
+      renderSyndication();
+      return reload().then(function (ok) {
+        if (!ok) return;
+        S.loaded = true;
+        return fillForm(null).then(function () {
+          if (!(pr && pr.ok)) $('wi-prop-hint').textContent = 'Properties could not be loaded: ' + errorText(pr);
+        });
+      });
+    });
+  }
+
+  window.FLWebsiteIt = { S: S, boot: boot, groupByStatus: groupByStatus, rentText: rentText, normalizeUrl: normalizeUrl,
+    buildPayload: buildPayload, errorText: errorText, esc: esc, save: save, setStatus: setStatus, del: del,
+    fillForm: fillForm, saveProfile: saveProfile, uploadPhotos: uploadPhotos, PUBLISH_NOTE: PUBLISH_NOTE };
+  window.FLWebsiteIt.ready = boot();
+})();
+</script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'website-it'});</script>
 </body>
