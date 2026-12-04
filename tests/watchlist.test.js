@@ -147,12 +147,14 @@ section('2. renderWatchlist');
   e = O.renderWatchlist({ entries: [], counts: {}, properties: { available: false, state: 'needs_update' } });
   ok(!/Nothing to watch/.test(textOf(e.summary)) && /Partly checked/.test(textOf(e.summary)), 'property section missing: not "nothing to watch"');
   ok(/database update that has not been applied yet/.test(textOf(e.summary)), 'and says why');
+  ok(!/No property is outside the rules/.test(textOf(e.body)) && /database update/.test(textOf(e.body)), 'the property group does not claim properties are fine when they were not checked');
   e = O.renderWatchlist({ entries: [], counts: {}, properties: { available: false, state: 'error' } });
   ok(/could not be read just now/.test(textOf(e.summary)), 'a read failure says so');
   e = O.renderWatchlist({ entries: [], counts: {} });
   ok(/Partly checked/.test(textOf(e.summary)) && /not on this server yet/.test(textOf(e.summary)), 'an older server with no property section is not "nothing to watch"');
   e = O.renderWatchlist({ entries: [], counts: {}, properties: { available: true, checked: 0 } });
   ok(/No properties are on file/.test(textOf(e.summary)), 'no properties on file said plainly');
+  ok(!/No property is outside the rules/.test(textOf(e.body)), 'no properties: the group does not say they are within the rules');
 
   // all unknown: nothing green anywhere
   const allUnk = O.renderWatchlist({ entries: ['ltv', 'dscr', 'liquidity', 'per_door'].map((r) => ({ kind: 'portfolio_rule', rule: r, status: 'UNKNOWN', value: null, headroom: null })),

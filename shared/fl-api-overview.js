@@ -257,13 +257,15 @@
     }
     var asOf = data.week_of ? 'Figures for the week ending ' + niceDate(data.week_of) + '. ' : '';
     summary += '<div class="small dim" style="margin-top:6px">' + esc(asOf + propLine) + '</div>';
+    var propsChecked = !propsOut && isNum(data.properties.checked) && data.properties.checked > 0;
     var body = GROUPS.map(function (g) {
       var list = groups[g.kind];
       var extra = g.kind === 'property' ? '<div class="small dim wl-note">' + esc(propLine) + '</div>' : '';
       if (!list.length && g.kind !== 'property') return '';
+      // an empty property group says "nothing outside the rules" only when properties WERE checked
+      var empty = propsChecked ? '<div class="small muted">No property is outside the rules or unmeasured.</div>' : '';
       return '<div class="card wl-group" data-group="' + esc(g.kind) + '"><div class="section-label">' + esc(g.title) + '</div>' +
-        (list.length ? list.map(entryHtml).join('') : '<div class="small muted">No property is outside the rules or unmeasured.</div>') +
-        extra + '</div>';
+        (list.length ? list.map(entryHtml).join('') : empty) + extra + '</div>';
     }).join('');
     return { summary: summary, body: body };
   }
