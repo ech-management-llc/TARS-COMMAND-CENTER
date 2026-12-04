@@ -5,40 +5,89 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Compliance, Inspections &amp; Permits — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .cm-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .cm-field{display:flex;flex-direction:column}.cm-field.full{grid-column:1/-1}
+  .cm-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .cm-hint{font-size:11px;color:var(--dim,#8a8a93);margin-top:3px}
+  .cm-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a;box-sizing:border-box}
+  .cm-in:focus{outline:none;border-color:#6366f1}
+  .cm-btn{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .cm-btn:disabled{opacity:.6;cursor:default}
+  .cm-btn.ghost{background:transparent;color:var(--mut);border:1.5px solid var(--line);margin-left:6px}
+  .cm-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .cm-act{background:transparent;border:1.5px solid var(--line);color:var(--mut);border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;margin-right:4px}
+  .cm-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
+  .cm-sel{padding:3px 6px;font-size:11.5px;width:auto}
+  .cm-sub{font-size:11px;color:var(--dim,#8a8a93)}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  @media (max-width:640px){.cm-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">✅ Compliance, Inspections &amp; Permits</div>
 
   <div class="preview-banner">
-    <b>Nothing tracked here yet.</b> Your compliance list is not connected to this screen yet, so there are no items and no counts to show. Nothing below is made up.
+    <b>Your compliance list.</b> Every registration, license, inspection and permit you add here is saved to your
+    account. Items with a due date also show on the Calendar. Jordan, your Operations lead, keeps watch over this list.
+    It tracks what you have to do; it does not certify that you are compliant, so confirm with the authority or your attorney.
   </div>
 
-  <div class="ruleg">
-    <div class="rule"><div class="rn">ITEMS OK</div><div class="rv">—</div><div class="rt">not connected</div></div>
-    <div class="rule"><div class="rn">DUE SOON</div><div class="rv">—</div><div class="rt">not connected</div></div>
-    <div class="rule"><div class="rn">OVERDUE</div><div class="rv">—</div><div class="rt">not connected</div></div>
-    <div class="rule"><div class="rn">ENTITIES</div><div class="rv">—</div><div class="rt">not connected</div></div>
-  </div>
+  <div class="card" id="cmp-auth" style="display:none"></div>
+  <div class="card" id="cmp-error" style="display:none"></div>
 
-  <div class="card" data-view-section="registrations">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">REGISTRATIONS · LICENSES · INSPECTIONS</div>
-    <div id="cmp-empty" style="font-size:13px;line-height:1.5">No compliance items yet. When this list is connected, each registration, license, inspection and safety rule for your properties and companies will show here with its due date.</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Ties to <button class="xref" type="button" onclick="flOpen('legal')" title="Open Legal">Legal</button> + <button class="xref" type="button" onclick="flOpen('calendar')" title="Open Calendar">Calendar</button>.</div>
+  <div id="cmp-live" style="display:none">
+    <div class="ruleg" id="cmp-kpis">
+      <div class="rule"><div class="rn">ON TRACK</div><div class="rv">—</div><div class="rt">loading</div></div>
+      <div class="rule"><div class="rn">DUE SOON</div><div class="rv">—</div><div class="rt">loading</div></div>
+      <div class="rule"><div class="rn">OVERDUE</div><div class="rv">—</div><div class="rt">loading</div></div>
+      <div class="rule"><div class="rn">EXPIRED</div><div class="rv">—</div><div class="rt">loading</div></div>
+    </div>
+
+    <div class="card" data-view-section="registrations">
+      <div class="section-label">REGISTRATIONS · LICENSES · INSPECTIONS · PERMITS</div>
+      <div id="cmp-loading" class="small muted" style="padding:6px 2px">Loading your list…</div>
+      <div id="cmp-empty" style="display:none;font-size:13px;line-height:1.5">No compliance items yet. Add your first one below: a rental registration, a business license, a fire or boiler inspection, a permit. Give it a due date and it goes on the Calendar too.</div>
+      <div id="cmp-table" style="display:none">
+        <table><thead><tr><th>ITEM</th><th>PROPERTY · COMPANY</th><th>DUE</th><th>REPEATS</th><th>STATUS</th><th></th></tr></thead>
+          <tbody id="cmp-rows"></tbody>
+        </table>
+        <div class="cm-sub" id="cmp-foot" style="margin-top:6px"></div>
+      </div>
+      <div style="font-size:11px;color:var(--dim);margin-top:8px">Ties to <button class="xref" type="button" onclick="flOpen('legal')" title="Open Legal">Legal</button> + <button class="xref" type="button" onclick="flOpen('calendar')" title="Open Calendar">Calendar</button>.</div>
+    </div>
+
+    <div class="card">
+      <div class="section-label" id="cmp-form-title">ADD AN ITEM</div>
+      <div class="cm-grid">
+        <div class="cm-field full"><span class="cm-lab">What has to be done *</span><input class="cm-in" id="cm_item" placeholder="e.g. Rental registration, Fire inspection, Business license"></div>
+        <div class="cm-field"><span class="cm-lab">Kind</span><select class="cm-in" id="cm_kind"><option value="">Not set</option><option value="permit">Permit</option><option value="inspection">Inspection</option><option value="license">License</option><option value="registration">Registration</option><option value="other">Other</option></select></div>
+        <div class="cm-field"><span class="cm-lab">Status</span><select class="cm-in" id="cm_status"><option value="open">Open</option><option value="satisfied">Done</option><option value="expired">Expired</option></select></div>
+        <div class="cm-field"><span class="cm-lab">Property</span><select class="cm-in" id="cm_property"><option value="">Not for one property</option></select><span class="cm-hint" id="cm_property_note" style="display:none"></span></div>
+        <div class="cm-field"><span class="cm-lab">Company</span><select class="cm-in" id="cm_entity"><option value="">Not for one company</option></select><span class="cm-hint" id="cm_entity_note" style="display:none"></span></div>
+        <div class="cm-field"><span class="cm-lab">Due date</span><input class="cm-in" id="cm_due" type="date"></div>
+        <div class="cm-field"><span class="cm-lab">Repeats every (months)</span><input class="cm-in" id="cm_renew" inputmode="numeric" placeholder="12 = every year · blank = does not repeat"><span class="cm-hint">When you mark it done, the next one is added for you.</span></div>
+        <div class="cm-field"><span class="cm-lab">Remind me (days before)</span><input class="cm-in" id="cm_remind" inputmode="numeric" placeholder="blank = 30 days"><span class="cm-hint">How early it shows as "due soon".</span></div>
+        <div class="cm-field full"><span class="cm-lab">Notes</span><input class="cm-in" id="cm_notes" placeholder="who to call, where to file (optional)"></div>
+      </div>
+      <button type="button" class="cm-btn" id="cm-save">Save item</button><button type="button" class="cm-btn ghost" id="cm-cancel" style="display:none">Cancel edit</button>
+      <div class="cm-msg" id="cmp-msg" role="status"></div>
+    </div>
   </div>
 
   <div class="card" data-view-section="permits">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">PERMITS — first-class topic (Frances pulls THIS location's requirements: forms, fees, schedules)</div>
+    <div class="section-label">LOCAL PERMIT REQUIREMENTS</div>
     <div class="jbar" id="jur"></div>
-    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
-      <span class="pill pp">COMPLIANCE</span><span class="pill pp">INSPECTIONS</span><span class="pill pp">PERMITS — new topic</span>
-      <button class="fbtn on" type="button" onclick="pullPermits()">Pull local requirements</button>
+    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
+      <span class="pill">NOT CONNECTED</span>
+      <button class="fbtn" type="button" id="cmp-pull" disabled title="The permit requirements feed is not connected yet">Pull local requirements</button>
     </div>
-    <div id="permits-out"><div class="small dim">Pick the jurisdiction and pull — same shared picker as Legal (your selection follows you between tiles).</div></div>
+    <div id="permits-out" class="small">The feed of local permit requirements (forms, fees, inspection schedules for your town and county) is <b>not connected yet</b>, so nothing is pulled here and nothing is made up. Pick your area now and it is remembered for when the feed connects. Until then, add the permits you know about to your list above.</div>
   </div>
 
   <div class="card" data-view-section="reference-docs">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">REFERENCE DOCS — adopted codes · IBC</div>
+    <div class="section-label">REFERENCE DOCS — adopted codes · IBC</div>
     <div id="ref-drop"></div>
     <div class="warn">⚠️ Model codes (IBC/ICC) are <b>copyrighted</b> — we link the jurisdiction's official adopted-code page or store only licensed copies, never redistribute the full text. Dropped references file into <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button> (Permits &amp; Codes) and link back here.</div>
   </div>
@@ -49,40 +98,221 @@
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script src="../../../shared/jurisdiction.js?v=20261128a"></script>
-<script src="../../../shared/ingest.js?v=20261128a"></script>
 <script src="../../../shared/docdrop.js?v=20261128a"></script>
+<script src="compliance.js?v=20261128a"></script>
 <script>
+  /* Compliance register (W2-24): live on /api/compliance through flCompliance (compliance.js). */
+  var CM = window.FLCompliance, ITEMS = [], PROPS = [], ENTITIES = [], EDITING = null;
+  var esc = CM.esc;
+  function $(id){ return document.getElementById(id); }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function today(){ return CM.todayStr(); }
+  function msg(html){ $('cmp-msg').innerHTML=html; }
+  function okMsg(t){ msg('<span class="ok">'+esc(t)+'</span>'); }
+  function errMsg(t){ msg('<span class="err">'+esc(t)+'</span>'); }
+  function find(id){ for(var i=0;i<ITEMS.length;i++){ if(String(ITEMS[i].id)===String(id)) return ITEMS[i]; } return null; }
+  function propName(id){ for(var i=0;i<(PROPS||[]).length;i++){ if(String(PROPS[i].id)===String(id)) return PROPS[i].address||'a property'; } return id?'a property':''; }
+  function entName(code){ for(var i=0;i<(ENTITIES||[]).length;i++){ if(ENTITIES[i].code===code) return ENTITIES[i].name||code; } return code||''; }
+  function prettyDate(s){ var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||'')); if(!m) return ''; return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+' '+(+m[3])+', '+m[1]; }
 
-  var JUR = null, pulled = false;
-  FLJur.mount(document.getElementById('jur'), function(sel){ JUR = sel; if(pulled) pullPermits(); });
+  function showOnly(which){
+    $('cmp-auth').style.display = which==='auth'?'block':'none';
+    $('cmp-error').style.display = which==='error'?'block':'none';
+    $('cmp-live').style.display = which==='live'?'':'none';
+  }
+  function showAuth(){
+    var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
+    showOnly('auth');
+    $('cmp-auth').innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to see your compliance list.':'<b>Sign in to the Command Center</b> to see and keep your compliance list.')+'</div>';
+  }
+  function showLoadError(res){
+    showOnly('error');
+    var text = (res&&res.status===403)
+      ? 'Your account cannot open the compliance list. Ask the owner of this account to give you access.'
+      : CM.errorWords(res, isAuthed(), 'load').replace('Nothing was changed. ','');
+    $('cmp-error').innerHTML='<div class="section-label">COULD NOT LOAD YOUR LIST</div><div class="small">'+esc(text)+'</div>'+
+      '<button type="button" class="cm-btn" id="cmp-retry">Try again</button>';
+  }
 
-  function statusPill(s){
-    if(/required/i.test(s)) return '<span class="pill ry">'+esc2(s.toUpperCase())+'</span>';
-    if(/current/i.test(s)) return '<span class="pill rg">CURRENT</span>';
-    return '<span class="pill rg">'+esc2(s.toUpperCase())+'</span>';
+  var STATE_TAG = { overdue:'b-red', expired:'b-red', due_soon:'b-yellow', current:'b-green', no_date:'', done:'b-green' };
+  function renderKpis(){
+    var k=CM.kpis(ITEMS, today());
+    function tile(name, n, cls, sub){ return '<div class="rule '+cls+'"><div class="rn">'+name+'</div><div class="rv">'+esc(n)+'</div><div class="rt">'+esc(sub)+'</div></div>'; }
+    $('cmp-kpis').innerHTML=
+      tile('ON TRACK', k.current, 'rg', 'not due yet')+
+      tile('DUE SOON', k.due_soon, k.due_soon?'ry':'rg', 'inside the reminder window')+
+      tile('OVERDUE', k.overdue, k.overdue?'rr':'rg', 'past the due date')+
+      tile('EXPIRED', k.expired, k.expired?'rr':'rg', 'marked expired');
+    var foot=[];
+    if(k.done) foot.push(k.done+' done');
+    if(k.no_date) foot.push(k.no_date+' with no due date');
+    $('cmp-foot').textContent = foot.join(' · ');
   }
-  function tieChip(t){
-    var lbl = {'build-renovate':'Build & Renovate','maintenance':'Maintenance','legal':'Legal'}[t]||t;
-    return t?'<button class="xref" type="button" onclick="flOpen(\''+esc2(t)+'\')" title="Permits gate the work — status flows both ways">'+esc2(lbl)+'</button>':'';
+  function statusSelect(it){
+    return '<select class="cm-in cm-sel" data-status-id="'+esc(it.id)+'" title="Change the status (saves right away)">'+
+      CM.STATUSES.map(function(s){ return '<option value="'+esc(s[0])+'"'+((it.status||'open')===s[0]?' selected':'')+'>'+esc(s[1])+'</option>'; }).join('')+'</select>';
   }
-  // permits/inspections for THIS jurisdiction — through the one ingestion layer
-  function pullPermits(){
-    pulled = true;
-    var j = JUR || FLJur.current() || {};
-    FLIngest.request('permits', {filter:function(r){ return r.state===j.state && (!r.county||r.county===j.county); }}).then(function(res){
-      document.getElementById('permits-out').innerHTML =
-        '<table><tr><th>PERMIT / ITEM</th><th>FOR</th><th>STATUS</th><th>TIES</th></tr>'+
-        (res.rows.length?res.rows.map(function(r){
-          return '<tr><td>'+esc2(r.item)+'</td><td>'+esc2(r['for'])+'</td><td>'+statusPill(r.status)+'</td><td>'+tieChip(r.ties)+'</td></tr>';
-        }).join(''):'<tr><td colspan="4" class="muted">No requirement rows for this jurisdiction yet — the per-site scrape wires at the connector phase.</td></tr>')+
-        '</table>'+FLIngest.stamp(res);
-    }).catch(function(){ document.getElementById('permits-out').innerHTML='<div class="small dim">Permit source not reachable.</div>'; });
+  function renderRows(){
+    $('cmp-loading').style.display='none';
+    if(!ITEMS.length){ $('cmp-empty').style.display=''; $('cmp-table').style.display='none'; return; }
+    $('cmp-empty').style.display='none'; $('cmp-table').style.display='';
+    var t=today();
+    $('cmp-rows').innerHTML=CM.sortItems(ITEMS, t).map(function(it){
+      var st=CM.classify(it, t), where=[];
+      if(it.property_id) where.push(esc(propName(it.property_id)));
+      if(it.entity_code) where.push(esc(entName(it.entity_code)));
+      return '<tr data-row-id="'+esc(it.id)+'">'+
+        '<td><div style="font-weight:700">'+esc(it.item)+'</div><div class="cm-sub">'+esc(CM.kindWord(it.kind))+(it.notes?' · '+esc(it.notes):'')+'</div></td>'+
+        '<td class="small muted">'+(where.length?where.join('<br>'):'—')+'</td>'+
+        '<td>'+(it.due_date?esc(prettyDate(it.due_date))+'<br>':'')+'<span class="tag '+STATE_TAG[st]+'">'+esc(CM.stateWords(it, t))+'</span></td>'+
+        '<td class="small">'+esc(CM.renewalWords(it))+'</td>'+
+        '<td>'+statusSelect(it)+'</td>'+
+        '<td style="white-space:nowrap"><button type="button" class="cm-act" data-edit="'+esc(it.id)+'">Edit</button><button type="button" class="cm-del" data-del="'+esc(it.id)+'" title="Delete">Delete</button></td></tr>';
+    }).join('');
   }
+  function renderAll(){ renderKpis(); renderRows(); }
+
+  /* PROPS / ENTITIES are null when that list could not be loaded: the picker is then disabled and
+     keeps the item's stored link, so an edit never clears it by accident. `cur` is the item being
+     edited (its stored property and company are always offered, selected). */
+  function fillSelects(cur){
+    cur = cur || {};
+    function fill(id, rows, cfg, failedNote){
+      var sel=$(id), note=$(id+'_note');
+      sel.innerHTML=CM.pickerOptions(rows, cfg);
+      sel.disabled=!rows;
+      note.textContent=rows?'':failedNote; note.style.display=rows?'none':'';
+    }
+    fill('cm_property', PROPS, { value:function(p){ return p.id; }, label:function(p){ return p.address||'a property'; },
+      blank:'Not for one property', current:cur.property_id, kept:'The property it is on now', failed:'Could not load your properties' },
+      'Could not load your properties, so this stays as it is. Reload the page to change it.');
+    fill('cm_entity', ENTITIES, { value:function(e){ return e.code; }, label:function(e){ return e.name||e.code; },
+      blank:'Not for one company', current:cur.entity_code, kept:cur.entity_code?entName(cur.entity_code):'', failed:'Could not load your companies' },
+      'Could not load your companies, so this stays as it is. Reload the page to change it.');
+  }
+
+  function readForm(){
+    return { item:$('cm_item').value, kind:$('cm_kind').value, status:$('cm_status').value,
+      property_id:$('cm_property').value, entity_code:$('cm_entity').value, due_date:$('cm_due').value,
+      renews_every_months:$('cm_renew').value, remind_days_before:$('cm_remind').value, notes:$('cm_notes').value };
+  }
+  function clearForm(){
+    ['cm_item','cm_due','cm_renew','cm_remind','cm_notes'].forEach(function(id){ $(id).value=''; });
+    $('cm_kind').value=''; $('cm_status').value='open';
+    EDITING=null; fillSelects(null); $('cm_property').value=''; $('cm_entity').value=''; $('cmp-form-title').textContent='ADD AN ITEM'; $('cm-save').textContent='Save item'; $('cm-cancel').style.display='none';
+  }
+  function startEdit(id){
+    var it=find(id); if(!it) return;
+    EDITING=it; fillSelects(it);
+    $('cm_item').value=it.item||''; $('cm_kind').value=it.kind||''; $('cm_status').value=it.status||'open';
+    $('cm_property').value=it.property_id||''; $('cm_entity').value=it.entity_code||''; $('cm_due').value=it.due_date||'';
+    $('cm_renew').value=CM.renewMonths(it)||''; var d=it.details||{};
+    $('cm_remind').value=(typeof d.remind_days_before==='number')?String(d.remind_days_before):'';
+    $('cm_notes').value=it.notes||'';
+    $('cmp-form-title').textContent='EDIT: '+(it.item||'item'); $('cm-save').textContent='Save changes'; $('cm-cancel').style.display='';
+    msg('');
+  }
+
+  function renewedNote(before, after){
+    var nid = after && after.details && after.details.next_item_id;
+    var had = before && before.details && before.details.next_item_id;
+    return (nid && nid!==had) ? nid : null;
+  }
+  function afterRenewal(nid){
+    return window.flCompliance.get(nid).then(function(r){
+      if(r.ok && r.data){ ITEMS.push(r.data); renderAll(); return 'Marked done. The next one is due '+(prettyDate(r.data.due_date)||'soon')+' and is on your list.'; }
+      return 'Marked done. The next one was added; reload to see it.';
+    });
+  }
+
+  function save(){
+    if(!isAuthed()){ errMsg('Please sign in first.'); return; }
+    var editing=EDITING, built=CM.buildPayload(readForm(), editing&&editing.details, !!editing, editing);
+    if(built.error){ errMsg(built.error); return; }
+    var btn=$('cm-save'); btn.disabled=true; msg('Saving…');
+    var call = editing ? window.flCompliance.update(editing.id, built.payload) : window.flCompliance.create(built.payload);
+    call.then(function(res){
+      btn.disabled=false;
+      if(!res.ok){ errMsg(CM.errorWords(res, isAuthed(), editing?'edit':'add')); return; }
+      if(editing){ for(var i=0;i<ITEMS.length;i++){ if(String(ITEMS[i].id)===String(editing.id)){ ITEMS[i]=res.data; break; } } }
+      else ITEMS.push(res.data);
+      clearForm(); renderAll();
+      var nid = editing ? renewedNote(editing, res.data) : null;
+      if(nid) afterRenewal(nid).then(okMsg);
+      else okMsg(editing?'Saved your changes.':'Added to your list.'+(res.data.due_date?' It is on the Calendar too.':''));
+    });
+  }
+
+  function changeStatus(sel){
+    var id=sel.getAttribute('data-status-id'), before=find(id), val=sel.value;
+    sel.disabled=true;   // one change at a time; the row is redrawn when the answer comes
+    window.flCompliance.update(id, {status:val}).then(function(res){
+      if(!res.ok){ errMsg(CM.errorWords(res, isAuthed(), 'change the status of')); renderRows(); return; }
+      for(var i=0;i<ITEMS.length;i++){ if(String(ITEMS[i].id)===String(id)){ ITEMS[i]=res.data; break; } }
+      renderAll();
+      var nid=renewedNote(before, res.data);
+      if(nid) afterRenewal(nid).then(okMsg);
+      else okMsg('Status changed to '+CM.statusWord(val)+'.');
+    });
+  }
+
+  function del(id){
+    var it=find(id); if(!it) return;
+    var extra = it.due_date ? ' Its date comes off the Calendar too.' : '';
+    if(!window.confirm('Delete "'+(it.item||'this item')+'"? This removes it from your account.'+extra)) return;
+    window.flCompliance.del(id).then(function(res){
+      if(!res.ok){ errMsg(CM.errorWords(res, isAuthed(), 'delete')); return; }
+      ITEMS=ITEMS.filter(function(x){ return String(x.id)!==String(id); });
+      if(EDITING&&String(EDITING.id)===String(id)) clearForm();
+      renderAll(); okMsg('Deleted.');
+    });
+  }
+
+  document.addEventListener('click', function(ev){
+    var t=ev.target&&ev.target.closest?ev.target:null; if(!t) return;
+    var b=t.closest('[data-del]'); if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); return; }
+    b=t.closest('[data-edit]'); if(b){ ev.preventDefault(); startEdit(b.getAttribute('data-edit')); return; }
+    if(t.closest('#cmp-retry')){ ev.preventDefault(); load(); }
+  });
+  document.addEventListener('change', function(ev){
+    var s=ev.target; if(s&&s.matches&&s.matches('[data-status-id]')) changeStatus(s);
+  });
+
+  // a lookup list, or null when it could not be loaded (never a silent empty list)
+  function listOrNull(api){
+    if(!api) return Promise.resolve(null);
+    return Promise.resolve().then(function(){ return api.list(); })
+      .then(function(r){ return Array.isArray(r)?r:null; }, function(){ return null; });
+  }
+  function load(){
+    if(!isAuthed()){ showAuth(); return; }
+    showOnly('live');
+    return Promise.all([
+      window.flCompliance.list(),
+      listOrNull(window.flProperties),
+      listOrNull(window.flEntities)
+    ]).then(function(out){
+      var res=out[0];
+      if(!res.ok){ if(res.status===0 && !isAuthed()) showAuth(); else showLoadError(res); return; }
+      ITEMS=Array.isArray(res.data)?res.data:[]; PROPS=out[1]; ENTITIES=out[2];
+      fillSelects(EDITING); renderAll();
+    });
+  }
+
+  function start(){
+    $('cm-save').addEventListener('click', save);
+    $('cm-cancel').addEventListener('click', function(){ clearForm(); msg(''); });
+    load();
+  }
+  start();
+
+  // the shared area picker stays (the choice is remembered for when the permit feed connects)
+  if(window.FLJur) FLJur.mount($('jur'), function(){});
 
   // reference docs (adopted codes / licensed IBC) — shared doc-drop, filing into Permits & Codes
-  FLDocDrop.mount(document.getElementById('ref-drop'), {
+  if(window.FLDocDrop) FLDocDrop.mount($('ref-drop'), {
     folder:'permits', source_tile:'compliance',
     label:'Drop reference docs (adopted codes · IBC)', sub:'filed into Document Navigator · linked back here'
   });
@@ -100,6 +330,6 @@
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
-<script>FLSettings.mount({tileId:'compliance'});</script>
+<script>try{ FLSettings.mount({tileId:'compliance'}); }catch(e){}</script>
 </body>
 </html>
