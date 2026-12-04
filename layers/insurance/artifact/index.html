@@ -14,9 +14,13 @@
   .in-in:focus{outline:none;border-color:#6366f1}
   .in-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .in-save:hover{filter:brightness(1.06)}.in-save:disabled{opacity:.6;cursor:default}
+  .in-ghost{margin-top:12px;margin-left:8px;background:#fff;color:#334155;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
   .in-msg{font-size:12px;margin-top:8px;min-height:16px}
-  .in-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
+  .in-act{background:#fff;border:1.5px solid #cbd5e0;color:#334155;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-left:4px}
+  .in-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-left:4px}
   .in-del:hover{background:#fee2e2;border-color:#f87171}
+  .in-detail td{background:#f8fafc;font-size:12px}
+  .in-filter{display:flex;align-items:center;gap:8px;margin:4px 0 10px}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
@@ -25,8 +29,11 @@
   <div class="art-head">🛡️ Insurance</div>
 
   <div class="preview-banner">
-    <b>Your policies — one per row.</b> Every policy is a <b>live read</b> from your account
-    (<code>/api/insurance</code>, RLS-scoped). Renewal dates flow into the <button class="xref" type="button" onclick="flOpen('calendar')">Calendar</button>'s unified view. Coverage limits/deductible/agent live in each policy's detail. Honest empty until you add a policy — nothing illustrative.
+    <b>Your insurance policies, one per row.</b> Add each policy with its carrier, coverage, premium
+    and renewal date. Renewal dates show up on the <button class="xref" type="button" data-open="calendar">Calendar</button>
+    so nothing lapses. Coverage limits, deductible, agent and notes sit in each policy's details.
+    Nothing here is sample data: the list is empty until you add a policy.
+    <div class="wire-note" style="margin-top:8px">Questions about a policy? <b>Ask Margo</b>, your Financials lead. A summary is a reading aid; the policy itself and the carrier have the final word.</div>
   </div>
 
   <div class="card" id="in-auth" style="display:none"></div>
@@ -36,153 +43,268 @@
 
     <div class="card">
       <div class="section-label">POLICIES</div>
+      <div class="in-filter"><span class="in-lab" style="margin:0">Show</span><select class="in-in" id="in_filter" style="max-width:320px"><option value="">All properties</option></select></div>
       <div id="in-loading" class="small muted" style="padding:6px 2px">Loading…</div>
       <table><thead><tr><th>CARRIER</th><th>COVERAGE</th><th>PROPERTY</th><th>PREMIUM</th><th>RENEWS</th><th></th></tr></thead>
         <tbody id="in-rows"></tbody>
       </table>
-      <div class="small dim" style="margin-top:8px">Premiums also surface as payables in <button class="xref" type="button" onclick="flOpen('vendors-payables')">Vendors &amp; Payables</button> when that's wired; policy PDFs file in <button class="xref" type="button" onclick="flOpen('document-navigator')">Document Navigator</button>.</div>
+      <div class="small dim" style="margin-top:8px">Premiums can be tracked as bills in <button class="xref" type="button" data-open="vendors-payables">Vendors &amp; Payables</button>; keep the policy documents in the <button class="xref" type="button" data-open="document-navigator">Document Navigator</button>.</div>
     </div>
 
     <div class="card in-form">
-      <div class="section-label">ADD A POLICY</div>
+      <div class="section-label" id="in-formtitle">ADD A POLICY</div>
       <div class="in-grid">
-        <div class="in-field"><span class="in-lab">Carrier *</span><input class="in-in" id="in_carrier" placeholder="e.g. State Farm"></div>
-        <div class="in-field"><span class="in-lab">Policy #</span><input class="in-in" id="in_policy" placeholder="optional"></div>
+        <div class="in-field"><span class="in-lab">Carrier *</span><input class="in-in" id="in_carrier" placeholder="e.g. Rivergate Mutual"></div>
+        <div class="in-field"><span class="in-lab">Policy number</span><input class="in-in" id="in_policy" placeholder="optional"></div>
         <div class="in-field"><span class="in-lab">Coverage type</span><input class="in-in" id="in_coverage" placeholder="property / liability / umbrella / flood"></div>
-        <div class="in-field"><span class="in-lab">Premium ($/yr)</span><input class="in-in" id="in_premium" inputmode="decimal" placeholder="0 = none · blank = unknown"></div>
+        <div class="in-field"><span class="in-lab">Premium ($ per year)</span><input class="in-in" id="in_premium" inputmode="decimal" placeholder="0 = none · blank = not known"></div>
         <div class="in-field"><span class="in-lab">Renewal date</span><input class="in-in" id="in_renewal" type="date"></div>
-        <div class="in-field"><span class="in-lab">Owning entity</span><select class="in-in" id="in_entity"><option value="">— not entity-specific —</option></select></div>
+        <div class="in-field"><span class="in-lab">Owning company</span><select class="in-in" id="in_entity"><option value="">— not company-specific —</option></select></div>
         <div class="in-field"><span class="in-lab">Covered property</span><select class="in-in" id="in_property"><option value="">— none —</option></select></div>
         <div class="in-field"><span class="in-lab">Agent (optional)</span><input class="in-in" id="in_agent" placeholder="name / contact"></div>
-        <div class="in-field"><span class="in-lab">Coverage limits (optional)</span><input class="in-in" id="in_limits" placeholder="e.g. dwelling $185K · liab $300K"></div>
-        <div class="in-field"><span class="in-lab">Deductible (optional)</span><input class="in-in" id="in_deductible" placeholder="e.g. 2500"></div>
+        <div class="in-field"><span class="in-lab">Coverage limits (optional)</span><input class="in-in" id="in_limits" placeholder="e.g. dwelling $185K · liability $300K"></div>
+        <div class="in-field"><span class="in-lab">Deductible ($, optional)</span><input class="in-in" id="in_deductible" inputmode="decimal" placeholder="e.g. 2500"></div>
+        <div class="in-field full"><span class="in-lab">Notes</span><textarea class="in-in" id="in_notes" rows="2" placeholder="optional: exclusions, wind/hail deductible, anything to remember"></textarea></div>
       </div>
-      <button type="button" class="in-save" id="in-savebtn">Save policy</button>
+      <button type="button" class="in-save" id="in-savebtn">Save policy</button><button type="button" class="in-ghost" id="in-cancel" style="display:none">Cancel edit</button>
       <div class="in-msg" id="in-msg"></div>
     </div>
   </div>
-
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>/api/insurance</code> (live, RLS-scoped). Renewals feed the Calendar; policy documents file in Document Navigator.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script>
-  var POLICIES=[], ENTITIES=[], PROPS=[];
+  /* INSURANCE TILE — the account's own policies: list (optionally for one property), details,
+     add, edit (only what changed is sent), delete. Words a non-technical owner can read. */
+  var POLICIES=[], ENTITIES=[], PROPS=[], EDITING=null, OPEN={}, ME=null, FILTER='', SEQ=0;
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function dash(v){ return (v==null||v==='')?'—':esc(v); }
-  function money(n){ if(n==null||n===''||isNaN(n)) return '—'; return '$'+Number(n).toLocaleString('en-US'); }
-  function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
-  function num(id){ var v=(($(id)&&$(id).value)||'').trim(); if(v==='') return undefined; var n=+v; return isFinite(n)?n:undefined; }
+  function money(n){ if(n==null||n===''||isNaN(n)) return null; return '$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}); }
+  function val(id){ var el=$(id); return ((el&&el.value)||'').trim(); }
+  function numOrBlank(s){ if(s==='') return { blank:true }; var n=Number(s.replace(/[$,\s]/g,'')); return isFinite(n)&&n>=0 ? { n:n } : { bad:true }; }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
-  function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(property)':'—'; }
+  function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(a property)':'—'; }
+  function byId(id){ for(var i=0;i<POLICIES.length;i++){ if(POLICIES[i].id===id) return POLICIES[i]; } return null; }
+
+  // Premiums are withheld (sent as empty) for a role that may not see amounts. The list does not say
+  // which, so: an owner or the support account sees amounts; so does anyone shown at least one premium.
+  // Otherwise an empty premium may be either, and the screen says so instead of guessing.
+  function premiumsVisible(){
+    if(ME && (ME.role==='owner' || ME.is_genesis)) return true;
+    return POLICIES.some(function(p){ return p.premium!=null; });
+  }
+  function premiumCell(p){
+    var m=money(p.premium); if(m) return esc(m);
+    return '<span class="small muted">'+(premiumsVisible()?'not entered':'not shown (not entered, or hidden for your role)')+'</span>';
+  }
+
+  function failWords(status, what, write){
+    if(status===0) return isAuthed() ? 'Could not reach the server. Check your connection and reload.' : 'Please sign in again.';
+    if(status===403) return write ? 'You can view this but not change it. Ask the owner of this account for edit access.' : 'This is not shared with you. Ask the owner of this account for access.';
+    if(status===404) return 'That '+what+' was not found. It may have been removed, or it is not shared with you.';
+    if(status===422) return 'The server would not accept one of the values. Check the amounts and dates.';
+    if(status===503) return 'This needs a database update that has not been applied yet.';
+    return 'The server had a problem ('+status+'). Try again in a moment.';
+  }
 
   function showAuth(){
     var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
     $('in-live').style.display='none';
     var box=$('in-auth'); box.style.display='block';
     box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
-      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to view your policies.':'<b>Sign in to the Command Center</b> to view and manage your insurance policies.')+'</div>';
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to see your policies.':'<b>Sign in to the Command Center</b> to see and manage your insurance policies.')+'</div>';
   }
 
   function renderKpis(){
-    var n=POLICIES.length;
-    var prem=POLICIES.reduce(function(s,p){ return s+(Number(p.premium)||0); },0);
-    var hasPrem=POLICIES.some(function(p){ return p.premium!=null; });
+    var n=POLICIES.length, vis=premiumsVisible();
+    var known=POLICIES.filter(function(p){ return p.premium!=null; });
+    var prem=known.reduce(function(s,p){ return s+Number(p.premium); },0);
     var today=new Date(); today=new Date(today.getFullYear(),today.getMonth(),today.getDate());
     var soon=POLICIES.filter(function(p){ if(!p.renewal_date) return false; var d=new Date(p.renewal_date+'T00:00:00'); return !isNaN(d) && (d-today)/864e5<=60 && d>=today; }).length;
     var next=POLICIES.filter(function(p){return p.renewal_date;}).map(function(p){return p.renewal_date;}).sort()[0];
+    var premTxt = known.length ? money(prem) : (vis ? '—' : 'not shown');
+    var premSub = known.length ? (known.length<n ? 'per year, '+known.length+' of '+n+' entered' : 'per year') : (vis ? 'none entered' : 'hidden for your role or not entered');
     $('in-kpis').innerHTML=
-      '<div class="rule rg"><div class="rn">POLICIES</div><div class="rv">'+n+'</div><div class="rt">on file</div></div>'+
-      '<div class="rule rg"><div class="rn">ANNUAL PREMIUM</div><div class="rv">'+(hasPrem?money(prem):'—')+'</div><div class="rt">Σ /yr</div></div>'+
-      '<div class="rule '+(soon?'ry':'rg')+'"><div class="rn">RENEWING ≤60d</div><div class="rv">'+soon+'</div><div class="rt">soon</div></div>'+
-      '<div class="rule rg"><div class="rn">NEXT RENEWAL</div><div class="rv" style="font-size:15px">'+dash(next)+'</div><div class="rt">earliest</div></div>';
+      '<div class="rule rg"><div class="rn">POLICIES</div><div class="rv">'+n+'</div><div class="rt">'+(FILTER?'for this property':'on file')+'</div></div>'+
+      '<div class="rule rg"><div class="rn">YEARLY PREMIUMS</div><div class="rv"'+(premTxt.length>9?' style="font-size:14px"':'')+'>'+esc(premTxt)+'</div><div class="rt">'+esc(premSub)+'</div></div>'+
+      '<div class="rule '+(soon?'ry':'rg')+'"><div class="rn">RENEWING IN 60 DAYS</div><div class="rv">'+soon+'</div><div class="rt">policies</div></div>'+
+      '<div class="rule rg"><div class="rn">NEXT RENEWAL</div><div class="rv" style="font-size:15px">'+dash(next)+'</div><div class="rt">earliest date</div></div>';
   }
 
-  function renderRows(){
-    $('in-loading').style.display='none';
-    if(!POLICIES.length){ $('in-rows').innerHTML='<tr><td colspan="6" class="small muted" style="padding:8px 2px">No policies yet. Add one below.</td></tr>'; return; }
+  function detailRow(p){
+    var d=p.details||{}, bits=[];
+    bits.push('<b>Policy number:</b> '+dash(p.policy_no));
+    bits.push('<b>Limits:</b> '+dash(d.limits));
+    bits.push('<b>Deductible:</b> '+(d.deductible!=null&&d.deductible!==''?(money(d.deductible)?esc(money(d.deductible)):esc(d.deductible)):'—'));
+    bits.push('<b>Agent:</b> '+dash(d.agent));
+    bits.push('<b>Company:</b> '+dash(p.entity_code));
+    return '<tr class="in-detail"><td colspan="6">'+bits.join(' · ')+'<div style="margin-top:4px"><b>Notes:</b> '+(p.notes?esc(p.notes):'—')+'</div></td></tr>';
+  }
+
+  function renderRows(state){
+    var ld=$('in-loading');
+    if(state){ ld.style.display='block'; ld.innerHTML=state; $('in-rows').innerHTML=''; return; }
+    ld.style.display='none';
+    if(!POLICIES.length){ $('in-rows').innerHTML='<tr><td colspan="6" class="small muted" style="padding:8px 2px">'+(FILTER?'No policies for this property.':'No policies yet. Add one below.')+'</td></tr>'; return; }
     $('in-rows').innerHTML=POLICIES.map(function(p){
+      var open=!!OPEN[p.id];
       return '<tr><td style="font-weight:700">'+esc(p.carrier)+(p.policy_no?'<div class="small muted">#'+esc(p.policy_no)+'</div>':'')+'</td>'+
         '<td>'+dash(p.coverage_type)+'</td>'+
         '<td class="small muted">'+(p.property_id?esc(propAddr(p.property_id)):(p.entity_code?esc(p.entity_code):'—'))+'</td>'+
-        '<td>'+money(p.premium)+'</td>'+
+        '<td>'+premiumCell(p)+'</td>'+
         '<td>'+dash(p.renewal_date)+'</td>'+
-        '<td><button type="button" class="in-del" data-del="'+esc(p.id)+'" title="Delete">🗑</button></td></tr>';
+        '<td style="white-space:nowrap"><button type="button" class="in-act" data-details="'+esc(p.id)+'">'+(open?'Hide details':'Details')+'</button>'+
+          '<button type="button" class="in-act" data-edit="'+esc(p.id)+'">Edit</button>'+
+          '<button type="button" class="in-del" data-del="'+esc(p.id)+'" title="Delete">Delete</button></td></tr>'+
+        (open?detailRow(p):'');
     }).join('');
   }
 
   function fillSelects(){
-    if($('in_entity')) $('in_entity').innerHTML='<option value="">— not entity-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
-    if($('in_property')) $('in_property').innerHTML='<option value="">— none —</option>'+PROPS.map(function(p){ return '<option value="'+esc(p.id)+'">'+esc(p.address)+'</option>'; }).join('');
+    $('in_entity').innerHTML='<option value="">— not company-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
+    var props=PROPS.map(function(p){ return '<option value="'+esc(p.id)+'">'+esc(p.address)+'</option>'; }).join('');
+    $('in_property').innerHTML='<option value="">— none —</option>'+props;
+    $('in_filter').innerHTML='<option value="">All properties</option>'+props;
+  }
+
+  var FIELDS=['in_carrier','in_policy','in_coverage','in_premium','in_renewal','in_agent','in_limits','in_deductible','in_notes'];
+  function resetForm(){
+    EDITING=null;
+    FIELDS.forEach(function(id){ $(id).value=''; });
+    $('in_entity').value=''; $('in_property').value='';
+    $('in-formtitle').textContent='ADD A POLICY';
+    $('in-savebtn').textContent='Save policy'; $('in-cancel').style.display='none';
+  }
+  function ensureOption(sel, value, label){
+    if(!value) return;
+    var opts=sel.querySelectorAll('option');
+    for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===value) return; }
+    sel.insertAdjacentHTML('beforeend','<option value="'+esc(value)+'">'+esc(label)+'</option>');
+  }
+  function startEdit(id){
+    var p=byId(id); if(!p) return;
+    EDITING=p;
+    var d=p.details||{};
+    $('in_carrier').value=p.carrier||''; $('in_policy').value=p.policy_no||'';
+    $('in_coverage').value=p.coverage_type||'';
+    $('in_premium').value=p.premium!=null?String(p.premium):'';
+    $('in_renewal').value=p.renewal_date||'';
+    ensureOption($('in_entity'), p.entity_code, p.entity_code+' (current)');
+    ensureOption($('in_property'), p.property_id, 'current property');
+    $('in_entity').value=p.entity_code||''; $('in_property').value=p.property_id||'';
+    $('in_agent').value=d.agent!=null?String(d.agent):''; $('in_limits').value=d.limits!=null?String(d.limits):'';
+    $('in_deductible').value=d.deductible!=null?String(d.deductible):'';
+    $('in_notes').value=p.notes||'';
+    $('in-formtitle').textContent='EDIT POLICY: '+(p.carrier||'');
+    $('in-savebtn').textContent='Save changes'; $('in-cancel').style.display='';
+    $('in-msg').textContent='';
+  }
+
+  // The form as a payload. Create: only what was typed (blank = not known; a typed 0 stays 0).
+  // Edit: only what changed; clearing a field sends null (now not known). An empty premium on a
+  // policy whose premium came back empty is left alone — it may be hidden, never overwritten.
+  function formPayload(orig){
+    var carrier=val('in_carrier'); if(!carrier) return { error:'Carrier is required.' };
+    var prem=numOrBlank(val('in_premium')), ded=numOrBlank(val('in_deductible'));
+    // A stored deductible the owner did not touch is kept as stored, even when it is words
+    // ("1% wind/hail"): it must not block an edit of anything else (fix round 1, C-3).
+    var origDed=orig&&orig.details&&orig.details.deductible!=null ? String(orig.details.deductible) : null;
+    var dedKept = origDed!==null && val('in_deductible')===origDed.trim();
+    if(prem.bad) return { error:'Premium must be a number of 0 or more.' };
+    if(ded.bad && !dedKept) return { error:'Deductible must be a number of 0 or more.' };
+    var p={ carrier:carrier, policy_no:val('in_policy')||null, coverage_type:val('in_coverage')||null,
+            premium:prem.blank?null:prem.n, renewal_date:val('in_renewal')||null,
+            entity_code:$('in_entity').value||null, property_id:$('in_property').value||null,
+            notes:val('in_notes')||null };
+    var det=Object.assign({}, (orig&&orig.details)||{});
+    var lim=val('in_limits'), ag=val('in_agent');
+    if(lim) det.limits=lim; else delete det.limits;
+    if(ag) det.agent=ag; else delete det.agent;
+    if(dedKept) det.deductible=orig.details.deductible;
+    else if(ded.blank) delete det.deductible; else det.deductible=ded.n;
+    p.details=Object.keys(det).length?det:null;
+    var out={};
+    if(!orig){ Object.keys(p).forEach(function(k){ if(p[k]!==null) out[k]=p[k]; }); return { payload:out }; }
+    Object.keys(p).forEach(function(k){
+      var before=orig[k]==null?null:orig[k];
+      var same=(k==='details') ? JSON.stringify(before||null)===JSON.stringify(p[k]) : before===p[k];
+      if(!same) out[k]=p[k];
+    });
+    return { payload:out };
   }
 
   function save(){
     if(!isAuthed()){ $('in-msg').innerHTML='<span class="err">Please sign in first.</span>'; return; }
-    var carrier=txt('in_carrier');
-    if(!carrier){ $('in-msg').innerHTML='<span class="err">Carrier is required.</span>'; return; }
-    var payload={ carrier:carrier };
-    var pn=txt('in_policy'); if(pn) payload.policy_no=pn;
-    var cv=txt('in_coverage'); if(cv) payload.coverage_type=cv;
-    var pr=num('in_premium'); if(pr!==undefined) payload.premium=pr;   // keeps a typed 0
-    var rn=txt('in_renewal'); if(rn) payload.renewal_date=rn;
-    var ec=$('in_entity').value; if(ec) payload.entity_code=ec;
-    var pid=$('in_property').value; if(pid) payload.property_id=pid;
-    var det={};
-    var lim=txt('in_limits'); if(lim) det.limits=lim;
-    var ded=num('in_deductible'); if(ded!==undefined) det.deductible=ded;
-    var ag=txt('in_agent'); if(ag) det.agent=ag;
-    if(Object.keys(det).length) payload.details=det;
-    var btn=$('in-savebtn'); btn.disabled=true; $('in-msg').innerHTML='Saving…';
-    window.flInsurance.create(payload).then(function(res){
+    var f=formPayload(EDITING);
+    if(f.error){ $('in-msg').innerHTML='<span class="err">'+esc(f.error)+'</span>'; return; }
+    if(EDITING && !Object.keys(f.payload).length){ $('in-msg').textContent='Nothing changed.'; return; }
+    var btn=$('in-savebtn'); btn.disabled=true; $('in-msg').textContent='Saving…';
+    var req = EDITING ? flApi.callX('PATCH','/api/insurance/'+encodeURIComponent(EDITING.id), f.payload)
+                      : flApi.callX('POST','/api/insurance', f.payload);
+    var wasEdit=!!EDITING;
+    return req.then(function(res){
       btn.disabled=false;
-      if(!res){ $('in-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — sign in again, then retry.':'Save failed — confirm your access scope, then retry.')+'</span>'; return; }
-      $('in-msg').innerHTML='<span class="ok">✓ Saved.</span> Policy added — its renewal now shows on the Calendar.';
-      POLICIES.push(res);
-      ['in_carrier','in_policy','in_coverage','in_premium','in_renewal','in_agent','in_limits','in_deductible'].forEach(function(id){ if($(id)) $(id).value=''; });
-      $('in_entity').selectedIndex=0; $('in_property').selectedIndex=0;
-      renderKpis(); renderRows();
+      if(!res||!res.ok){ $('in-msg').innerHTML='<span class="err">Not saved. '+esc(failWords(res?res.status:0,'policy',true))+'</span>'; return; }
+      $('in-msg').innerHTML='<span class="ok">Saved.</span> '+(wasEdit?'Policy updated.':'Policy added.')+(res.data&&res.data.renewal_date?' Its renewal date shows on the Calendar.':'');
+      resetForm();
+      return load();
     });
   }
 
   function del(id){
-    if(!id) return;
-    var p=null; for(var i=0;i<POLICIES.length;i++){ if(POLICIES[i].id===id){ p=POLICIES[i]; break; } }
-    if(!window.confirm('Delete the '+((p&&p.carrier)||'this')+' policy? This removes it from your account.')) return;
-    window.flInsurance.del(id).then(function(res){
-      if(!res){ $('in-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — nothing was deleted.':'Delete failed — only the creator or an admin can delete it.')+'</span>'; return; }
-      POLICIES=POLICIES.filter(function(x){ return x.id!==id; });
-      renderKpis(); renderRows();
-      $('in-msg').innerHTML='<span class="ok">✓ Deleted.</span>';
+    var p=byId(id); if(!p) return;
+    if(!window.confirm('Delete the '+(p.carrier||'this')+' policy? This removes it from your account and its renewal from the Calendar.')) return;
+    return flApi.callX('DELETE','/api/insurance/'+encodeURIComponent(id)).then(function(res){
+      if(!res||!res.ok){ $('in-msg').innerHTML='<span class="err">Not deleted. '+esc(failWords(res?res.status:0,'policy',true))+'</span>'; return; }
+      if(EDITING&&EDITING.id===id) resetForm();
+      delete OPEN[id];
+      $('in-msg').innerHTML='<span class="ok">Deleted.</span>';
+      return load();
+    });
+  }
+
+  // Only the newest request draws: a slow answer for an earlier property choice (or a reload from a
+  // save made before the filter changed) is dropped, never shown under the new choice (fix round 1, C-4).
+  function load(){
+    var mine=++SEQ;
+    var path='/api/insurance'+(FILTER?'?property_id='+encodeURIComponent(FILTER):'');
+    return flApi.callX('GET', path).then(function(res){
+      if(mine!==SEQ) return;
+      if((!res||res.status===0) && !isAuthed()){ showAuth(); return; }
+      if(!res||!res.ok){ POLICIES=[]; renderKpis(); renderRows('<span class="err">Could not load your policies. '+esc(failWords(res?res.status:0,'list'))+'</span>'); return; }
+      POLICIES=res.data||[]; renderKpis(); renderRows();
     });
   }
 
   document.addEventListener('click', function(ev){
-    var b=ev.target&&ev.target.closest?ev.target.closest('[data-del]'):null;
-    if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); }
+    var t=ev.target&&ev.target.closest?ev.target:null; if(!t) return;
+    var b=t.closest('[data-details]'); if(b){ ev.preventDefault(); var id=b.getAttribute('data-details'); OPEN[id]=!OPEN[id]; renderRows(); return; }
+    b=t.closest('[data-edit]'); if(b){ ev.preventDefault(); startEdit(b.getAttribute('data-edit')); return; }
+    b=t.closest('[data-del]'); if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); return; }
+    b=t.closest('[data-open]'); if(b){ ev.preventDefault(); flOpen(b.getAttribute('data-open')); }
   });
 
   function start(){
-    var sb=$('in-savebtn'); if(sb) sb.addEventListener('click', save);
-    if(!isAuthed()){ showAuth(); return; }
+    $('in-savebtn').addEventListener('click', save);
+    $('in-cancel').addEventListener('click', function(){ resetForm(); $('in-msg').textContent=''; });
+    $('in_filter').addEventListener('change', function(){ FILTER=$('in_filter').value||''; load(); });
+    if(!isAuthed()){ showAuth(); return Promise.resolve(); }
     $('in-auth').style.display='none'; $('in-live').style.display='';
-    Promise.all([
-      window.flInsurance.list(),
-      window.flEntities ? window.flEntities.list() : Promise.resolve([]),
-      window.flProperties ? window.flProperties.list() : Promise.resolve([])
-    ]).then(function(out){
-      if(out[0]==null && window.flApi && !flApi.authed()){ showAuth(); return; }
-      POLICIES=out[0]||[]; ENTITIES=out[1]||[]; PROPS=out[2]||[];
-      fillSelects(); renderKpis(); renderRows();
-    }).catch(function(){
-      if(window.flApi && !flApi.authed()) showAuth();
-      else { $('in-loading').style.display='none'; $('in-rows').innerHTML='<tr><td colspan="6" class="small err">Could not load policies — reload to retry.</td></tr>'; }
-    });
+    return Promise.all([
+      window.flEntities ? flEntities.list() : Promise.resolve([]),
+      window.flProperties ? flProperties.list() : Promise.resolve([]),
+      window.flMe ? flMe.read() : Promise.resolve(null),
+    ]).then(function(o){
+      ENTITIES=o[0]||[]; PROPS=o[1]||[]; ME=(o[2]&&o[2].ok)?o[2].data:null;
+      fillSelects();
+      return load();
+    }).catch(function(){ renderRows('<span class="err">Could not load your policies. Reload to try again.</span>'); });
   }
-  start();
+  var READY=start();
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>try{ FLSettings.mount({tileId:'insurance'}); }catch(e){}</script>

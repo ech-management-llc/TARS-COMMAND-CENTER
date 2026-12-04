@@ -5,77 +5,350 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Reserves &amp; CapEx — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .rs-form{margin:12px 0}
+  .rs-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .rs-field{display:flex;flex-direction:column}.rs-field.full{grid-column:1/-1}
+  .rs-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .rs-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}
+  .rs-in:focus{outline:none;border-color:#6366f1}.rs-in:disabled{background:#f1f5f9;color:#64748b}
+  .rs-btn{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .rs-btn:disabled{opacity:.6;cursor:default}
+  .rs-ghost{margin-top:12px;margin-left:8px;background:#fff;color:#334155;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+  .rs-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .rs-act{background:#fff;border:1.5px solid #cbd5e0;color:#334155;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-left:4px}
+  .rs-act.del{background:#fef2f2;border-color:#fca5a5;color:#dc2626}
+  .rs-kind{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.4px;border-radius:4px;padding:1px 6px;margin-left:6px;background:#eef2ff;color:#4338ca}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🔧 Reserves &amp; CapEx</div>
 
   <div class="preview-banner">
-    <b>PREVIEW — sample data.</b> The live source isn't wired yet, so the forecast below is illustrative — honest sample state until the connector phase lands.
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Brooks</b> and say "remove the forecast section" — the employee reshapes this view and it sticks.</div>
+    <b>Money you keep for big repairs, and the big replacements coming up.</b> Each row is a reserve
+    fund or a planned replacement (roof, HVAC, water heater…) with a target amount, what is set aside
+    so far, and when it is due. The screen works out how far short each one is and how much to set
+    aside every month to be ready on time.
+    <div class="wire-note" style="margin-top:8px">Questions? <b>Ask Margo</b>, your Financials lead. Amounts and lifespans are estimates; confirm big jobs with a contractor's bid.</div>
   </div>
 
-  <div class="ruleg">
-    <div class="rule rg"><div class="rn">RESERVE BAL</div><div class="rv">$22K</div><div class="rt">set aside</div></div>
-    <div class="rule ry"><div class="rn">RECOMMENDED</div><div class="rv" style="color:var(--yellow)">$31K</div><div class="rt">target</div></div>
-    <div class="rule" style="background:var(--redbg);border:1px solid var(--redln)"><div class="rn">SHORTFALL</div><div class="rv" style="color:var(--red)">$9K</div><div class="rt">underfunded</div></div>
-    <div class="rule rg"><div class="rn">SET ASIDE</div><div class="rv">$375</div><div class="rt">/mo suggested</div></div>
-  </div>
+  <div class="card" id="rs-auth" style="display:none"></div>
 
-  <div class="card" data-view-section="forecast">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">BIG-TICKET FORECAST — so nothing blindsides you <button class="xref" type="button" onclick="flOpen('calendar')" title="Open Calendar — forecasted big-ticket dates">Calendar</button></div>
-    <table><tr><th>PROPERTY</th><th>COMPONENT</th><th>LIFE LEFT</th><th>EST. COST</th></tr>
-      <tr><td>410 Scott</td><td>Roof</td><td>~2 yrs</td><td>$9,500</td></tr>
-      <tr><td>1301 E Royall</td><td>HVAC</td><td>~1 yr</td><td>$6,200</td></tr>
-      <tr><td>415 Skiles</td><td>Water heater</td><td>~3 yrs</td><td>$1,400</td></tr>
-      <tr><td>500 Reynolds</td><td>Exterior paint</td><td>~2 yrs</td><td>$4,000</td></tr>
-    </table>
-    <div id="reno-feed" class="small" style="margin-top:8px;display:none;color:var(--green)"></div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Forecasts big replacements from component ages in the <button class="xref" type="button" onclick="flOpen('property-file')" title="Open Property File">Property File</button> and work-order history in <button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance — big repairs inform this forecast">Maintenance</button>, and recommends a monthly set-aside <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financial Dashboard — set-aside vs balance">Financials</button> so capital costs never wreck cash flow. Sample data.</div>
-  </div>
+  <div id="rs-live" style="display:none">
+    <div class="ruleg" id="rs-kpis"></div>
+    <div class="small dim" id="rs-sumnote" style="margin:-4px 2px 10px"></div>
 
+    <div class="card" data-view-section="forecast">
+      <div class="section-label">RESERVES AND BIG-TICKET REPLACEMENTS</div>
+      <div id="rs-state" class="small muted" style="padding:6px 2px">Loading…</div>
+      <table><thead><tr><th>ITEM</th><th>PROPERTY</th><th>TARGET</th><th>SET ASIDE</th><th>DUE</th><th>SHORT BY</th><th>PER MONTH</th><th></th></tr></thead>
+        <tbody id="rs-rows"></tbody>
+      </table>
+      <div id="rs-excluded" class="small" style="margin-top:8px"></div>
+      <div id="rs-reno" class="small" style="margin-top:8px"></div>
+      <div class="small dim" style="margin-top:8px">Component ages come from the <button class="xref" type="button" data-open="property-file">Property File</button>, big repairs from <button class="xref" type="button" data-open="maintenance">Maintenance</button>, and renovation budgets from <button class="xref" type="button" data-open="build-renovate">Build &amp; Renovate</button>. The monthly set-aside sits against cash flow in <button class="xref" type="button" data-open="financials">Financials</button>.</div>
+    </div>
+
+    <div class="card rs-form" id="rs-formcard">
+      <div class="section-label" id="rs-formtitle">ADD A RESERVE OR REPLACEMENT</div>
+      <div class="rs-grid">
+        <div class="rs-field"><span class="rs-lab">What is it? *</span><input class="rs-in" id="rs_item" placeholder="e.g. Roof replacement"></div>
+        <div class="rs-field"><span class="rs-lab">Type</span><select class="rs-in" id="rs_kind"><option value="reserve">Reserve fund</option><option value="capex">Big-ticket replacement</option></select></div>
+        <div class="rs-field"><span class="rs-lab">Property</span><select class="rs-in" id="rs_property"><option value="">— none —</option></select></div>
+        <div class="rs-field"><span class="rs-lab">Company</span><select class="rs-in" id="rs_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="rs-field"><span class="rs-lab">Target amount ($)</span><input class="rs-in" id="rs_target" inputmode="decimal" placeholder="blank = not known yet"></div>
+        <div class="rs-field"><span class="rs-lab">Set aside so far ($)</span><input class="rs-in" id="rs_funded" inputmode="decimal" placeholder="type 0 if nothing yet"></div>
+        <div class="rs-field"><span class="rs-lab">Set-aside amount is as of</span><input class="rs-in" id="rs_asof" type="date"></div>
+        <div class="rs-field"><span class="rs-lab">Due date</span><input class="rs-in" id="rs_due" type="date"></div>
+        <div class="rs-field"><span class="rs-lab">Component (optional)</span><input class="rs-in" id="rs_component" placeholder="roof / HVAC / water heater"></div>
+        <div class="rs-field"><span class="rs-lab">Year installed (optional)</span><input class="rs-in" id="rs_installed" inputmode="numeric" placeholder="e.g. 2012"></div>
+        <div class="rs-field"><span class="rs-lab">Expected life in years (optional)</span><input class="rs-in" id="rs_life" inputmode="numeric" placeholder="e.g. 20"></div>
+        <div class="rs-field full"><span class="rs-lab">Notes</span><textarea class="rs-in" id="rs_notes" rows="2" placeholder="optional"></textarea></div>
+      </div>
+      <div class="small dim" style="margin-top:6px">No due date? Enter the year installed and the expected life, and the screen plans for the start of the year it wears out.</div>
+      <button type="button" class="rs-btn" id="rs-save">Save</button><button type="button" class="rs-ghost" id="rs-cancel" style="display:none">Cancel edit</button>
+      <div class="rs-msg" id="rs-msg"></div>
+    </div>
+  </div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
 <script>
-  // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
+  /* RESERVES TILE — rows from the account's own reserves, the set-aside math from the server's
+     summary (computed once there, under the same scope and money rules), renovation budgets from
+     the account's own projects. Nothing illustrative: no answer means an honest state. */
+  var ROWS=[], SUMMARY=null, SUMMARY_STATE='loading', ENTITIES=[], PROPS=[], EDITING=null, ME=null;
+  var HIDDEN='hidden for your role', UNSURE='not shown (not entered, or hidden for your role)';
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function money(n){ if(n==null||n===''||isNaN(n)) return null; return '$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}); }
+  function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function val(id){ var el=$(id); return ((el&&el.value)||'').trim(); }
+  function numOrBlank(s){ if(s==='') return { blank:true }; var n=Number(s.replace(/[$,\s]/g,'')); return isFinite(n)&&n>=0 ? { n:n } : { bad:true }; }
+  function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(a property)':''; }
+  function sumRow(id){ var rs=(SUMMARY&&SUMMARY.rows)||[]; for(var i=0;i<rs.length;i++){ if(rs[i].id===id) return rs[i]; } return null; }
+  // Is this caller cleared to see set-aside amounts? true / false, or null when the screen cannot
+  // tell. The summary says so outright. Without it (not switched on yet, or failed): an owner or the
+  // support account is cleared, and so is anyone shown at least one amount; otherwise an empty amount
+  // may be hidden, so the screen says so and never lets it be typed over (fix round 1, C-1).
+  function amountsCleared(){
+    if(SUMMARY_STATE==='ok' && SUMMARY) return SUMMARY.amounts_visible!==false;
+    if(ME && (ME.role==='owner' || ME.is_genesis)) return true;
+    if(ROWS.some(function(r){ return r.funded_amount!=null; })) return true;
+    return null;
+  }
+  function amountsHidden(){ return amountsCleared()===false; }
 
-  // reno estimates from Build & Renovate land here as funding needs (shared estimate record) —
-  // read through FLState key 'reno_estimates' so a signed-in user sees the ACCOUNT copy
-  // (server /api/tile-state; localStorage fl_reno_estimate_v1 is the offline cache); signed out
-  // or FLState absent falls back to that cache, then to the labeled sample stub.
-  (function(){
-    function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-    function show(list){
-      if(!list||!list.length) return;
-      var el = document.getElementById('reno-feed');
-      el.innerHTML = '💰 Reno estimates to fund (from Build &amp; Renovate): '+list.map(function(e){
-        return '$'+Number(e.total).toLocaleString()+' — '+esc2(String(e.property).split(' · ')[0]);
-      }).join(' · ')+' <button class="xref" type="button" onclick="flOpen(\'build-renovate\')" title="Open Build &amp; Renovate">Build &amp; Renovate</button>';
-      el.style.display='block';
+  // What a status means, in plain words.
+  function failWords(status, what, write){
+    if(status===0) return isAuthed() ? 'Could not reach the server. Check your connection and reload.' : 'Please sign in again.';
+    if(status===403) return write ? 'You can view this but not change it. Ask the owner of this account for edit access.' : 'This is not shared with you. Ask the owner of this account for access.';
+    if(status===404) return 'That '+what+' was not found. It may have been removed, or it is not shared with you.';
+    if(status===422) return 'The server would not accept one of the values. Check the amounts and dates.';
+    if(status===503) return 'This needs a database update that has not been applied yet.';
+    return 'The server had a problem ('+status+'). Try again in a moment.';
+  }
+
+  function showAuth(){
+    var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
+    $('rs-live').style.display='none';
+    var box=$('rs-auth'); box.style.display='block';
+    box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to see your reserves.':'<b>Sign in to the Command Center</b> to see and plan your reserves and big replacements.')+'</div>';
+  }
+
+  function kpi(label, figure, sub, tone){
+    return '<div class="rule '+(tone||'rg')+'"><div class="rn">'+esc(label)+'</div><div class="rv"'+(figure.length>9?' style="font-size:14px"':'')+'>'+esc(figure)+'</div><div class="rt">'+esc(sub)+'</div></div>';
+  }
+  function renderKpis(){
+    var box=$('rs-kpis'), note=$('rs-sumnote');
+    if(SUMMARY_STATE!=='ok'){
+      box.innerHTML='';
+      note.textContent = SUMMARY_STATE==='loading' ? '' :
+        (SUMMARY_STATE==='missing' ? 'The set-aside math is not switched on yet on the server; your rows are below.' : 'The set-aside math could not be loaded: '+SUMMARY_STATE);
+      return;
     }
-    function lsRead(){ try{ return (window.FLState&&FLState.local) ? FLState.local('fl_reno_estimate_v1') : JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(err){ return null; } }   // this person's copy (TD-264)
-    var loading = window.FLState
-      ? FLState.load('reno_estimates','fl_reno_estimate_v1').then(function(r){ return r.value; }).catch(lsRead)
-      : Promise.resolve(lsRead());
-    loading.then(function(ov){
-      if(ov&&(ov.estimates||[]).length){ show(ov.estimates); return; }
-      fetch('../../../data/STUB_RENO_ESTIMATES.json',{cache:'no-store'})
-        .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-        .then(function(d){ show(d.estimates); }).catch(function(){});
+    var t=SUMMARY.totals||{}, hidden=amountsHidden();
+    function fig(v){ return hidden ? HIDDEN : (money(v)||'—'); }
+    var short=t.shortfall;
+    box.innerHTML=
+      kpi('SET ASIDE', fig(t.funded_amount), 'counted rows') +
+      kpi('TARGET', money(t.target_amount)||'—', 'all targets entered') +
+      kpi('SHORT BY', fig(short), 'still to save', (!hidden&&short>0)?'ry':'rg') +
+      kpi('SET ASIDE MONTHLY', fig(t.monthly_set_aside), 'to be ready on time');
+    note.textContent = hidden ? 'Amounts set aside, and the figures worked out from them, are '+HIDDEN+'. Targets are plans and stay visible.' : '';
+  }
+
+  function dueText(r, s){
+    var d=(s&&s.due_date)||r.due_date;
+    if(!d) return '—';
+    var out=esc(d);
+    if(s&&s.due_basis==='component_life') out+='<div class="small muted">from component age'+(s.life_left_yrs!=null?(' · about '+esc(s.life_left_yrs)+' yr left'):'')+'</div>';
+    return out;
+  }
+  function renderRows(state){
+    var st=$('rs-state'), tb=$('rs-rows');
+    if(state){ st.style.display='block'; st.innerHTML=state; tb.innerHTML=''; $('rs-excluded').innerHTML=''; return; }
+    if(!ROWS.length){ st.style.display='block'; st.innerHTML='No reserves or planned replacements yet. Add one below.'; tb.innerHTML=''; $('rs-excluded').innerHTML=''; return; }
+    st.style.display='none';
+    var hidden=amountsHidden(), cleared=amountsCleared();
+    var emptyFunded = cleared===true ? 'not entered' : (cleared===false ? HIDDEN : UNSURE);
+    tb.innerHTML=ROWS.map(function(r){
+      var s=sumRow(r.id);
+      var funded = r.funded_amount!=null ? money(r.funded_amount)+(r.as_of?'<div class="small muted">as of '+esc(r.as_of)+'</div>':'') : '<span class="small muted">'+esc(emptyFunded)+'</span>';
+      var shortTxt = hidden ? '<span class="small muted">'+HIDDEN+'</span>' : (s&&s.shortfall!=null ? esc(money(s.shortfall)) : '—');
+      var monthTxt = hidden ? '<span class="small muted">'+HIDDEN+'</span>' : (s&&s.monthly_set_aside!=null ? esc(money(s.monthly_set_aside)) : '—');
+      var where = r.property_id ? esc(propAddr(r.property_id)) : (r.entity_code ? esc(r.entity_code) : '—');
+      return '<tr><td style="font-weight:700">'+esc(r.item)+'<span class="rs-kind">'+(r.kind==='capex'?'REPLACEMENT':'RESERVE')+'</span>'+
+          (r.notes?'<div class="small muted">'+esc(r.notes)+'</div>':'')+'</td>'+
+        '<td class="small muted">'+where+'</td>'+
+        '<td>'+(r.target_amount!=null?esc(money(r.target_amount)):'<span class="small muted">not entered</span>')+'</td>'+
+        '<td>'+funded+'</td>'+
+        '<td>'+dueText(r,s)+'</td>'+
+        '<td>'+shortTxt+'</td><td>'+monthTxt+'</td>'+
+        '<td style="white-space:nowrap"><button type="button" class="rs-act" data-edit="'+esc(r.id)+'">Edit</button><button type="button" class="rs-act del" data-del="'+esc(r.id)+'" title="Delete">Delete</button></td></tr>';
+    }).join('');
+    var ex=(SUMMARY&&SUMMARY.excluded)||[];
+    $('rs-excluded').innerHTML = ex.length ? '<b>Not counted in the totals:</b> '+ex.map(function(e){
+      return esc(e.item)+' ('+(e.from==='monthly'?'monthly':'shortfall')+': '+esc(e.why)+')';
+    }).join(' · ') : '';
+  }
+
+  // Renovation budgets the account has planned or started (Build & Renovate) — money to line up.
+  function renderReno(res){
+    var el=$('rs-reno');
+    if(!res||!res.ok){ el.innerHTML = res&&res.status===403 ? '' : (res&&res.status!==0 ? '<span class="small muted">Renovation budgets could not be loaded.</span>' : ''); return; }
+    var live=(res.data||[]).filter(function(p){ return p.status==='planned'||p.status==='active'; });
+    if(!live.length){ el.innerHTML='<span class="small muted">No planned or active renovation projects to fund.</span>'; return; }
+    var known=live.filter(function(p){ return p.budget!=null; });
+    var total=known.reduce(function(s,p){ return s+Number(p.budget); },0);
+    el.innerHTML='Renovation budgets to fund (from <button class="xref" type="button" data-open="build-renovate">Build &amp; Renovate</button>): '+
+      live.map(function(p){ return esc(p.name)+' '+(p.budget!=null?esc(money(p.budget)):'(budget not entered)'); }).join(' · ')+
+      (known.length?' — <b>'+esc(money(total))+'</b> in '+known.length+' budget'+(known.length===1?'':'s'):'');
+  }
+
+  function fillSelects(){
+    $('rs_entity').innerHTML='<option value="">— not company-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
+    $('rs_property').innerHTML='<option value="">— none —</option>'+PROPS.map(function(p){ return '<option value="'+esc(p.id)+'">'+esc(p.address)+'</option>'; }).join('');
+  }
+
+  var FIELDS=['rs_item','rs_target','rs_funded','rs_asof','rs_due','rs_component','rs_installed','rs_life','rs_notes'];
+  function resetForm(){
+    EDITING=null;
+    FIELDS.forEach(function(id){ $(id).value=''; });
+    $('rs_kind').value='reserve'; $('rs_entity').value=''; $('rs_property').value='';
+    $('rs_funded').disabled=false; $('rs_funded').setAttribute('placeholder','type 0 if nothing yet');
+    $('rs-formtitle').textContent='ADD A RESERVE OR REPLACEMENT';
+    $('rs-save').textContent='Save'; $('rs-cancel').style.display='none';
+  }
+  // An edit must never detach a row because its company or property is missing from the picker
+  // (not in the list this account can read): keep the stored choice as an option.
+  function ensureOption(sel, value, label){
+    if(!value) return;
+    var opts=sel.querySelectorAll('option');
+    for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===value) return; }
+    sel.insertAdjacentHTML('beforeend','<option value="'+esc(value)+'">'+esc(label)+'</option>');
+  }
+  function startEdit(id){
+    var r=null; ROWS.forEach(function(x){ if(x.id===id) r=x; });
+    if(!r) return;
+    EDITING=r;
+    var d=r.details||{};
+    $('rs_item').value=r.item||''; $('rs_kind').value=r.kind||'reserve';
+    ensureOption($('rs_entity'), r.entity_code, r.entity_code+' (current)');
+    ensureOption($('rs_property'), r.property_id, 'current property');
+    $('rs_entity').value=r.entity_code||''; $('rs_property').value=r.property_id||'';
+    $('rs_target').value=r.target_amount!=null?String(r.target_amount):'';
+    $('rs_funded').value=r.funded_amount!=null?String(r.funded_amount):'';
+    var cleared=amountsCleared(), masked = r.funded_amount==null && cleared!==true;
+    $('rs_funded').disabled=masked;
+    $('rs_funded').setAttribute('placeholder', masked ? (cleared===false ? HIDDEN : UNSURE) : 'type 0 if nothing yet');
+    $('rs_asof').value=r.as_of||''; $('rs_due').value=r.due_date||'';
+    $('rs_component').value=d.component!=null?String(d.component):'';
+    $('rs_installed').value=d.installed_year!=null?String(d.installed_year):'';
+    $('rs_life').value=d.useful_life_yrs!=null?String(d.useful_life_yrs):'';
+    $('rs_notes').value=r.notes||'';
+    $('rs-formtitle').textContent='EDIT: '+(r.item||'');
+    $('rs-save').textContent='Save changes'; $('rs-cancel').style.display='';
+    $('rs-msg').textContent='';
+  }
+
+  // The form as a payload. On create: only what was typed (blank = not known; a typed 0 stays 0).
+  // On edit: only what changed; clearing a field sends null (now unknown). A hidden amount is
+  // never sent. Returns { payload } or { error }.
+  function formPayload(orig){
+    var p={}, out={};
+    var item=val('rs_item'); if(!item) return { error:'Give it a name (what is it?).' };
+    var amounts={ target_amount:numOrBlank(val('rs_target')), funded_amount:numOrBlank(val('rs_funded')) };
+    if(amounts.target_amount.bad||amounts.funded_amount.bad) return { error:'Amounts must be numbers of 0 or more.' };
+    var years={ installed_year:numOrBlank(val('rs_installed')), useful_life_yrs:numOrBlank(val('rs_life')) };
+    if(years.installed_year.bad||years.useful_life_yrs.bad||(years.installed_year.n!=null&&years.installed_year.n%1)||(years.useful_life_yrs.n!=null&&years.useful_life_yrs.n%1)) return { error:'Year installed and expected life must be whole numbers.' };
+    p.item=item; p.kind=$('rs_kind').value||'reserve';
+    p.entity_code=$('rs_entity').value||null; p.property_id=$('rs_property').value||null;
+    p.target_amount=amounts.target_amount.blank?null:amounts.target_amount.n;
+    var fundedLocked=$('rs_funded').disabled;
+    if(!fundedLocked) p.funded_amount=amounts.funded_amount.blank?null:amounts.funded_amount.n;
+    p.as_of=val('rs_asof')||null; p.due_date=val('rs_due')||null; p.notes=val('rs_notes')||null;
+    if(p.funded_amount!=null && !p.as_of && (!orig || p.funded_amount!==orig.funded_amount)) return { error:'Add the date the set-aside amount was true ("as of").' };
+    var det=Object.assign({}, (orig&&orig.details)||{});
+    var comp=val('rs_component');
+    if(comp) det.component=comp; else delete det.component;
+    if(years.installed_year.blank) delete det.installed_year; else det.installed_year=years.installed_year.n;
+    if(years.useful_life_yrs.blank) delete det.useful_life_yrs; else det.useful_life_yrs=years.useful_life_yrs.n;
+    p.details=Object.keys(det).length?det:null;
+    if(!orig){
+      Object.keys(p).forEach(function(k){ if(p[k]!==null) out[k]=p[k]; });
+      return { payload:out };
+    }
+    Object.keys(p).forEach(function(k){
+      var before=orig[k]==null?null:orig[k];
+      var same = (k==='details') ? JSON.stringify(before||null)===JSON.stringify(p[k]) : before===p[k];
+      if(!same) out[k]=p[k];
     });
-  })();
+    return { payload:out };
+  }
+
+  function save(){
+    if(!isAuthed()){ $('rs-msg').innerHTML='<span class="err">Please sign in first.</span>'; return; }
+    var f=formPayload(EDITING);
+    if(f.error){ $('rs-msg').innerHTML='<span class="err">'+esc(f.error)+'</span>'; return; }
+    if(EDITING && !Object.keys(f.payload).length){ $('rs-msg').textContent='Nothing changed.'; return; }
+    var btn=$('rs-save'); btn.disabled=true; $('rs-msg').textContent='Saving…';
+    var req = EDITING ? flApi.callX('PATCH','/api/reserves/'+encodeURIComponent(EDITING.id), f.payload)
+                      : flApi.callX('POST','/api/reserves', f.payload);
+    return req.then(function(res){
+      btn.disabled=false;
+      if(!res||!res.ok){ $('rs-msg').innerHTML='<span class="err">Not saved. '+esc(failWords(res?res.status:0,'item',true))+'</span>'; return; }
+      $('rs-msg').innerHTML='<span class="ok">Saved.</span>';
+      resetForm();
+      return reload();
+    });
+  }
+
+  function del(id){
+    var r=null; ROWS.forEach(function(x){ if(x.id===id) r=x; });
+    if(!r) return;
+    if(!window.confirm('Delete "'+(r.item||'this item')+'"? This removes it from your account.')) return;
+    return flApi.callX('DELETE','/api/reserves/'+encodeURIComponent(id)).then(function(res){
+      if(!res||!res.ok){ $('rs-msg').innerHTML='<span class="err">Not deleted. '+esc(failWords(res?res.status:0,'item',true))+'</span>'; return; }
+      if(EDITING&&EDITING.id===id) resetForm();
+      $('rs-msg').innerHTML='<span class="ok">Deleted.</span>';
+      return reload();
+    });
+  }
+
+  function reload(){
+    return Promise.all([
+      flApi.callX('GET','/api/reserves'),
+      flApi.callX('GET','/api/reserves/summary'),
+    ]).then(function(out){
+      var list=out[0], sum=out[1];
+      if((!list||list.status===0) && !isAuthed()){ showAuth(); return; }
+      if(!list||!list.ok){ ROWS=[]; SUMMARY=null; SUMMARY_STATE='loading'; renderKpis(); renderRows('<span class="err">'+esc(failWords(list?list.status:0,'list'))+'</span>'); return; }
+      ROWS=list.data||[];
+      if(sum&&sum.ok){ SUMMARY=sum.data; SUMMARY_STATE='ok'; }
+      else { SUMMARY=null; SUMMARY_STATE = (sum&&(sum.status===404||sum.status===405||sum.status===422)) ? 'missing' : failWords(sum?sum.status:0,'summary'); }
+      renderKpis(); renderRows();
+    });
+  }
+
+  document.addEventListener('click', function(ev){
+    var t=ev.target&&ev.target.closest?ev.target:null; if(!t) return;
+    var b=t.closest('[data-edit]'); if(b){ ev.preventDefault(); startEdit(b.getAttribute('data-edit')); return; }
+    b=t.closest('[data-del]'); if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); return; }
+    b=t.closest('[data-open]'); if(b){ ev.preventDefault(); flOpen(b.getAttribute('data-open')); }
+  });
+
+  function start(){
+    $('rs-save').addEventListener('click', save);
+    $('rs-cancel').addEventListener('click', function(){ resetForm(); $('rs-msg').textContent=''; });
+    if(!isAuthed()){ showAuth(); return Promise.resolve(); }
+    $('rs-auth').style.display='none'; $('rs-live').style.display='';
+    renderKpis();
+    return Promise.all([
+      window.flEntities ? flEntities.list() : Promise.resolve([]),
+      window.flProperties ? flProperties.list() : Promise.resolve([]),
+      window.flMe ? flMe.read().catch(function(){ return null; }) : Promise.resolve(null),
+    ]).then(function(o){
+      ENTITIES=o[0]||[]; PROPS=o[1]||[]; ME=(o[2]&&o[2].ok)?o[2].data:null; fillSelects();
+      return Promise.all([reload(), flApi.callX('GET','/api/reno-projects').then(renderReno)]);
+    }).catch(function(){ renderRows('<span class="err">Could not load your reserves. Reload to try again.</span>'); });
+  }
+  var READY=start();
+
   // In-tile view config from the core: show/hide sections. Never touches data.
   function applyViewCfg(ops){
     ops = ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     ops.forEach(function(op){
       if(op.target_type==='section'){
-        document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){
-          el.style.display = (op.type==='remove')?'none':'';
+        document.querySelectorAll('[data-view-section]').forEach(function(el){
+          if(el.getAttribute('data-view-section')===op.target) el.style.display = (op.type==='remove')?'none':'';
         });
       }
     });
@@ -84,6 +357,6 @@
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
-<script>FLSettings.mount({tileId:'reserves-capex'});</script>
+<script>try{ FLSettings.mount({tileId:'reserves-capex'}); }catch(e){}</script>
 </body>
 </html>
