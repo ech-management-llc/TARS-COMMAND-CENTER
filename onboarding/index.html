@@ -91,6 +91,16 @@
   .hidden{display:none}
   .pricenote{font-size:11px;color:var(--dim);text-align:center;margin-top:8px}
   code{background:var(--surf2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
+  button.lcard{font:inherit;color:inherit;text-align:left;width:100%}
+  .lcard .tl{font-size:10.5px;color:var(--dim);margin-top:4px;line-height:1.35}
+  .fieldmsg{font-size:11px;margin-top:4px;line-height:1.35;min-height:0}
+  .fieldmsg.err{color:var(--red);font-weight:700}.fieldmsg.mut{color:var(--dim)}
+  input[aria-invalid="true"]{border-color:var(--red)}
+  .hirebtn{background:var(--surf2);border:1px solid var(--line);color:var(--txt);font:inherit;font-size:12.5px;font-weight:700;border-radius:16px;padding:6px 13px;cursor:pointer;flex-shrink:0}
+  .hirebtn.on{background:var(--greenbg);border-color:var(--greenln);color:var(--green)}
+  .hirebtn:disabled{opacity:.6;cursor:default}
+  .emprow .say{font-size:11.5px;color:var(--mut);margin-top:2px}
+  .statuspill.warn{background:var(--redbg);border-color:var(--redln);color:var(--red)}
 </style>
 </head>
 <body>
@@ -138,7 +148,7 @@
       <input id="tarsName" value="TARS">
       <label>And what should I call you?</label>
       <input id="ownerName" placeholder="your first name">
-      <p class="hint">Cosmetic for now (stored on this device). Your legal name + contact get captured on the next step.</p>
+      <p class="hint">These two aren’t saved to your account yet: the assistant’s name is used on this page only, and your first name is kept on this browser for your board’s greeting. Your legal name and contact are saved on the next step.</p>
       <div class="nav"><button class="btn prim" onclick="go(2)">Let's go →</button></div>
     </div>
   </section>
@@ -228,11 +238,10 @@
 
     <div class="card">
       <div class="ttl">CONNECT A BANK (PLAID — SANDBOX)</div>
-      <label>Link for entity *</label>
-      <select id="plaid_entity"><option value="">— choose an entity —</option></select>
+      <p class="sub">One connection covers every account at that bank. Each account then waits for your review before it counts toward any number, so nothing lands on the wrong company.</p>
       <button class="savebtn" id="plaidBtn" onclick="startPlaid()">🏦 Connect with Plaid</button>
       <div class="msg" id="plaid_msg"></div>
-      <p class="hint">Sandbox until the Nov compliance attestation — balances read $0 honestly until production. Use sandbox login <code>user_good</code> / <code>pass_good</code>.</p>
+      <p class="hint">Sandbox only (test data) until production is approved. Use the sandbox login <code>user_good</code> / <code>pass_good</code>. Only the account owner can connect a bank.</p>
     </div>
 
     <div class="onfile" id="bankOnfile"></div>
@@ -243,7 +252,9 @@
         <div><label>Account type</label><select id="bk_type"><option value="">—</option><option>Checking</option><option>Savings</option><option>Credit card</option><option>Line of credit</option><option>Other</option></select></div>
       </div>
       <div class="grid2">
-        <div><label>Last 4</label><input id="bk_last4" maxlength="4" inputmode="numeric" placeholder="optional"></div>
+        <!-- TD-251 / TD-216: the shared digits:4 rule, not maxlength (maxlength silently keeps the FIRST four digits
+             of a pasted full number). wireDigitGuard() below refuses anything else with a sentence; FL refuses it too. -->
+        <div><label for="bk_last4">Last 4</label><input id="bk_last4" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" aria-describedby="bk_last4_fm" placeholder="optional"><div class="fieldmsg" id="bk_last4_fm" aria-live="polite"></div></div>
         <div><label>Owning entity</label><select id="bk_entity"><option value="">— not entity-specific —</option></select></div>
       </div>
       <label>Purpose</label>
@@ -275,8 +286,10 @@
       </div>
       <div class="grid2">
         <div><label>Maturity date</label><input id="ln_maturity" type="date"></div>
-        <div><label>Secured by / entity</label><select id="ln_entity"><option value="">— not entity-specific —</option></select></div>
+        <div><label>Borrowing entity</label><select id="ln_entity"><option value="">— not entity-specific —</option></select></div>
       </div>
+      <label>Secured by</label>
+      <input id="ln_secured" placeholder="the property or collateral · optional">
       <button class="savebtn" onclick="saveLoan()">Save loan</button>
       <div class="msg" id="ln_msg"></div>
     </div>
@@ -308,34 +321,88 @@
     <div class="nav"><button class="btn ghost" onclick="go(6)">Back</button><button class="btn prim" onclick="go(8)">Next →</button></div>
   </section>
 
-  <!-- STEP 8 — COMING NEXT (Intake D + I, deferred — no fake) -->
+  <!-- STEP 8 — PROPERTIES (Intake D → /api/properties) + INSURANCE (Intake I → /api/insurance) -->
   <section id="s8" class="hidden">
     <div class="tarsrow"><span class="tarsav"><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.6" fill="#0a0a0b"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7" fill="#0a0a0b"/></svg></span>
-      <div class="bubble">Two more intakes are coming in the next build — I'm not going to pretend to save them yet. Here's what's next so you know it's planned.</div></div>
-    <div class="deferbox">🏡 <b>Properties</b> — address, owning entity, beds/baths/sqft, purchase price, value, occupancy, doors. <span style="color:var(--dim)">Needs the <code>properties</code> table (next step). Will feed Property File, Rent Roll &amp; portfolio facts.</span></div>
-    <div class="deferbox">🛡️ <b>Insurance</b> — carrier, policy #, covered property, coverage &amp; limits, premium, renewal date. <span style="color:var(--dim)">Needs the <code>insurance</code> table (next step). Will feed the Insurance tile &amp; renewal reminders.</span></div>
+      <div class="bubble">Now your properties, and the insurance on them. Add one property at a time; a policy can point at the property it covers. Skip either if you don't own anything yet.</div></div>
+
+    <div class="onfile" id="propOnfile"></div>
+    <div class="card">
+      <div class="ttl">ADD A PROPERTY</div>
+      <label for="pr_address">Street address *</label>
+      <input id="pr_address" placeholder="required">
+      <div class="grid2">
+        <div><label for="pr_entity">Owning entity</label><select id="pr_entity"><option value="">— unassigned —</option></select></div>
+        <div><label for="pr_status">Status</label><select id="pr_status"><option value="">— blank = unknown —</option><option value="occupied">Occupied</option><option value="vacant">Vacant</option><option value="rehab">Rehab</option><option value="listed">Listed</option></select></div>
+      </div>
+      <div class="grid2">
+        <div><label for="pr_units">Doors / units</label><input id="pr_units" inputmode="numeric" placeholder="blank = unknown"></div>
+        <div><label for="pr_sqft">Square feet</label><input id="pr_sqft" inputmode="numeric" placeholder="blank = unknown"></div>
+      </div>
+      <div class="grid2">
+        <div><label for="pr_beds">Beds</label><input id="pr_beds" inputmode="decimal" placeholder="blank = unknown"></div>
+        <div><label for="pr_baths">Baths</label><input id="pr_baths" inputmode="decimal" placeholder="blank = unknown"></div>
+      </div>
+      <div class="grid2">
+        <div><label for="pr_price">Purchase price ($)</label><input id="pr_price" inputmode="decimal" placeholder="blank = unknown"></div>
+        <div><label for="pr_pdate">Purchase date</label><input id="pr_pdate" type="date"></div>
+      </div>
+      <label for="pr_value">Current value ($)</label>
+      <input id="pr_value" inputmode="decimal" placeholder="market value · blank = unknown">
+      <p class="hint">Saved to your Property File. Blank fields stay unknown; nothing is guessed.</p>
+      <button class="savebtn" id="pr_save" onclick="saveProperty()">Save property</button>
+      <div class="msg" id="pr_msg"></div>
+    </div>
+
+    <div class="onfile" id="insOnfile"></div>
+    <div class="card">
+      <div class="ttl">ADD AN INSURANCE POLICY</div>
+      <div class="grid2">
+        <div><label for="in_carrier">Carrier *</label><input id="in_carrier" placeholder="required"></div>
+        <div><label for="in_policy">Policy number</label><input id="in_policy" placeholder="optional"></div>
+      </div>
+      <div class="grid2">
+        <div><label for="in_coverage">Coverage</label><select id="in_coverage"><option value="">— blank = unknown —</option><option value="property">Property</option><option value="liability">Liability</option><option value="umbrella">Umbrella</option><option value="flood">Flood</option></select></div>
+        <div><label for="in_property">Covered property</label><select id="in_property"><option value="">— none —</option></select></div>
+      </div>
+      <div class="grid2">
+        <div><label for="in_premium">Annual premium ($)</label><input id="in_premium" inputmode="decimal" placeholder="blank = unknown"></div>
+        <div><label for="in_renewal">Renewal date</label><input id="in_renewal" type="date"></div>
+      </div>
+      <div class="grid2">
+        <div><label for="in_limits">Limits</label><input id="in_limits" placeholder="e.g. $1M / $2M · optional"></div>
+        <div><label for="in_deductible">Deductible ($)</label><input id="in_deductible" inputmode="decimal" placeholder="optional"></div>
+      </div>
+      <div class="grid2">
+        <div><label for="in_agent">Agent</label><input id="in_agent" placeholder="optional"></div>
+        <div><label for="in_entity">Insured entity</label><select id="in_entity"><option value="">— not entity-specific —</option></select></div>
+      </div>
+      <p class="hint">Saved to your Insurance tile; the renewal date shows on your Calendar.</p>
+      <button class="savebtn" id="in_save" onclick="saveInsurance()">Save policy</button>
+      <div class="msg" id="in_msg"></div>
+    </div>
     <div class="nav"><button class="btn ghost" onclick="go(7)">Back</button><button class="btn prim" onclick="go(9)">Next →</button></div>
   </section>
 
   <!-- STEP 9 — CONNECTORS (Intake J — honest status, no fake toggles) -->
   <section id="s9" class="hidden">
     <div class="tarsrow"><span class="tarsav"><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.6" fill="#0a0a0b"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7" fill="#0a0a0b"/></svg></span>
-      <div class="bubble">Here's what I can connect to. Bank (Plaid) is wired today — you did that a couple steps back. The rest land in the connector phase; I won't show a fake "Connected" until they actually are.</div></div>
+      <div class="bubble">Here's what's connected to your account right now — read live from the hub, not guessed. Anything not connected says so.</div></div>
     <div id="connList"></div>
-    <p class="hint" style="margin-top:6px">Each connector stores its credentials only in the hub (never this browser), defaults to draft-for-approval, and shows a real connected/last-sync status once live.</p>
+    <p class="hint" style="margin-top:6px">Connections keep their credentials only in the hub (never this browser). Google and the text line are set up from <b>Administration → System Requirements &amp; Connections</b> on your board.</p>
     <div class="nav"><button class="btn ghost" onclick="go(8)">Back</button><button class="btn prim" onclick="go(10)">Next →</button></div>
   </section>
 
   <!-- STEP 10 — TILES & EMPLOYEES (Intake K) -->
   <section id="s10" class="hidden">
     <div class="tarsrow"><span class="tarsav"><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.6" fill="#0a0a0b"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7" fill="#0a0a0b"/></svg></span>
-      <div class="bubble">Last thing — pick the tiles you want to start with (I've pre-picked the deal-flow four), and add an AI employee to any area you'd like extra help with. You can change all of this any time.</div></div>
+      <div class="bubble">Last thing — pick the areas of your board you want switched on to start (new accounts start with the deal-flow ones), and hire an AI employee for any area you'd like help with. You can change all of this any time.</div></div>
     <div class="baseline">🎓 <b>Learn &amp; Coach is always on</b> — your plain-English copilot rides along on every tile. It's part of Foundation, not an add-on.</div>
     <div id="layerCards"></div>
+    <p class="hint" id="areaNote">Your picks are saved to your account when you enter your command center. Areas you leave off stay greyed on the board until you switch them on.</p>
     <div class="grplbl" style="margin-top:20px">AI EMPLOYEES (OPTIONAL)</div>
     <div id="empList"></div>
-    <div class="totalbar"><span class="t">ESTIMATED MONTHLY</span><span class="v" id="total1">$0/mo</span></div>
-    <div class="pricenote">Pricing is placeholder (Foundation $15 · layer $15 · employee $15) — final pricing TBD. Selections save to this device now; server-side entitlements land with the auth phase.</div>
+    <div class="pricenote">Plans and pricing aren't set yet — nothing on this page is billed.</div>
     <div class="nav"><button class="btn ghost" onclick="go(9)">Back</button><button class="btn prim" onclick="go(11)">Review →</button></div>
   </section>
 
@@ -344,8 +411,8 @@
     <div class="tarsrow"><span class="tarsav"><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.6" fill="#0a0a0b"/><path d="M4.5 21c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7" fill="#0a0a0b"/></svg></span>
       <div class="bubble" id="b11">Here's everything that's now on file in your account. Looks right? I'll take you into your command center.</div></div>
     <div class="rev" id="review"></div>
-    <div class="totalbar"><span class="t">YOUR PLAN</span><span class="v" id="total2">$0/mo</span></div>
-    <div class="nav"><button class="btn ghost" onclick="go(10)">Back</button><button class="btn prim" onclick="launch()">🚀 Enter my command center</button></div>
+    <div class="msg" id="launch_msg" role="status"></div>
+    <div class="nav"><button class="btn ghost" onclick="go(10)">Back</button><button class="btn prim" id="launchBtn" onclick="launch()">🚀 Enter my command center</button></div>
   </section>
 </div>
 
@@ -357,26 +424,126 @@
 <script src="../shared/fl-auth.js?v=20261128a"></script>
 <script src="../shared/fl-api.js?v=20261128a"></script>
 <script src="../shared/fl-access.js?v=20261128a"></script>
+<script src="../shared/fl-state.js?v=20261128a"></script>
 <script>
-const FOUNDATION=15, LAYER=15, EMPLOYEE=15;
 const LAST_STEP=11;
-const state={layers:{},employees:{}};
 let ENTITIES=[];   // cached real entities for the dropdowns
+let PROPERTIES=[]; // cached real properties for the insurance "covered property" dropdown
 
 /* ───────────────────────── helpers ───────────────────────── */
 function $(id){return document.getElementById(id);}
 function val(id){const e=$(id);return e?e.value:'';}
-function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+// all five characters (TD-239): every value that reaches the page goes through this
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 // honesty: omit blank text → UNKNOWN
 function txt(id){const v=(val(id)||'').trim();return v===''?undefined:v;}
-// honesty: omit blank number, but KEEP a typed 0 (real zero)
-function num(id){const v=(val(id)||'').trim();if(v==='')return undefined;const n=+v;return isFinite(n)?n:undefined;}
 function details(map){const d={};Object.keys(map).forEach(function(k){if(map[k]!==undefined)d[k]=map[k];});return Object.keys(d).length?d:undefined;}
 function isAuthed(){return !!(window.flApi&&flApi.authed&&flApi.authed());}
 function failCopy(){return (window.flApi&&!flApi.authed())
   ? 'Session expired — sign in again, then retry. Nothing was saved.'
   : 'Save failed — confirm your access scope (admin/granted entity), then retry.';}
 function setMsg(id,kind,html){const e=$(id);if(e)e.innerHTML='<span class="'+kind+'">'+html+'</span>';}
+function clear(ids){ids.forEach(function(id){const e=$(id);if(!e)return;if(e.tagName&&e.tagName.toLowerCase()==='select')e.value='';else e.value='';});}
+
+// Numbers people type: "$1,250", "3.5 %" and "1250" all mean a number; anything else BLOCKS the save with a sentence
+// instead of being dropped while the page says "Saved" (the old +v parse lost "1,250" silently). Blank = unknown (omitted);
+// a typed 0 is a real zero and is kept. A comma counts only as a thousands separator ("1,250,000"): "6,5" or "12,50" is
+// not read as 65 or 1250, it blocks the save.
+const NUM_RE=/^-?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?$/;
+function numField(id,label,opts){
+  opts=opts||{};
+  const raw=(val(id)||'').trim();
+  if(raw==='')return {v:undefined};
+  const c=raw.replace(/[$\s%]/g,'');
+  if(!/\d/.test(c)||!NUM_RE.test(c))return {bad:'Enter a plain number for '+label+' — like 1250 or 3.75.'};
+  const n=parseFloat(c.replace(/,/g,''));
+  if(opts.int&&!Number.isInteger(n))return {bad:label+' must be a whole number.'};
+  if(opts.min!=null&&n<opts.min)return {bad:label+' can’t be below '+opts.min+'.'};
+  return {v:n};
+}
+// spec: [[payloadKey, inputId, label, opts], ...] -> {out:{key:number}, bad:[sentence]}
+function collectNums(spec){
+  const out={},bad=[];
+  spec.forEach(function(s){const r=numField(s[1],s[2],s[3]);if(r.bad)bad.push(r.bad);else if(r.v!==undefined)out[s[0]]=r.v;});
+  return {out:out,bad:bad};
+}
+function badCopy(bad){return esc(bad.join(' '))+' Nothing was saved.';}
+
+/* ───────── TD-251 / TD-216: a last-4 box takes exactly four digits ─────────
+   The same rule as the shared digits:4 guard in shared/fl-records-tile.js (wireDigitGuards), for this page's own box:
+   no maxlength (it silently keeps the FIRST four digits of a pasted full number), and typing, paste, drop and an
+   uncancellable insertion all end accepted, short (hinted; the save blocks) or refused (the box keeps its last accepted
+   value and says why). FL refuses the same entries server-side; this is the half that explains. */
+const DIGIT_FIELDS={
+  bk_last4:{max:4,label:'Last 4',why:'only the last four digits of the account number belong here'}
+};
+function digitCheck(v,max){const s=String(v==null?'':v),d=s.replace(/[^0-9]/g,'');return {digits:d,n:d.length,nonDigits:d.length!==s.length,over:d.length>max,short:d.length>0&&d.length<max};}
+function digitWords(f,kind,n){
+  const count='exactly '+f.max+' digits', why=f.why?' — '+f.why:'';
+  if(kind==='over')return f.label+' takes '+count+why+'. The box is full; the extra digit was not kept.';
+  if(kind==='paste')return 'That has '+n+' digits. '+f.label+' takes '+count+why+'. None of it was kept — type just the last '+f.max+'.';
+  if(kind==='letters')return f.label+' is digits only'+why+'. What you entered was not kept.';
+  if(kind==='short')return f.label+' needs '+count+' — '+n+' entered. Nothing was saved.';
+  return '';
+}
+function digitSay(id,text,cls){
+  const fm=$(id+'_fm'),el=$(id);
+  if(fm){fm.className='fieldmsg'+(text?' '+cls:'');fm.textContent=text||'';}
+  if(el){if(text&&cls==='err')el.setAttribute('aria-invalid','true');else el.removeAttribute('aria-invalid');}
+}
+function wireDigitGuard(id){
+  const f=DIGIT_FIELDS[id],el=$(id);
+  if(!f||!el||el.getAttribute('data-guarded')==='1')return;
+  el.setAttribute('data-guarded','1');
+  el.removeAttribute('maxlength');
+  el.setAttribute('data-ok','');
+  const settle=function(v){el.value=v;el.setAttribute('data-ok',v);const c=digitCheck(v,f.max);digitSay(id,c.short?(c.n+' of '+f.max+' digits'):'','mut');};
+  const norm=function(t){return String(t==null?'':t).replace(/[\r\n]/g,'').replace(/^\s+|\s+$/g,'');};
+  const tryInsert=function(text,kind,ev){
+    if(kind!=='type'){text=norm(text);if(text==='')return;}
+    const a=el.selectionStart==null?el.value.length:el.selectionStart,b=el.selectionEnd==null?a:el.selectionEnd;
+    const would=el.value.slice(0,a)+text+el.value.slice(b),c=digitCheck(would,f.max);
+    if(c.nonDigits){ev.preventDefault();digitSay(id,digitWords(f,'letters',c.n),'err');return;}
+    if(c.over){ev.preventDefault();digitSay(id,digitWords(f,(kind==='type'&&text.length===1)?'over':'paste',digitCheck(text,f.max).n),'err');return;}
+    if(kind!=='type'){ev.preventDefault();settle(would);}
+  };
+  el.addEventListener('beforeinput',function(ev){
+    const t=ev.inputType||'';
+    if(t.indexOf('insert')!==0||t==='insertFromPaste'||t==='insertFromDrop'||ev.data==null)return;
+    tryInsert(String(ev.data),'type',ev);
+  });
+  el.addEventListener('paste',function(ev){
+    const cd=ev.clipboardData||window.clipboardData;if(!cd)return;
+    tryInsert(String(cd.getData('text')||''),'paste',ev);
+  });
+  el.addEventListener('drop',function(ev){
+    const dt=ev.dataTransfer;if(!dt)return;
+    const text=norm(dt.getData('text')||'');if(text==='')return;
+    const t=digitCheck(text,f.max);
+    if(t.nonDigits){ev.preventDefault();digitSay(id,digitWords(f,'letters',t.n),'err');return;}
+    if(t.n>f.max){ev.preventDefault();digitSay(id,digitWords(f,'paste',t.n),'err');}
+  });
+  el.addEventListener('input',function(){   // backstop: autofill, IME, a drop, an insertion no handler could cancel
+    const v=norm(el.value),c=digitCheck(v,f.max);
+    if(c.nonDigits||c.over){
+      const prev=el.getAttribute('data-ok')||'',extra=c.n-digitCheck(prev,f.max).n;
+      el.value=prev;
+      digitSay(id,digitWords(f,c.nonDigits?'letters':(extra===1?'over':'paste'),c.nonDigits?c.n:extra),'err');
+      return;
+    }
+    settle(v);
+  });
+}
+// At the save: {ok:true, value} (value undefined = blank = unknown) or {ok:false, msg} — never a truncated value.
+function digitValue(id){
+  const f=DIGIT_FIELDS[id],v=(val(id)||'').trim();
+  if(v==='')return {ok:true,value:undefined};
+  const c=digitCheck(v,f.max);
+  if(c.nonDigits){const m=digitWords(f,'letters',c.n);digitSay(id,m,'err');return {ok:false,msg:m};}
+  if(c.over){const m=digitWords(f,'paste',c.n);digitSay(id,m,'err');return {ok:false,msg:m};}
+  if(c.short){const m=digitWords(f,'short',c.n);digitSay(id,m,'err');return {ok:false,msg:m};}
+  return {ok:true,value:c.digits};
+}
 
 /* ───────────────────────── auth (Intake A) ───────────────────────── */
 function reflectAuth(){
@@ -413,27 +580,31 @@ function ofItem(name,meta,badge){
   return '<div class="ofitem"><div><div class="nm">'+esc(name)+'</div>'+(meta?'<div class="meta">'+esc(meta)+'</div>':'')+'</div>'+
     (badge?'<span class="ofbadge">'+esc(badge)+'</span>':'')+'</div>';
 }
-function detailBits(d){const out=[];if(d)for(const k in d){if(d[k]!=null&&d[k]!=='')out.push(d[k]);if(out.length>=3)break;}return out.join(' · ');}
+// The read-back shows ONLY the keys named for that list, in that order — never "the first three keys of whatever is
+// stored". An older owner-profile record can still hold an SSN last-4 (TD-251 amendment): it is never painted here.
+function pickBits(d,keys){const out=[];if(d)keys.forEach(function(k){if(d[k]!=null&&d[k]!=='')out.push(String(d[k]));});return out.join(' · ');}
+const PROFILE_KEYS=['role','email','phone'];
 
 /* ───────── entity cache + dropdowns ───────── */
 function refreshEntities(){
   if(!isAuthed())return Promise.resolve([]);
   return window.flEntities.list().then(function(rows){ENTITIES=rows||[];fillEntitySelects();return ENTITIES;}).catch(function(){return [];});
 }
+function entOpts(first){return '<option value="">'+esc(first)+'</option>'+ENTITIES.map(function(e){return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>';}).join('');}
 function fillEntitySelects(){
-  const opts='<option value="">— not entity-specific —</option>'+ENTITIES.map(function(e){return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>';}).join('');
-  ['bk_entity','ln_entity','vn_entity'].forEach(function(id){const s=$(id);if(s)s.innerHTML=opts;});
+  const opts=entOpts('— not entity-specific —');
+  ['bk_entity','ln_entity','vn_entity','in_entity'].forEach(function(id){const s=$(id);if(s)s.innerHTML=opts;});
+  if($('pr_entity'))$('pr_entity').innerHTML=entOpts('— unassigned —');
   const parent='<option value="">— top-level (no parent) —</option>'+ENTITIES.map(function(e){return '<option value="'+esc(e.id)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>';}).join('');
   if($('ent_parent'))$('ent_parent').innerHTML=parent;
-  const req='<option value="">— choose an entity —</option>'+ENTITIES.map(function(e){return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>';}).join('');
-  ['pf_entity','plaid_entity'].forEach(function(id){const s=$(id);if(s)s.innerHTML=req;});
+  if($('pf_entity'))$('pf_entity').innerHTML=entOpts('— choose an entity —');
 }
 
 /* ───────── B — owner profile → personal_info ───────── */
 function loadProfile(){
   if(!isAuthed())return;
   window.flRecords.list('personal_info').then(function(rows){
-    renderList('profileOnfile',rows,function(r){return ofItem(r.label||'(unnamed)',detailBits(r.details),'on file');},'No owner profile on file yet.');
+    renderList('profileOnfile',rows,function(r){return ofItem(r.label||'(unnamed)',pickBits(r.details,PROFILE_KEYS),'on file');},'No owner profile on file yet.');
   }).catch(function(){});
 }
 function saveProfile(){
@@ -447,7 +618,7 @@ function saveProfile(){
   window.flRecords.create(payload).then(function(res){
     if(!res){setMsg('pi_msg','err',failCopy());return;}
     setMsg('pi_msg','ok','✓ Saved to your account.');
-    ['pi_label','pi_role','pi_email','pi_phone','pi_address','pi_emergency'].forEach(function(id){if($(id))$(id).value='';});
+    clear(['pi_label','pi_role','pi_email','pi_phone','pi_address','pi_emergency']);
     loadProfile();
   });
 }
@@ -557,45 +728,69 @@ function saveFact(){
   if(!isAuthed()){setMsg('pf_msg','err','Please sign in first.');return;}
   const ec=val('pf_entity');
   if(!ec){setMsg('pf_msg','err','Choose an entity.');return;}
-  const payload={entity_code:ec,source:'manual',
-    door_count:num('pf_doors'),loan_balance:num('pf_loan'),asset_value:num('pf_value'),as_of_date:txt('pf_asof')};
-  // strip undefined so omitted = NULL (UNKNOWN); a typed 0 survives as a real zero
-  Object.keys(payload).forEach(function(k){if(payload[k]===undefined)delete payload[k];});
+  const n=collectNums([['door_count','pf_doors','Doors / units',{int:true,min:0}],['loan_balance','pf_loan','Loan balance',{min:0}],['asset_value','pf_value','Asset value',{min:0}]]);
+  if(n.bad.length){setMsg('pf_msg','err',badCopy(n.bad));return;}
+  // omitted = NULL (UNKNOWN); a typed 0 survives as a real zero
+  const payload=Object.assign({entity_code:ec,source:'manual'},n.out);
+  const asof=txt('pf_asof');if(asof)payload.as_of_date=asof;
   setMsg('pf_msg','sub','Saving…');
   window.flPortfolioFacts.upsert(payload).then(function(res){
     if(!res){setMsg('pf_msg','err',failCopy());return;}
     setMsg('pf_msg','ok','✓ Saved for '+esc(ec)+'. LTV/per-door recompute on the dashboard.');
-    ['pf_doors','pf_loan','pf_value','pf_asof'].forEach(function(id){if($(id))$(id).value='';});
+    clear(['pf_doors','pf_loan','pf_value','pf_asof']);
     loadFacts();
   });
 }
 
 /* ───────── F — bank accounts: Plaid Link + manual record ───────── */
+// The words for accounts a new bank connection brought in: every one lands at needs_review (fl-main
+// src/routes/plaid.py) and joins no figure until a person attributes it.
+function waitingCopy(n){
+  n=Number(n)||0;
+  if(n<=0)return 'No accounts are waiting for your review';
+  return n+' account'+(n===1?'':'s')+' waiting for your review';
+}
 function loadBanks(){
   if(!isAuthed())return;
   refreshEntities();
   window.flRecords.list('bank_account').then(function(rows){
-    renderList('bankOnfile',rows,function(r){return ofItem(r.label||'(account)',detailBits(r.details)+(r.entity_code?(' · '+r.entity_code):''),'manual');},'No manual accounts on file yet.');
+    renderList('bankOnfile',rows,function(r){
+      const d=r.details||{};
+      const bits=[d.account_type,(d.last4?('ending '+d.last4):null),d.purpose,r.entity_code].filter(Boolean).join(' · ');
+      return ofItem(r.label||'(account)',bits,'manual');
+    },'No manual accounts on file yet.');
   }).catch(function(){});
 }
+// A bank connection is the account's, not a company's (one Item spans every account at the bank): nothing here names an
+// entity — the server ignores one — and the accounts it brings in are reviewed one by one before they count.
 function startPlaid(){
   if(!isAuthed()){setMsg('plaid_msg','err','Please sign in first.');return;}
-  const ec=val('plaid_entity');
-  if(!ec){setMsg('plaid_msg','err','Choose which entity to link.');return;}
-  if(typeof Plaid==='undefined'){setMsg('plaid_msg','err','Plaid Link library is unavailable right now. Use the manual path below, or retry later.');return;}
+  if(typeof Plaid==='undefined'){setMsg('plaid_msg','err','The bank connection library didn’t load. Record the account by hand below, or reload and try again.');return;}
+  const btn=$('plaidBtn');if(btn)btn.disabled=true;
   setMsg('plaid_msg','sub','Requesting a secure link…');
-  window.flApi.call('POST','/plaid/link-token',{entity_code:ec}).then(function(res){
-    if(!res||!res.link_token){setMsg('plaid_msg','err',(window.flApi&&!flApi.authed())?failCopy():'Could not start Plaid (check entity access). Try again or use the manual path.');return;}
+  window.flApi.callX('POST','/plaid/link-token',{}).then(function(r){
+    if(btn)btn.disabled=false;
+    const res=r&&r.ok?r.data:null;
+    if(!res||!res.link_token){
+      const st=r?r.status:0;
+      setMsg('plaid_msg','err',(window.flApi&&!flApi.authed())?failCopy()
+        :st===403?'Only the account owner can connect a bank. Nothing was started — you can record an account by hand below.'
+        :'Couldn’t start the bank connection'+(st?' (the server answered '+st+')':' (the server couldn’t be reached)')+'. Try again, or record the account by hand below.');
+      return;
+    }
     const handler=Plaid.create({
       token:res.link_token,
-      onSuccess:function(public_token){
+      onSuccess:function(public_token,metadata){
         setMsg('plaid_msg','sub','Linking your accounts…');
-        window.flApi.call('POST','/plaid/exchange',{public_token:public_token,entity_code:ec}).then(function(ex){
-          if(!ex||ex.status!=='linked'){setMsg('plaid_msg','err','Link exchange failed. Nothing was stored — retry, or use the manual path.');return;}
-          setMsg('plaid_msg','ok','✓ Linked '+esc(ec)+' — '+(ex.accounts_provisioned||0)+' account(s). Balances are $0 in sandbox until production.');
+        const inst=metadata&&metadata.institution&&metadata.institution.name;
+        const body={public_token:public_token};if(inst)body.institution_name=String(inst);
+        window.flApi.call('POST','/plaid/exchange',body).then(function(ex){
+          if(!ex||ex.status!=='linked'){setMsg('plaid_msg','err','The bank connection didn’t finish. Nothing was stored — try again, or record the account by hand below.');return;}
+          const n=(typeof ex.needs_review==='number')?ex.needs_review:(ex.accounts_provisioned||0);
+          setMsg('plaid_msg','ok','✓ Bank connected (sandbox) — '+esc(waitingCopy(n))+'. None of them counts toward your numbers until you review it.');
         });
       },
-      onExit:function(err){if(err)setMsg('plaid_msg','err','Plaid closed before finishing. Nothing was stored.');else $('plaid_msg').innerHTML='';}
+      onExit:function(err){if(err)setMsg('plaid_msg','err','The bank window closed before finishing. Nothing was stored.');else $('plaid_msg').innerHTML='';}
     });
     handler.open();
   });
@@ -604,14 +799,18 @@ function saveBank(){
   if(!isAuthed()){setMsg('bk_msg','err','Please sign in first.');return;}
   const label=txt('bk_label');
   if(!label){setMsg('bk_msg','err','Bank / institution name is required.');return;}
+  const l4=digitValue('bk_last4');
+  if(!l4.ok){setMsg('bk_msg','err',esc(l4.msg));return;}
   const payload={kind:'bank_account',label:label,
-    details:details({account_type:txt('bk_type'),last4:txt('bk_last4'),purpose:txt('bk_purpose')})};
+    details:details({account_type:txt('bk_type'),last4:l4.value,purpose:txt('bk_purpose')})};
   const ec=val('bk_entity');if(ec)payload.entity_code=ec;
   setMsg('bk_msg','sub','Saving…');
   window.flRecords.create(payload).then(function(res){
     if(!res){setMsg('bk_msg','err',failCopy());return;}
     setMsg('bk_msg','ok','✓ Account recorded.');
-    ['bk_label','bk_last4','bk_purpose'].forEach(function(id){if($(id))$(id).value='';});
+    clear(['bk_label','bk_last4','bk_purpose']);
+    if($('bk_last4'))$('bk_last4').setAttribute('data-ok','');
+    digitSay('bk_last4','','');
     loadBanks();
   });
 }
@@ -621,22 +820,24 @@ function loadLoans(){
   if(!isAuthed())return;
   refreshEntities();
   window.flRecords.list('loan').then(function(rows){
-    renderList('loanOnfile',rows,function(r){const d=r.details||{};return ofItem(r.label||'(lender)',[d.loan_type,(d.current_balance!=null?('bal $'+d.current_balance):null),(r.entity_code||null)].filter(Boolean).join(' · '),'loan');},'No loans on file yet.');
+    renderList('loanOnfile',rows,function(r){const d=r.details||{};return ofItem(r.label||'(lender)',[d.loan_type,(d.current_balance!=null?('bal $'+d.current_balance):null),(d.secured_by?('secured by '+d.secured_by):null),(r.entity_code||null)].filter(Boolean).join(' · '),'loan');},'No loans on file yet.');
   }).catch(function(){});
 }
 function saveLoan(){
   if(!isAuthed()){setMsg('ln_msg','err','Please sign in first.');return;}
   const label=txt('ln_label');
   if(!label){setMsg('ln_msg','err','Lender name is required.');return;}
+  const n=collectNums([['original_amount','ln_orig','Original amount',{min:0}],['current_balance','ln_balance','Current balance',{min:0}],
+    ['rate','ln_rate','Rate'],['monthly_payment','ln_pmt','Monthly payment',{min:0}]]);
+  if(n.bad.length){setMsg('ln_msg','err',badCopy(n.bad));return;}
   const payload={kind:'loan',label:label,
-    details:details({loan_type:txt('ln_type'),original_amount:num('ln_orig'),current_balance:num('ln_balance'),
-      rate:num('ln_rate'),monthly_payment:num('ln_pmt'),maturity_date:txt('ln_maturity'),secured_by:txt('ln_secured')})};
+    details:details(Object.assign({loan_type:txt('ln_type'),maturity_date:txt('ln_maturity'),secured_by:txt('ln_secured')},n.out))};
   const ec=val('ln_entity');if(ec)payload.entity_code=ec;
   setMsg('ln_msg','sub','Saving…');
   window.flRecords.create(payload).then(function(res){
     if(!res){setMsg('ln_msg','err',failCopy());return;}
     setMsg('ln_msg','ok','✓ Loan saved.');
-    ['ln_label','ln_type','ln_orig','ln_balance','ln_rate','ln_pmt','ln_maturity'].forEach(function(id){if($(id))$(id).value='';});
+    clear(['ln_label','ln_type','ln_orig','ln_balance','ln_rate','ln_pmt','ln_maturity','ln_secured']);
     loadLoans();
   });
 }
@@ -660,115 +861,439 @@ function saveVendor(){
   window.flRecords.create(payload).then(function(res){
     if(!res){setMsg('vn_msg','err',failCopy());return;}
     setMsg('vn_msg','ok','✓ Vendor saved.');
-    ['vn_label','vn_trade','vn_contact','vn_insexp'].forEach(function(id){if($(id))$(id).value='';});
+    clear(['vn_label','vn_trade','vn_contact','vn_insexp']);
     loadVendors();
   });
 }
 
-/* ───────── J — connectors (honest status, no fake toggles) ───────── */
-const CONNECTORS=[
-  ['🏦','Bank accounts','balances + transactions (Plaid)','live','Wired (sandbox) — connect above'],
-  ['✉️','Email','Gmail / Outlook → unified Inbox','soon','Connector phase'],
-  ['🗓️','Calendar','Google / Microsoft','soon','Connector phase'],
-  ['📁','Files & folders','your knowledge folder','soon','Connector phase'],
-  ['📲','Text messaging','SMS reminders + dispatch','soon','Connector phase (Twilio)'],
-  ['💳','Payments','Stripe / your processor','soon','Connector phase'],
-  ['🏠','Rent','RentRedi rent roll + leads','soon','Connector phase'],
-  ['✍️','E-signature','DocuSign','soon','Connector phase']
+/* ───────── D — properties → /api/properties  ·  I — insurance → /api/insurance ───────── */
+function money(n){return (n==null||n==='')?'—':('$'+Number(n).toLocaleString('en-US'));}
+function propLabel(id){for(let i=0;i<PROPERTIES.length;i++){if(String(PROPERTIES[i].id)===String(id))return PROPERTIES[i].address;}return null;}
+function fillPropertySelect(){
+  const s=$('in_property');if(!s)return;
+  s.innerHTML='<option value="">— none —</option>'+PROPERTIES.map(function(p){return '<option value="'+esc(p.id)+'">'+esc(p.address)+'</option>';}).join('');
+}
+function loadPropertyStep(){
+  if(!isAuthed())return;
+  refreshEntities();
+  const props=window.flProperties.list().then(function(rows){
+    PROPERTIES=Array.isArray(rows)?rows:[];
+    fillPropertySelect();
+    if(rows==null){$('propOnfile').innerHTML='<div class="empty">'+esc('We couldn’t read your properties just now. Reload this page to try again.')+'</div>';return;}
+    renderList('propOnfile',PROPERTIES,function(p){
+      return ofItem(p.address,[p.entity_code,p.status,(p.units!=null?(p.units+' door'+(p.units===1?'':'s')):null),(p.market_value!=null?('value '+money(p.market_value)):null)].filter(Boolean).join(' · '),'property');
+    },'No properties on file yet.');
+  }).catch(function(){});
+  props.then(loadPolicies);
+}
+function loadPolicies(){
+  if(!isAuthed())return Promise.resolve();
+  return window.flInsurance.list().then(function(rows){
+    if(rows==null){$('insOnfile').innerHTML='<div class="empty">'+esc('We couldn’t read your insurance policies just now. Reload this page to try again.')+'</div>';return;}
+    renderList('insOnfile',rows,function(p){
+      const covers=p.property_id?(propLabel(p.property_id)||'a property'):(p.entity_code||null);
+      return ofItem(p.carrier+(p.policy_no?(' #'+p.policy_no):''),[p.coverage_type,(covers?('covers '+covers):null),(p.premium!=null?(money(p.premium)+'/yr'):null),(p.renewal_date?('renews '+p.renewal_date):null)].filter(Boolean).join(' · '),'policy');
+    },'No insurance policies on file yet.');
+  }).catch(function(){});
+}
+function saveProperty(){
+  if(!isAuthed()){setMsg('pr_msg','err','Please sign in first.');return;}
+  const btn=$('pr_save');if(btn&&btn.disabled)return;
+  const address=txt('pr_address');
+  if(!address){setMsg('pr_msg','err','The street address is required.');return;}
+  const n=collectNums([['units','pr_units','Doors / units',{int:true,min:0}],['sqft','pr_sqft','Square feet',{int:true,min:0}],
+    ['beds','pr_beds','Beds',{min:0}],['baths','pr_baths','Baths',{min:0}],['purchase_price','pr_price','Purchase price',{min:0}],['market_value','pr_value','Current value',{min:0}]]);
+  if(n.bad.length){setMsg('pr_msg','err',badCopy(n.bad));return;}
+  const payload=Object.assign({address:address},n.out);
+  const ec=val('pr_entity');if(ec)payload.entity_code=ec;
+  const st=val('pr_status');if(st)payload.status=st;
+  const pd=txt('pr_pdate');if(pd)payload.purchase_date=pd;
+  if(btn)btn.disabled=true;
+  setMsg('pr_msg','sub','Saving…');
+  window.flProperties.create(payload).then(function(res){
+    if(btn)btn.disabled=false;
+    if(!res){setMsg('pr_msg','err',failCopy());return;}
+    setMsg('pr_msg','ok','✓ '+esc(res.address||address)+' saved to your Property File.');
+    clear(['pr_address','pr_units','pr_sqft','pr_beds','pr_baths','pr_price','pr_pdate','pr_value','pr_entity','pr_status']);
+    loadPropertyStep();
+  });
+}
+function saveInsurance(){
+  if(!isAuthed()){setMsg('in_msg','err','Please sign in first.');return;}
+  const btn=$('in_save');if(btn&&btn.disabled)return;
+  const carrier=txt('in_carrier');
+  if(!carrier){setMsg('in_msg','err','The carrier is required.');return;}
+  const n=collectNums([['premium','in_premium','Annual premium',{min:0}],['deductible','in_deductible','Deductible',{min:0}]]);
+  if(n.bad.length){setMsg('in_msg','err',badCopy(n.bad));return;}
+  const payload={carrier:carrier};
+  const pn=txt('in_policy');if(pn)payload.policy_no=pn;
+  const cv=val('in_coverage');if(cv)payload.coverage_type=cv;
+  if(n.out.premium!==undefined)payload.premium=n.out.premium;   // a typed 0 is kept
+  const rn=txt('in_renewal');if(rn)payload.renewal_date=rn;
+  const ec=val('in_entity');if(ec)payload.entity_code=ec;
+  const pid=val('in_property');if(pid)payload.property_id=pid;
+  const det=details({limits:txt('in_limits'),deductible:n.out.deductible,agent:txt('in_agent')});
+  if(det)payload.details=det;
+  if(btn)btn.disabled=true;
+  setMsg('in_msg','sub','Saving…');
+  window.flInsurance.create(payload).then(function(res){
+    if(btn)btn.disabled=false;
+    if(!res){setMsg('in_msg','err',failCopy());return;}
+    setMsg('in_msg','ok','✓ '+esc(res.carrier||carrier)+' policy saved'+(payload.renewal_date?' — its renewal shows on your Calendar.':'.'));
+    clear(['in_carrier','in_policy','in_coverage','in_premium','in_renewal','in_limits','in_deductible','in_agent','in_entity','in_property']);
+    loadPolicies();
+  });
+}
+
+/* ───────── J — connectors: each one's live state, read from the hub (flConnections) ─────────
+   Nothing here connects or disconnects anything. A connection with no route on the server is said to be not built yet,
+   never shown as connected. */
+const CONNECTOR_STATIC=[
+  ['📁','Files & folders','Your files upload to Document Navigator. Outside folders (Drive, Dropbox) can’t be connected yet.'],
+  ['💳','Payments','Not built yet — there’s nothing to connect.'],
+  ['🏠','Rent','Not built yet — there’s nothing to connect.'],
+  ['✍️','E-signature','Not built yet — there’s nothing to connect.']
 ];
+const COULDNT='Couldn’t check just now — reload this page to try again.';
+// parts = flConnections.get()'s answer ({google, telephony, bank, ...: {ok,status,data}}) -> one row per connection:
+// {ic, name, pill, cls, detail}. cls: 'live' (connected) · 'soon' (not connected) · '' (can't tell / not open to you).
+function connectorRows(parts){
+  parts=parts||{};
+  const rows=[];
+  const b=parts.bank||{};
+  if(b.ok&&Array.isArray(b.data)){
+    const items=b.data, n=items.length;
+    let waiting=0,accts=0;
+    items.forEach(function(it){(Array.isArray(it&&it.accounts)?it.accounts:[]).forEach(function(a){accts++;if(a&&a.attribution==='needs_review')waiting++;});});
+    rows.push(n
+      ?{ic:'🏦',name:'Bank accounts',pill:'CONNECTED',cls:'live',detail:n+' bank connection'+(n===1?'':'s')+' (sandbox) · '+accts+' account'+(accts===1?'':'s')+' · '+(waiting?waitingCopy(waiting):'every account reviewed')}
+      :{ic:'🏦',name:'Bank accounts',pill:'NOT CONNECTED',cls:'soon',detail:'No bank connected yet — use Connect with Plaid on step 5 (sandbox, test data only).'});
+  } else if(b.status===403){
+    rows.push({ic:'🏦',name:'Bank accounts',pill:'OWNER ONLY',cls:'',detail:'Only the account owner can see bank connections.'});
+  } else if(b.status===404){
+    rows.push({ic:'🏦',name:'Bank accounts',pill:'NOT AVAILABLE',cls:'',detail:'This server doesn’t have bank connections yet.'});
+  } else {
+    rows.push({ic:'🏦',name:'Bank accounts',pill:'UNKNOWN',cls:'',detail:COULDNT});
+  }
+  const g=parts.google||{};
+  const gConnected=g.ok&&g.data&&g.data.connected===true;
+  ['Email','Calendar'].forEach(function(what){
+    const ic=what==='Email'?'✉️':'🗓️';
+    if(gConnected)rows.push({ic:ic,name:what,pill:'CONNECTED',cls:'live',detail:'Google'+(g.data.google_email?(' ('+g.data.google_email+')'):'')+' · read-only'});
+    else if((g.ok&&g.data&&g.data.connected===false)||g.status===409)rows.push({ic:ic,name:what,pill:'NOT CONNECTED',cls:'soon',detail:'Google isn’t connected — the owner connects it from System Requirements & Connections.'});
+    else if(g.status===403)rows.push({ic:ic,name:what,pill:'NOT TURNED ON',cls:'',detail:'Google isn’t turned on for this account.'});
+    else rows.push({ic:ic,name:what,pill:'UNKNOWN',cls:'',detail:COULDNT});
+  });
+  const t=parts.telephony||{};
+  if(t.ok&&t.data&&t.data.active!==false)rows.push({ic:'📲',name:'Text messaging',pill:'SET UP',cls:'live',detail:'Your Text-TARS line is set up'+(t.data.inbound_number?(' ('+t.data.inbound_number+')'):'')+'.'});
+  else if(t.ok)rows.push({ic:'📲',name:'Text messaging',pill:'PAUSED',cls:'soon',detail:'Your Text-TARS line is set up but switched off.'});
+  else if(t.status===404)rows.push({ic:'📲',name:'Text messaging',pill:'NOT SET UP',cls:'soon',detail:'No text line set up yet.'});
+  else if(t.status===403)rows.push({ic:'📲',name:'Text messaging',pill:'NOT TURNED ON',cls:'',detail:'Text-TARS isn’t turned on for this account.'});
+  else rows.push({ic:'📲',name:'Text messaging',pill:'UNKNOWN',cls:'',detail:COULDNT});
+  CONNECTOR_STATIC.forEach(function(c){rows.push({ic:c[0],name:c[1],pill:'NOT CONNECTED',cls:'soon',detail:c[2]});});
+  return rows;
+}
+function connectorHtml(r){
+  return '<div class="conn"><div class="l"><span class="ic" aria-hidden="true">'+esc(r.ic)+'</span><div><div class="nm">'+esc(r.name)+'</div><div class="ds">'+esc(r.detail)+'</div></div></div><span class="statuspill '+esc(r.cls)+'">'+esc(r.pill)+'</span></div>';
+}
+let connSeq=0;
 function renderConnectors(){
-  $('connList').innerHTML=CONNECTORS.map(function(c){
-    const cls=c[3]==='live'?'live':'soon';
-    const lbl=c[3]==='live'?'WIRED':'NOT CONNECTED';
-    return '<div class="conn"><div class="l"><span class="ic">'+c[0]+'</span><div><div class="nm">'+esc(c[1])+'</div><div class="ds">'+esc(c[2])+' · '+esc(c[4])+'</div></div></div><span class="statuspill '+cls+'">'+lbl+'</span></div>';
+  const host=$('connList');if(!host)return Promise.resolve();
+  if(!(window.flConnections&&flConnections.get)){host.innerHTML=connectorRows({}).map(connectorHtml).join('');return Promise.resolve();}
+  const seq=++connSeq;
+  host.innerHTML='<div class="empty">Checking your connections…</div>';
+  return flConnections.get().then(function(parts){
+    if(seq!==connSeq)return;
+    host.innerHTML=connectorRows(parts).map(connectorHtml).join('');
+  },function(){if(seq===connSeq)host.innerHTML=connectorRows({}).map(connectorHtml).join('');});
+}
+
+/* ───────── K — areas & employees → the account's board_setup (TD-262) ─────────
+   The areas are the registry's groups (config/layers.json), by id — the same ids the board keeps in its tile-state key
+   'board_setup' ({v:1, areas:{<group>:{active, hire}}, explored, setup_complete}; app.js). The picks start from what the
+   account already holds; a new account starts with the deal-flow areas. They are written when the person enters the
+   command center (launch), read-modify-write over the account's current copy, so nothing else in it is lost.
+   Hiring asks the server's hire route at the click (owner-only there); nothing is billed. */
+const BOARD_KEY='board_setup', BOARD_LS='fl_board_setup_v1';
+const AREA_ID_RE=/^[a-z0-9_-]{1,40}$/;
+const START_LAYERS=['financials','deal-analyzer','build-renovate','lender-packet'];   // the deal-flow four
+let GROUPS=null;          // [{id,label,titles:[...],lead:{key,name}|null}] once the registry is read
+let REG_ERR=false;
+let PICKS={};             // group id -> bool
+let PICKS_READY=false;    // the picks were drawn on step 10 (only then does launch write them)
+let PICKS_AS=null;        // the signed-in account the picks were drawn for (launch writes them for that account only)
+let ROSTER=null;          // server key -> row (GET /api/ai/employees), null = not read
+let HIRE_SET={};          // server key -> bool: a hire change the server accepted on this page
+let HIRE_SAY={};          // server key -> the last sentence for that row
+let HIRE_BUSY={};
+
+function emptyBoard(){return {v:1,areas:{},explored:false,setup_complete:false};}
+function normalizeBoard(v){
+  const out=emptyBoard();
+  if(!v||typeof v!=='object'||Array.isArray(v))return out;
+  out.explored=v.explored===true;
+  out.setup_complete=v.setup_complete===true;
+  const a=(v.areas&&typeof v.areas==='object'&&!Array.isArray(v.areas))?v.areas:{};
+  Object.keys(a).forEach(function(g){
+    if(!AREA_ID_RE.test(g))return;
+    const x=(a[g]&&typeof a[g]==='object')?a[g]:{};
+    const hire=(x.hire==='hire'||x.hire==='skip')?x.hire:null, active=x.active===true;
+    if(active||hire)out.areas[g]={active:active,hire:hire};
+  });
+  return out;
+}
+// registry -> the groups this page offers, each with its tile titles and its lead employee (the first tile in the group
+// whose employee is not TARS's company-wide role; its server key is the lead's name in lower case, as app.js keys them)
+function groupsFromRegistry(reg){
+  const layers=(reg&&Array.isArray(reg.layers))?reg.layers:[];
+  return ((reg&&Array.isArray(reg.groups))?reg.groups:[]).filter(function(g){return g&&AREA_ID_RE.test(String(g.id));}).map(function(g){
+    const mine=layers.filter(function(l){return l&&l.group===g.id&&l.kind!=='add'&&l.enabled!==false;});
+    let lead=null;
+    mine.some(function(l){
+      const e=l.employee;
+      if(e&&e.name&&l.section_lead&&l.section_lead!=='tars'&&e.name!=='TARS'){lead={key:String(e.name).toLowerCase(),name:String(e.name)};return true;}
+      return false;
+    });
+    return {id:String(g.id),label:String(g.label||g.id),titles:mine.map(function(l){return String(l.title||l.id);}),
+      starts:mine.some(function(l){return START_LAYERS.indexOf(l.id)>=0;}),lead:lead};
+  });
+}
+function loadRegistry(){
+  if(GROUPS)return Promise.resolve(GROUPS);
+  return Promise.resolve().then(function(){return fetch('../config/layers.json',{cache:'no-cache'});}).then(function(r){
+    if(!r||!r.ok)throw new Error('registry '+(r?r.status:0));
+    return r.json();
+  }).then(function(reg){GROUPS=groupsFromRegistry(reg);REG_ERR=!GROUPS.length;return GROUPS;},function(){REG_ERR=true;return null;});
+}
+// The pre-TD-262 browser keys as one board_setup object, or null when this browser holds none of them. The same reading
+// as app.js legacyBoardSetup(): when the account has no row, the board adopts these keys, so this page starts from them and
+// writes them on (an owner the old keys had unlocked stays unlocked; app.js clears the keys once the account holds them).
+const LEGACY_BOARD={explored:'fl_explored',complete:'fl_setup_complete',active:'fl_area_active_',hire:'fl_area_hire_'};
+function legacyBoardSetup(){
+  let found=false;
+  const raw=emptyBoard();
+  try{
+    if(localStorage.getItem(LEGACY_BOARD.explored)==='true'){raw.explored=true;found=true;}
+    if(localStorage.getItem(LEGACY_BOARD.complete)==='true'){raw.setup_complete=true;found=true;}
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);if(!k)continue;
+      if(k.indexOf(LEGACY_BOARD.active)===0&&localStorage.getItem(k)==='true'){
+        const g=k.slice(LEGACY_BOARD.active.length);
+        if(AREA_ID_RE.test(g)){(raw.areas[g]=raw.areas[g]||{}).active=true;found=true;}
+      }else if(k.indexOf(LEGACY_BOARD.hire)===0){
+        const g=k.slice(LEGACY_BOARD.hire.length),h=localStorage.getItem(k);
+        if(AREA_ID_RE.test(g)&&(h==='hire'||h==='skip')){(raw.areas[g]=raw.areas[g]||{}).hire=h;found=true;}
+      }
+    }
+  }catch(e){return null;}
+  return found?normalizeBoard(raw):null;
+}
+// Who is signed in right now (the token's account, as FLState keys everything), so picks drawn for one person are never
+// written as another when the sign-in changes in another tab (TD-264).
+function whoNow(){
+  try{
+    if(window.FLState&&FLState.account)return FLState.account()||null;
+    const e=window.flAuth&&flAuth.email&&flAuth.email();
+    return (typeof e==='string'&&e.trim())?e.trim().toLowerCase():null;
+  }catch(e){return null;}
+}
+const MOVED_MSG='You’re signed in as someone else now; reload this page. Nothing was saved.';
+// The account's copy as it stands: {ok:true, value, found, as} (a 404 reads as this browser's old pre-TD-262 keys when it
+// holds any, found:true, as the board would adopt them; else the empty shape, found:false), {ok:false, status} when it
+// could not be read, or {ok:false, moved:true} when the answer came back after the sign-in changed.
+function readBoard(){
+  if(!(window.flTileState&&flTileState.get))return Promise.resolve({ok:false,status:0});
+  const as=whoNow();
+  return Promise.resolve().then(function(){return flTileState.get(BOARD_KEY);}).then(function(r){
+    if(whoNow()!==as)return {ok:false,status:0,moved:true};
+    if(r&&r.ok)return {ok:true,value:normalizeBoard(r.data&&r.data.state),found:true,as:as};
+    if(r&&r.status===404){const leg=legacyBoardSetup();return {ok:true,value:leg||emptyBoard(),found:!!leg,as:as};}
+    return {ok:false,status:(r&&r.status)||0};
+  },function(){return {ok:false,status:0};});
+}
+function loadRoster(){
+  if(!(window.flQuinn&&flQuinn.employees)){ROSTER=null;return Promise.resolve(null);}
+  return flQuinn.employees().then(function(r){
+    if(r&&r.ok&&Array.isArray(r.data)){const m={};r.data.forEach(function(row){if(row&&typeof row.key==='string')m[row.key]=row;});ROSTER=m;}
+    else ROSTER=null;
+    return ROSTER;
+  },function(){ROSTER=null;return null;});
+}
+function enterAreas(){
+  const host=$('layerCards');
+  host.innerHTML='<div class="empty">Loading your areas…</div>';
+  return Promise.all([loadRegistry(),readBoard(),loadRoster()]).then(function(out){
+    const groups=out[0], board=out[1];
+    if(!groups||!groups.length){
+      host.innerHTML='<div class="empty">'+esc('We couldn’t load the list of areas. Reload this page to try again — your board keeps the areas it has.')+'</div>';
+      PICKS_READY=false;renderEmployees();return;
+    }
+    if(board.moved||(PICKS_READY&&PICKS_AS!==whoNow())){
+      // the sign-in changed: whatever was drawn belongs to someone else, and nothing is written from it
+      PICKS_READY=false;PICKS={};PICKS_AS=null;
+      host.innerHTML='<div class="empty">'+esc(MOVED_MSG)+'</div>';renderEmployees();return;
+    }
+    if(!PICKS_READY){
+      if(!board.ok){
+        // never the defaults shown as the account's own: with the copy unread there is nothing to start from, and
+        // launch() writes nothing (the board keeps what it has)
+        PICKS={};
+        host.innerHTML='<div class="empty">'+esc('We couldn’t read the areas your account has switched on'+
+          (board.status?' (the server answered '+board.status+')':' (the server couldn’t be reached)')+
+          '. Nothing here will change them — your board keeps the areas it has.')+
+          ' <button type="button" class="hirebtn" data-retry-areas="1">Try again</button></div>';
+        renderEmployees();return;
+      }
+      // the account's own picks when it has a setup (even one with every area off); the deal-flow defaults only when it
+      // has none at all (the server's 404 and no old browser keys)
+      const held=Object.keys(board.value.areas).filter(function(g){return board.value.areas[g].active;});
+      PICKS={};
+      groups.forEach(function(g){PICKS[g.id]=board.found?held.indexOf(g.id)>=0:g.starts;});
+      PICKS_READY=true;PICKS_AS=board.as;
+    }
+    renderLayers();renderEmployees();
+  });
+}
+function renderLayers(){
+  const host=$('layerCards');if(!host||!GROUPS)return;
+  const card=function(g){
+    const on=!!PICKS[g.id], t=g.titles.slice(0,4).join(' · ')+(g.titles.length>4?' · +'+(g.titles.length-4)+' more':'');
+    return '<button type="button" class="lcard'+(on?' on':'')+'" data-area="'+esc(g.id)+'" aria-pressed="'+(on?'true':'false')+'"><span class="chk" aria-hidden="true">✓</span>'+
+      '<div class="nm">'+esc(g.label)+'</div><div class="tl">'+esc(t)+'</div></button>';
+  };
+  host.innerHTML='<div class="grplbl start">✦ AREAS OF YOUR BOARD</div><div class="cards">'+GROUPS.map(card).join('')+'</div>';
+}
+function pickedGroups(){return (GROUPS||[]).filter(function(g){return PICKS[g.id];});}
+function isHired(key){
+  if(Object.prototype.hasOwnProperty.call(HIRE_SET,key))return HIRE_SET[key];
+  return !!(ROSTER&&ROSTER[key]&&ROSTER[key].hired);
+}
+function renderEmployees(){
+  const host=$('empList');if(!host)return;
+  const leads=[];
+  pickedGroups().forEach(function(g){if(g.lead&&!leads.some(function(x){return x.lead.key===g.lead.key;}))leads.push(g);});
+  if(!leads.length){host.innerHTML='<div class="empty">'+esc(GROUPS&&!PICKS_READY?'Hiring opens here once your areas load.':(GROUPS?'Pick an area above to see its AI employee.':'—'))+'</div>';return;}
+  host.innerHTML=leads.map(function(g){
+    const k=g.lead.key, listed=!ROSTER||!!ROSTER[k], hired=isHired(k);
+    const say=HIRE_SAY[k]||(ROSTER&&!listed?'Not available on your account yet.':'');
+    return '<div class="emprow"><div class="l"><b>'+esc(g.lead.name)+'</b> · '+esc(g.label)+' lead'+(say?'<div class="say">'+esc(say)+'</div>':'')+'</div>'+
+      (listed?'<button type="button" class="hirebtn'+(hired?' on':'')+'" data-hire="'+esc(k)+'" aria-pressed="'+(hired?'true':'false')+'"'+(HIRE_BUSY[k]?' disabled':'')+'>'+(hired?'Hired':'Hire')+'</button>':'')+
+      '</div>';
   }).join('');
 }
-
-/* ───────── K — tiles & employees (selection; localStorage + TODO entitlements) ───────── */
-const LIBS=[
-  ['💰','Financials','the money basics',1],['🔍','Deal Analyzer','is this a good buy?',1],
-  ['🏗️','Build & Renovate','rehab plan + budget',1],['🏦','Lender Packet','get the financing',1],
-  ['🏡','Property File','one page per property',0],['🏠','Rent Roll','once you own + rent it',0],
-  ['🛠️','Maintenance','after tenants move in',0],['🧾','Vendors & Payables','as the bills come in',0],
-  ['✉️','Inbox','all comms in one place',0],['📁','Documents','leases · files',0],
-  ['🌐','Website & IT','list + market units',0],['⚖️','Legal','contracts · closing · law',0],
-  ['🏛️','Taxes','tax due · write-offs',0],['🛡️','Insurance','policies · coverage',0],
-  ['📝','Tenant Screening','apps · credit · approve',0],['✍️','Sign','e-signature · leases',0],
-  ['🔭','Deal Finder','source deals to the Analyzer',0],['💸','Sell / Exit','sell · refi · 1031',0],
-  ['🔧','Reserves & CapEx','plan big-ticket costs',0],['✅','Compliance','licenses · inspections',0],
-  ['🎯','Goals & Growth','am I winning?',0],['📅','Calendar','every deadline, synced',0]
-];
-function renderLayers(){
-  const host=$('layerCards');state.layers={};host.innerHTML='';
-  const rec=LIBS.filter(L=>L[3]),later=LIBS.filter(L=>!L[3]);
-  const card=(L)=>{const[ic,nm,ds,r]=L;if(r)state.layers[nm]=true;
-    return '<div class="lcard'+(r?' on':'')+'" data-nm="'+nm+'"><span class="chk">✓</span><div class="ic">'+ic+'</div><div class="nm">'+nm+'</div><div class="ds">'+ds+'</div></div>';};
-  let h='';
-  if(rec.length)h+='<div class="grplbl start">✦ RECOMMENDED TO START</div><div class="cards">'+rec.map(card).join('')+'</div>';
-  if(later.length)h+='<div class="grplbl" style="margin-top:18px">ADD WHEN YOU\'RE READY</div><div class="cards">'+later.map(card).join('')+'</div>';
-  host.innerHTML=h;
-  host.querySelectorAll('.lcard').forEach(d=>{const nm=d.dataset.nm;d.onclick=()=>{const on=!state.layers[nm];state.layers[nm]=on;d.classList.toggle('on',on);};});
+function hireWords(r,name,want){
+  const st=r?r.status:0, said=r&&r.data&&typeof r.data.detail==='string'?r.data.detail:'';
+  if(r&&r.ok)return want?name+' is hired on your account. Nothing is billed — billing for employees isn’t turned on.':name+' is no longer hired.';
+  if(!st)return name+' wasn’t changed — the server couldn’t be reached.';
+  if(st===401)return name+' wasn’t changed — your session ended. Sign in again.';
+  return name+' wasn’t changed — the server said: “'+(said||('HTTP '+st))+'”.';
 }
-function selectedLayers(){return Object.keys(state.layers).filter(k=>state.layers[k]);}
-function renderEmployees(){
-  const host=$('empList');host.innerHTML='';
-  selectedLayers().forEach(nm=>{
-    const on=!!state.employees[nm];
-    const row=document.createElement('div');row.className='emprow';
-    row.innerHTML='<div class="l"><b>'+esc(nm)+'</b> employee<span class="price">+$'+EMPLOYEE+'/mo</span></div>';
-    const tg=document.createElement('div');tg.className='toggle'+(on?' on':'');tg.innerHTML='<div class="knob"></div>';
-    tg.onclick=()=>{state.employees[nm]=!state.employees[nm];tg.classList.toggle('on',state.employees[nm]);total();};
-    row.appendChild(tg);host.appendChild(row);
+function toggleHire(key){
+  if(HIRE_BUSY[key])return Promise.resolve();
+  const g=(GROUPS||[]).filter(function(x){return x.lead&&x.lead.key===key;})[0];
+  const name=g?g.lead.name:key, want=!isHired(key);
+  if(!isAuthed()){HIRE_SAY[key]='Sign in to hire '+name+'.';renderEmployees();return Promise.resolve();}
+  if(!(window.flQuinn&&flQuinn.hire)){HIRE_SAY[key]=name+' wasn’t changed — hiring isn’t available on this page.';renderEmployees();return Promise.resolve();}
+  // un-hiring cancels that employee's open drafts for good on the server: ask first, in the words shared/quinn.js uses
+  if(!want&&!window.confirm('Pause '+name+'? Open drafts are cancelled (nothing was ever saved without approval).'))return Promise.resolve();
+  HIRE_BUSY[key]=true;renderEmployees();
+  return Promise.resolve().then(function(){return flQuinn.hire(key,want);}).then(null,function(){return null;}).then(function(r){
+    HIRE_BUSY[key]=false;
+    if(r&&r.ok)HIRE_SET[key]=want;
+    HIRE_SAY[key]=hireWords(r,name,want);
+    renderEmployees();
   });
-  total();
 }
-function monthly(){const L=selectedLayers().length,E=Object.values(state.employees).filter(Boolean).length;return FOUNDATION+L*LAYER+E*EMPLOYEE;}
-function total(){const v='$'+monthly()+'/mo';$('total1').textContent=v;$('total2').textContent=v;}
+// The account's board_setup with this page's picks applied: active = picked for every offered area, hire = what the
+// server accepted here; everything else in the row (other areas, explored, setup_complete) is kept as the account has it.
+function applyPicks(base){
+  const next=normalizeBoard(JSON.parse(JSON.stringify(base||emptyBoard())));
+  (GROUPS||[]).forEach(function(g){
+    const a=next.areas[g.id]||{active:false,hire:null};
+    a.active=!!PICKS[g.id];
+    if(g.lead&&Object.prototype.hasOwnProperty.call(HIRE_SET,g.lead.key))a.hire=HIRE_SET[g.lead.key]?'hire':null;
+    next.areas[g.id]=a;
+  });
+  return normalizeBoard(next);
+}
+// -> {ok:true} written (or nothing to write) · {ok:false, msg}
+function saveBoardPicks(){
+  if(!PICKS_READY||!GROUPS)return Promise.resolve({ok:true,skipped:true});
+  if(!(window.FLState&&FLState.saveNow))return Promise.resolve({ok:false,msg:'Your area picks weren’t saved to your account — this page couldn’t load the part that saves them. Reload and try again.'});
+  // the picks were drawn for one person: they are written for that person or not at all (checked before the read, after
+  // it, and again by saveNow before its write)
+  if(whoNow()!==PICKS_AS)return Promise.resolve({ok:false,msg:MOVED_MSG});
+  return readBoard().then(function(cur){
+    if(cur.moved||whoNow()!==PICKS_AS)return {ok:false,msg:MOVED_MSG};
+    if(!cur.ok)return {ok:false,msg:'Your area picks weren’t saved to your account — we couldn’t read your current setup'+(cur.status?' (the server answered '+cur.status+')':' (the server couldn’t be reached)')+'. Nothing was changed. Try again in a moment.'};
+    return FLState.saveNow(BOARD_KEY,BOARD_LS,applyPicks(cur.value)).then(function(w){
+      if(w&&w.ok)return {ok:true};
+      if(whoNow()!==PICKS_AS)return {ok:false,msg:MOVED_MSG};
+      const st=w&&w.status;
+      return {ok:false,msg:'Your area picks weren’t saved to your account'+(st?' (the server answered '+st+')':' (the server couldn’t be reached)')+'. Try again in a moment.'};
+    },function(){return {ok:false,msg:'Your area picks weren’t saved to your account (the server couldn’t be reached). Try again in a moment.'};});
+  });
+}
 
 /* ───────── review + finish ───────── */
-function line(k,v){return '<div class="line"><span class="k">'+k+'</span><span style="max-width:62%;text-align:right">'+v+'</span></div>';}
+function line(k,v){return '<div class="line"><span class="k">'+esc(k)+'</span><span style="max-width:62%;text-align:right">'+esc(v)+'</span></div>';}
 function review(){
   const o=val('ownerName')||(window.flAuth&&flAuth.email&&flAuth.email())||'—';
-  const Ls=selectedLayers(),Es=Object.keys(state.employees).filter(k=>state.employees[k]);
-  $('b11').innerHTML='That\'s it, '+esc(o)+' — here\'s what\'s on file in your account. Look good? I\'ll take you in.';
-  Promise.all([
-    window.flRecords.list('personal_info').catch(()=>[]),
+  $('b11').textContent='That’s it, '+o+' — here’s what’s on file in your account. Look good? I’ll take you in.';
+  const areas=pickedGroups().map(function(g){return g.label;});
+  const hired=(GROUPS||[]).filter(function(g){return g.lead&&isHired(g.lead.key);}).map(function(g){return g.lead.name;})
+    .filter(function(n,i,a){return a.indexOf(n)===i;});
+  return Promise.all([
+    window.flRecords.list('personal_info').catch(function(){return null;}),
     (ENTITIES.length?Promise.resolve(ENTITIES):refreshEntities()),
-    window.flPortfolioFacts.list().catch(()=>[]),
-    window.flRecords.list('bank_account').catch(()=>[]),
-    window.flRecords.list('loan').catch(()=>[]),
-    window.flRecords.list('vendor').catch(()=>[])
+    window.flPortfolioFacts.list().catch(function(){return null;}),
+    window.flRecords.list('bank_account').catch(function(){return null;}),
+    window.flRecords.list('loan').catch(function(){return null;}),
+    window.flRecords.list('vendor').catch(function(){return null;}),
+    window.flProperties.list().catch(function(){return null;}),
+    window.flInsurance.list().catch(function(){return null;})
   ]).then(function(r){
-    const cnt=a=>(a||[]).length;
+    const say=function(a,none,unit){if(a==null)return 'couldn’t check';const n=a.length;return n?(n+' '+(unit||'on file')+' ✓'):none;};
     let h='';
-    h+=line('Signed in as',esc((window.flAuth&&flAuth.email&&flAuth.email())||'—'));
-    h+=line('Owner profile',cnt(r[0])?(cnt(r[0])+' on file ✓'):'none yet');
-    h+=line('Entities',cnt(r[1])?(cnt(r[1])+' on file ✓'):'none yet');
-    h+=line('Portfolio facts',cnt(r[2])?(cnt(r[2])+' entit'+(cnt(r[2])===1?'y':'ies')+' ✓'):'none yet (LTV/per-door stay UNKNOWN)');
-    h+=line('Bank accounts (manual)',cnt(r[3])?(cnt(r[3])+' on file ✓'):'none yet');
-    h+=line('Loans',cnt(r[4])?(cnt(r[4])+' on file ✓'):'none yet');
-    h+=line('Vendors',cnt(r[5])?(cnt(r[5])+' on file ✓'):'none yet');
-    h+=line('Tiles ('+Ls.length+')',esc(Ls.join(', ')||'—'));
-    h+=line('AI employees ('+Es.length+')',esc(Es.join(', ')||'none'));
+    h+=line('Signed in as',(window.flAuth&&flAuth.email&&flAuth.email())||'—');
+    h+=line('Owner profile',say(r[0],'none yet'));
+    h+=line('Entities',say(r[1],'none yet'));
+    h+=line('Portfolio facts',r[2]==null?'couldn’t check':(r[2].length?(r[2].length+' entit'+(r[2].length===1?'y':'ies')+' ✓'):'none yet (LTV/per-door stay UNKNOWN)'));
+    h+=line('Bank accounts (manual)',say(r[3],'none yet'));
+    h+=line('Loans',say(r[4],'none yet'));
+    h+=line('Vendors',say(r[5],'none yet'));
+    h+=line('Properties',say(r[6],'none yet'));
+    h+=line('Insurance policies',say(r[7],'none yet'));
+    h+=line('Areas switched on ('+areas.length+')',PICKS_READY?(areas.join(', ')||'none — your board keeps only Administration live'):'not changed here');
+    h+=line('AI employees hired ('+hired.length+')',hired.join(', ')||'none');
     $('review').innerHTML=h;
   });
-  total();
 }
-function launch(){
-  const email=(window.flAuth&&flAuth.email&&flAuth.email())||val('signinEmail')||'';
-  const sess={name:val('ownerName')||email||'Owner',email:email,tenant:'default',authed:true,contact:null,scope:null,at:new Date().toISOString()};
+// The board's own record of who is signed in: the account's address and the greeting name, and nothing the server owns —
+// no tenant, no role, no scope (the board builds those from the token and GET /api/me: TD-101). With no address to name,
+// none is written and the board builds it from the token.
+function writeSession(){
+  const email=String((window.flAuth&&flAuth.email&&flAuth.email())||'').trim();
   try{
-    // Real signed-in session (replaces the old localStorage-only DEMO session).
+    localStorage.removeItem('tcc_onboarding');   // an older build's device-only picks; nothing reads them — the account holds them now
+    if(!email)return null;
+    const sess={name:(val('ownerName')||'').trim()||email.split('@')[0],email:email,contact:email,supabase:true,at:new Date().toISOString()};
     localStorage.setItem('tcc_session',JSON.stringify(sess));
-    // Selections persist to this device. TODO(Phase-2 auth): write tiles/employees to
-    // server-side member_grants/entitlements — no entitlements endpoint exists yet.
-    localStorage.setItem('tcc_onboarding',JSON.stringify({
-      assistant:val('tarsName')||'TARS',owner:sess.name,
-      tiles:selectedLayers(),employees:Object.keys(state.employees).filter(k=>state.employees[k]),
-      entitlements_written:false, at:sess.at
-    }));
-  }catch(e){}
-  window.location.href='../';
+    return sess;
+  }catch(e){return null;}
+}
+let launching=false;
+function launch(){
+  if(launching)return Promise.resolve();
+  launching=true;
+  const btn=$('launchBtn');if(btn)btn.disabled=true;
+  setMsg('launch_msg','sub','Saving your areas to your account…');
+  writeSession();
+  return saveBoardPicks().then(function(r){
+    launching=false;if(btn)btn.disabled=false;
+    if(r&&r.ok){window.location.href='../';return;}
+    $('launch_msg').innerHTML='<span class="err">'+esc(r&&r.msg)+'</span> <a href="../">Go to my board without them</a>';
+  });
 }
 
 /* ───────── step framework ───────── */
@@ -788,17 +1313,27 @@ function go(n){
   if(n===5)loadBanks();
   if(n===6)loadLoans();
   if(n===7)loadVendors();
+  if(n===8)loadPropertyStep();
   if(n===9)renderConnectors();
-  if(n===10){if(!Object.keys(state.layers).length)renderLayers();renderEmployees();}
+  if(n===10)enterAreas();
   if(n===11)review();
   window.scrollTo(0,0);
 }
 function start(){$('s0').classList.add('hidden');$('chrome').classList.remove('hidden');go(1);}
 
+// clicks on drawn cards and buttons: one listener, data from attributes (never data inside an inline handler)
+document.addEventListener('click',function(ev){
+  const t=ev.target&&ev.target.closest?ev.target:null;if(!t)return;
+  const a=t.closest('[data-area]');
+  if(a){ev.preventDefault();const g=a.getAttribute('data-area');PICKS[g]=!PICKS[g];renderLayers();renderEmployees();return;}
+  const h=t.closest('[data-hire]');
+  if(h){ev.preventDefault();toggleHire(h.getAttribute('data-hire'));return;}
+  if(t.closest('[data-retry-areas]')){ev.preventDefault();enterAreas();}
+});
 // wire small conveniences
 document.addEventListener('DOMContentLoaded',function(){
   const n=$('ent_name');if(n)n.addEventListener('blur',autoCode);
-  renderLayers();   // pre-pick the recommended set even before reaching step 10
+  wireDigitGuard('bk_last4');
 });
 </script>
 </body>
