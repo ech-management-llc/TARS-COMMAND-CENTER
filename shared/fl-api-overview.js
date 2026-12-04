@@ -286,6 +286,22 @@
     if (who && who.role === 'user') return NO_ACCESS + ' ' + ASK_OWNER;
     return 'No companies are in view for you yet, so there are no figures to measure. Figures show here for the companies you can see.';
   }
+  // the same, said only of the company and portfolio rules: used when property or deal figures
+  // still reach the list (a property or deal filed under no company)
+  function noCompanyRulesText(who) {
+    if (who && who.is_genesis) return 'Company and portfolio rules are not measured: no companies are on the platform yet.';
+    if (who && who.role === 'user') return 'Company and portfolio rules are not measured. ' + NO_ACCESS + ' ' + ASK_OWNER;
+    return 'Company and portfolio rules are not measured: no companies are in view for you yet.';
+  }
+  function tally(entries) {
+    var c = { red: 0, yellow: 0, unknown: 0, total: entries.length };
+    entries.forEach(function (e) {
+      if (e.status === 'RED') c.red++;
+      else if (e.status === 'YELLOW') c.yellow++;
+      else if (e.status === 'UNKNOWN') c.unknown++;
+    });
+    return c;
+  }
 
   // the whole watchlist answer -> {summary, body} HTML; who = GET /api/me's answer or null
   function renderWatchlist(data, who) {
@@ -296,27 +312,37 @@
       return !(none && e && (e.kind === 'portfolio_rule' || e.kind === 'entity_rule'));
     });
     var groups = groupEntries(entries);
-    var counts = data.counts || {};
+    // the server's counts include the rows dropped above, so with no company in view count what is drawn
+    var counts = none ? tally(entries) : (data.counts || {});
     var propLine = propertySectionText(data.properties);
     var summary;
     var propsOut = !data.properties || data.properties.available === false;
-    if (none) {
-      summary = '<div class="wl-sum"><span class="tag b-gray">No companies in view</span> ' + esc(noCompaniesText(who)) + '</div>';
-    } else if (!entries.length && propsOut) {
-      summary = '<div class="wl-sum"><span class="tag b-gray">Partly checked</span> ' +
-        esc('Nothing else is on the list, but properties are not included: ' + propLine) + '</div>';
-    } else if (!entries.length) {
-      summary = '<div class="wl-sum"><span class="tag b-green">Nothing to watch</span> ' +
-        esc('Every rule the server measured is within its line, and nothing is unmeasured.') + '</div>';
-    } else {
-      var worst = counts.red ? 'b-red' : counts.unknown ? 'b-gray' : 'b-yellow';
-      summary = '<div class="wl-sum"><span class="tag ' + worst + '">' + esc(plural(entries.length, 'item')) + ' to watch</span> ' +
-        esc(countsText(counts)) + '</div>';
-    }
-    var asOf = data.week_of ? 'Figures for the week ending ' + niceDate(data.week_of) + '. ' : '';
-    summary += '<div class="small dim" style="margin-top:6px">' + esc(asOf + propLine) + '</div>';
     var propsChecked = !propsOut && isNum(data.properties.checked) && data.properties.checked > 0;
     var partial = !propsOut && data.properties.covers === 'loans_you_can_see';
+    if (none && !entries.length && !propsChecked) {
+      // nothing at all was measured: no company, no checked property, no deal on the list
+      summary = '<div class="wl-sum"><span class="tag b-gray">No companies in view</span> ' + esc(noCompaniesText(who)) + '</div>';
+    } else {
+      if (!entries.length && propsOut) {
+        summary = '<div class="wl-sum"><span class="tag b-gray">Partly checked</span> ' +
+          esc('Nothing else is on the list, but properties are not included: ' + propLine) + '</div>';
+      } else if (!entries.length && none) {
+        summary = '<div class="wl-sum"><span class="tag b-green">Nothing to watch</span> ' +
+          esc(partial ? 'Every property checked is within the rules on the loans you can see.' : 'Every property checked is within the rules.') + '</div>';
+      } else if (!entries.length) {
+        summary = '<div class="wl-sum"><span class="tag b-green">Nothing to watch</span> ' +
+          esc('Every rule the server measured is within its line, and nothing is unmeasured.') + '</div>';
+      } else {
+        var worst = counts.red ? 'b-red' : counts.unknown ? 'b-gray' : 'b-yellow';
+        summary = '<div class="wl-sum"><span class="tag ' + worst + '">' + esc(plural(entries.length, 'item')) + ' to watch</span> ' +
+          esc(countsText(counts)) + '</div>';
+      }
+      // property and deal figures are drawn; only the company and portfolio rules had nothing to measure
+      if (none) summary += '<div class="small muted wl-none" style="margin-top:6px">' + esc(noCompanyRulesText(who)) + '</div>';
+    }
+    // the week is the week of the company figures, so it is not claimed when no company is in view
+    var asOf = data.week_of && !none ? 'Figures for the week ending ' + niceDate(data.week_of) + '. ' : '';
+    summary += '<div class="small dim" style="margin-top:6px">' + esc(asOf + propLine) + '</div>';
     var body = GROUPS.map(function (g) {
       var list = groups[g.kind];
       var extra = g.kind === 'property' ? '<div class="small dim wl-note">' + esc(propLine) + '</div>' : '';

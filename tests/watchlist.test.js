@@ -212,6 +212,34 @@ section('2. renderWatchlist');
   const nm = textOf(O.renderWatchlist(NONE, { role: 'user', is_genesis: false }).summary);
   ok(nm.indexOf("You don't have access to any companies yet.") >= 0 && nm.indexOf('Ask the owner of this account to give you access.') >= 0, 'a member: the frozen wording');
   ok(!/No companies in view/.test(textOf(O.renderWatchlist(MIXED).summary)), 'an answer with companies in view is unchanged');
+  ok(!/week ending/.test(nwt), 'no company in view: no week of company figures is claimed');
+
+  // V1-1: no company in view, but a property filed under no company (and a deal) is measured
+  const RED_PROP = { kind: 'property', property_id: P1, address: '1 Rivergate Ct (SAMPLE)', entity_code: null, rule: 'ltv',
+    status: 'RED', value: 0.8, threshold: 0.65, headroom: -0.15, label: 'Property LTV (loan balance / current value)',
+    basis: 'current_balance', loan_total: 160000, market_value: 200000, missing: [] };
+  const RED_DEAL = { kind: 'deal', deal_id: 'd9', address: '9 Rivergate Ct (SAMPLE)', entity_code: null, stage: 'decider', status: 'RED', verdict: 'skip', edge_gates: ['price'] };
+  const NONE_ROWS = { scope: { entity_codes: [] }, week_of: '2026-11-27',
+    entries: [RED_PROP, { kind: 'portfolio_rule', rule: 'ltv', status: 'UNKNOWN', value: null, headroom: null }, RED_DEAL],
+    properties: { available: true, checked: 1, within_rules: 0, listed: 1, covers: 'all_loans' }, counts: { red: 2, unknown: 1, total: 3 } };
+  const nr = O.renderWatchlist(NONE_ROWS, { role: 'owner', is_genesis: false });
+  const nrs = textOf(nr.summary), nrb = textOf(nr.body);
+  ok(/2 items to watch/.test(nrs) && /2 outside the rules/.test(nrs), 'the headline counts the property and deal rows drawn (' + nrs + ')');
+  ok(!/can't be measured yet/.test(nrs), 'the dropped portfolio row is not counted (' + nrs + ')');
+  ok(/b-red/.test(nr.summary), 'the headline is red when a drawn row is outside the rules');
+  ok(!/no figures to measure/.test(nrs) && !/No companies in view/.test(nrs), 'a measured row is never under "no figures to measure" (' + nrs + ')');
+  ok(/Company and portfolio rules are not measured: no companies are in view for you yet\./.test(nrs), 'the no-company sentence is only about the company and portfolio rules');
+  ok(!/week ending/.test(nrs), 'no week of company figures is claimed');
+  ok(/1 Rivergate Ct \(SAMPLE\) · loan-to-value/.test(nrb) && /9 Rivergate Ct \(SAMPLE\)/.test(nrb) && !/WHOLE PORTFOLIO/.test(nrb), 'the property and deal rows are drawn, the portfolio row is not');
+  const nrm = textOf(O.renderWatchlist(NONE_ROWS, { role: 'user', is_genesis: false }).summary);
+  ok(/2 items to watch/.test(nrm) && nrm.indexOf("You don't have access to any companies yet.") >= 0 && nrm.indexOf('Ask the owner of this account to give you access.') >= 0,
+    'a member with a drawn row: the headline and the frozen wording (' + nrm + ')');
+  // no company, properties checked and all within the rules: not "no figures to measure"
+  const NONE_OK = { scope: { entity_codes: [] }, entries: [{ kind: 'portfolio_rule', rule: 'ltv', status: 'UNKNOWN', value: null, headroom: null }],
+    properties: { available: true, checked: 2, within_rules: 2, listed: 0, covers: 'all_loans' }, counts: { unknown: 1, total: 1 } };
+  const nok = textOf(O.renderWatchlist(NONE_OK, { role: 'owner' }).summary);
+  ok(/Nothing to watch/.test(nok) && /Every property checked is within the rules\./.test(nok) && !/no figures to measure/.test(nok), 'checked properties within the rules are said, not "no figures" (' + nok + ')');
+  ok(/Company and portfolio rules are not measured/.test(nok) && !/nothing is unmeasured/.test(nok), 'and the company rules are said to be unmeasured');
 }
 
 // ── 3. the page in a small DOM ───────────────────────────────────────────────────────────
