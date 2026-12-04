@@ -1,0 +1,273 @@
+'use strict';
+/* W2-04 — the Market drill-in screens, run in tests/mini_dom.js (not grepped). Plain node.
+   Run:  node tests/w2_04_market_screens.test.js   (exit code 1 on failure)
+
+     1. market-info, national rates: the real 5-year series from GET /api/market/series, the newest
+        value with its date, the stale badge from the API's own verdict; every honest state
+        (signed out, session ended, no access, not deployed, database update missing, nothing
+        stored, server error); no sample shape and no "Connect FRED" button anywhere
+     2. market-info, county figures: the snapshot by county with each figure's period and a stale
+        badge, the picked county's own series (by its place code), the fixed gap drill-in (it used
+        to read the rental figure out of the Reventure file and always came up empty), zero and
+        negative gaps, no county picked, a county with no place code, a missing snapshot
+     3. market-catalog: the "+ Add" buttons are gone; every entry carries a plain label
+   Made-up data only (fictitious "Rivergate" counties with made-up 99xxx place codes). No network. */
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const { createDocument } = require('./mini_dom');
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const MARKET_SRC = read('shared/fl-api-market.js');
+const INFO = read('layers/market-info/artifact/index.html');
+const CATALOG = read('layers/market-catalog/artifact/index.html');
+
+let passed = 0, failed = 0;
+function ok(cond, msg) { if (cond) { passed++; } else { failed++; console.log('  FAIL: ' + msg); } }
+function eq(a, b, msg) { ok(JSON.stringify(a) === JSON.stringify(b), msg + ' (got ' + JSON.stringify(a) + ', wanted ' + JSON.stringify(b) + ')'); }
+function section(t) { console.log(t); }
+const tick = () => new Promise((r) => setImmediate(r));
+async function settle(n) { for (let i = 0; i < (n || 15); i++) await tick(); }
+
+function bodyMarkup(html) { return /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, ''); }
+function inlineScripts(html) { const out = [], re = /<script>([\s\S]*?)<\/script>/g; let m; while ((m = re.exec(html))) out.push(m[1]); return out; }
+function srcs(html) { const out = [], re = /<script\b[^>]*\bsrc="([^"]+)"/g; let m; while ((m = re.exec(html))) out.push(m[1].split('?')[0]); return out; }
+
+const CEN_FILE = '../../../data/CENSUS_VACANCY_LATEST.json';
+const REV_FILE = '../../../data/REVENTURE_LATEST.json';
+const CENSUS = {
+  data_year: 2023, scraped_at: '2026-05-01T04:00:00Z', trigger: 'manual',
+  counties: {
+    rivergate: { label: 'Rivergate County, Texas', fips: '99001', rental_vacancy_rate_pct: 7.5, source_year: 2023 },
+    stonebrook: { label: 'Stonebrook County, Texas', fips: '99003', rental_vacancy_rate_pct: 12.25, source_year: 2023 },
+    millbank: { label: 'Millbank <img src=x onerror=alert(1)> County, Texas', fips: '99005', rental_vacancy_rate_pct: 4.1, source_year: 2023 }
+  }
+};
+const REV = {
+  scraped_at: '2026-05-01T03:00:00-05:00', trigger: 'manual',
+  counties: {
+    rivergate: { label: 'Rivergate Co. (Lakeside)', cap_rate: { value: 5.2, source_period: '2026-Q1' }, vacancy_rate: { value: 19.4, source_period: '2024-12' } },
+    stonebrook: { label: 'Stonebrook Co.', cap_rate: { value: 6, source_period: '2026-Q1' }, vacancy_rate: { value: 10.0, source_period: '2024-12' } },
+    millbank: { label: 'Millbank Co.', cap_rate: { value: 4.8, source_period: '2026-Q1' }, vacancy_rate: { value: 4.1, source_period: '2024-12' } },
+    cobble: { label: 'Cobble Co.', cap_rate: { value: 5.5, source_period: '2026-Q1' }, vacancy_rate: { value: 30, source_period: '2024-12' } }
+  }
+};
+const DGS10 = {
+  provisioned: true, series_id: 'FRED:DGS10', label: '10-year Treasury yield', geo_key: 'US', since: '2021-12-04', stale_after_days: 7,
+  unit: 'percent', latest_observation_date: '2026-11-30', stale: false,
+  points: [
+    { observation_date: '2022-01-03', value: 1.63, check_status: 'ok', source_period: '2022-01-03' },
+    { observation_date: '2024-06-03', value: 4.4, check_status: 'suspect', source_period: '2024-06-03' },
+    { observation_date: '2026-11-30', value: 4.1, check_status: 'ok', source_period: '2026-11-30' }
+  ]
+};
+const ACS_RENTAL = {
+  provisioned: true, series_id: 'ACS:rental_vacancy', label: 'Rental vacancy rate', geo_key: '99001', stale_after_days: 790, unit: 'percent',
+  latest_observation_date: '2024-12-31', stale: false,
+  points: [
+    { observation_date: '2023-12-31', value: 7.5, check_status: 'ok', source_period: '2019-2023' },
+    { observation_date: '2024-12-31', value: 6.9, check_status: 'ok', source_period: '2020-2024' }
+  ]
+};
+const SERIES_DGS10 = 'GET /api/market/series/FRED%3ADGS10?years=5';
+
+async function boot(html, opts) {
+  opts = opts || {};
+  const doc = createDocument(bodyMarkup(html));
+  const calls = [], fetched = [];
+  const files = opts.files || {};
+  const win = {
+    document: doc, console, setTimeout, clearTimeout, URLSearchParams, Promise, JSON, Math, Date, Object, Array, String, Number,
+    location: { search: opts.search || '' },
+    fetch: (url) => {
+      fetched.push(url);
+      if (!(url in files)) return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('no body')) });
+      if (files[url] instanceof Error) return Promise.reject(files[url]);
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(files[url]))) });
+    },
+    flApi: {
+      authed: () => opts.signedIn !== false,
+      authExpired: () => !!opts.expired,
+      callX: async (m, p) => {
+        calls.push(m + ' ' + p);
+        if (opts.signedIn === false) return { ok: false, status: 0, data: null };
+        const h = (opts.routes || {})[m + ' ' + p];
+        if (!h) return { ok: false, status: 404, data: { detail: 'Not Found' } };
+        return { ok: h.status >= 200 && h.status < 300, status: h.status, data: h.body };
+      }
+    }
+  };
+  win.window = win;
+  const ctx = vm.createContext(win);
+  if (html === INFO) vm.runInContext(MARKET_SRC, ctx, { filename: 'fl-api-market.js' });
+  inlineScripts(html).forEach((s, i) => vm.runInContext(s, ctx, { filename: 'inline-' + i + '.js' }));
+  if (win.__marketInfoReady) await win.__marketInfoReady;
+  await settle();
+  const $ = (id) => doc.getElementById(id);
+  return { doc, win, calls, fetched, $, text: (id) => ($(id) ? $(id).textContent.replace(/\s+/g, ' ').trim() : null) };
+}
+const info = (opts) => boot(INFO, opts);
+
+(async () => {
+  // ── 0. the page source ────────────────────────────────────────────────────────────────────
+  section('0. the page sources');
+  [['market-info', INFO], ['market-catalog', CATALOG]].forEach(([n, html]) => {
+    ok(!/illustrativeSpark|Illustrative shape|fredaccount|Connect FRED/i.test(html), n + ': no sample shape and no FRED sign-up link');
+    ok(!/\sonclick=|\sonload=|\sonerror=/i.test(html), n + ': no inline event handlers');
+    const escs = html.match(/function esc\(s\)\{[^\n]*/g) || [];
+    ok(escs.length === 1 && /\[&<>"'\]/.test(escs[0]) && /&#39;/.test(escs[0]), n + ': its one esc() escapes all five characters');
+  });
+  const s = srcs(INFO);
+  ok(s.indexOf('../../../shared/fl-api.js') >= 0 && s.indexOf('../../../shared/fl-api-market.js') > s.indexOf('../../../shared/fl-api.js'),
+     'market-info loads shared/fl-api-market.js after shared/fl-api.js');
+  ok(!/\bfetch\([^)]*\/api\//.test(INFO) && INFO.indexOf('Authorization') < 0, 'market-info never hand-rolls an API fetch or a token');
+  ok(read('sw.js').indexOf("'./shared/fl-api-market.js'") >= 0, 'sw.js precaches shared/fl-api-market.js');
+
+  // ── 1. national rates ─────────────────────────────────────────────────────────────────────
+  section('1. market-info: the national rates from the API');
+  let t = await info({ search: '?m=treasury_10y', routes: { [SERIES_DGS10]: { status: 200, body: DGS10 } } });
+  eq(t.calls, [SERIES_DGS10], 'one call: the 10-year series, five years, no place');
+  eq(t.fetched, [], 'no snapshot file is read for a national rate');
+  eq(t.text('mi-head'), '📈 10-Year Treasury', 'the title');
+  eq(t.text('mi-val'), '4.1%', 'the big number is the NEWEST stored point');
+  eq(t.text('mi-sub'), '10-year Treasury yield', 'the series label comes from the API');
+  ok(/^As of Nov 30, 2026/.test(t.text('mi-asof')), 'the as-of date is the newest point\'s date: ' + t.text('mi-asof'));
+  eq([t.text('mi-stale'), t.$('mi-stale').className, t.$('mi-stale').style.display], ['Up to date', 'tag b-green', ''], 'not stale (the API\'s verdict) -> "Up to date"');
+  const path0 = t.doc.querySelector('#mi-trend svg path');
+  ok(path0 && /^M[\d.]+,[\d.]+ L[\d.]+,[\d.]+ L[\d.]+,[\d.]+$/.test(path0.getAttribute('d')), 'the trend is a line through the three real points: ' + (path0 && path0.getAttribute('d')));
+  eq(t.doc.querySelectorAll('#mi-trend circle.sus').length, 1, 'the point the self-check flagged is marked');
+  ok(/3 figures over the last 5 years\. Low 1\.63%, high 4\.4%\./.test(t.text('mi-trend')), 'the caption gives the real count, low and high');
+  ok(/1 figure was flagged/.test(t.text('mi-trend')), 'and says one figure was flagged');
+  ok(/Jan 3, 2022/.test(t.text('mi-trend')) && /Nov 30, 2026/.test(t.text('mi-trend')), 'the axis names the first and last dates');
+  ok(t.$('mi-countycard').style.display === 'none', 'no by-county card for a national rate');
+  ok(/host keeps this series up to date/.test(t.text('mi-disc')) && !/connect FRED/i.test(t.doc.body.textContent), 'the footnote says the host keeps the feed; nothing to connect');
+  ok(!t.doc.querySelector('a'), 'no link out of the page (the old sign-up button is gone)');
+
+  t = await info({ search: '?m=mortgage_30y', routes: { 'GET /api/market/series/FRED%3AMORTGAGE30US?years=5': { status: 200, body: Object.assign({}, DGS10, {
+    label: '30-year fixed mortgage rate', stale: true, stale_after_days: 10, points: [{ observation_date: '2026-10-01', value: 6.31, source_period: '2026-10-01' }] }) } } });
+  eq(t.calls, ['GET /api/market/series/FRED%3AMORTGAGE30US?years=5'], 'the mortgage rate asks for its own series');
+  eq([t.text('mi-val'), t.text('mi-stale'), t.$('mi-stale').className], ['6.31%', 'Stale', 'tag b-yellow'], 'stale (the API\'s verdict) -> a yellow "Stale" badge');
+  ok(/As of Oct 1, 2026 — older than this series usually gets/.test(t.text('mi-asof')), 'the as-of line says it may be out of date');
+  ok(/older than 10 days/.test(t.$('mi-stale').getAttribute('title')), 'the badge explains the series\' own limit');
+  eq(t.doc.querySelectorAll('#mi-trend svg path').length, 0, 'one point -> a dot, no invented line');
+  eq(t.doc.querySelectorAll('#mi-trend circle').length, 1, 'the single point is drawn');
+
+  const noVerdict = Object.assign({}, DGS10); delete noVerdict.stale;
+  t = await info({ search: '?m=treasury_10y', routes: { [SERIES_DGS10]: { status: 200, body: noVerdict } } });
+  eq([t.text('mi-val'), t.$('mi-stale').style.display], ['4.1%', 'none'], 'an answer without a stale verdict shows the figure but no badge (never a guessed "Up to date")');
+
+  const hostile = Object.assign({}, DGS10, { label: '<img src=x onerror=alert(1)> yield\'s "rate"' });
+  t = await info({ search: '?m=treasury_10y', routes: { [SERIES_DGS10]: { status: 200, body: hostile } } });
+  eq(t.doc.querySelectorAll('img').length, 0, 'a label carrying markup draws no element');
+  eq(t.text('mi-sub'), '<img src=x onerror=alert(1)> yield\'s "rate"', 'it shows as plain text');
+  ok(t.doc.querySelector('#mi-trend svg').getAttribute('aria-label') === hostile.label, 'the chart\'s label attribute holds the text, escaped on the way in');
+
+  const states = [
+    ['signed out', { signedIn: false }, /^Sign in to see this series\.$/],
+    ['session ended', { signedIn: false, expired: true }, /session has ended/],
+    ['no access (403)', { routes: { [SERIES_DGS10]: { status: 403, body: { detail: 'this account has no access' } } } }, /Ask the owner of this account to give you access\./],
+    ['route not deployed (404)', { routes: {} }, /aren't available on this server yet/],
+    ['database update missing (provisioned:false)', { routes: { [SERIES_DGS10]: { status: 200, body: { provisioned: false, points: [], detail: 'x' } } } }, /needs a database update that hasn't been applied yet/],
+    ['database not ready (503)', { routes: { [SERIES_DGS10]: { status: 503, body: { detail: 'x' } } } }, /isn't ready right now/],
+    ['nothing stored yet', { routes: { [SERIES_DGS10]: { status: 200, body: Object.assign({}, DGS10, { points: [] }) } } }, /No figures are stored for this yet/],
+    ['server error (500)', { routes: { [SERIES_DGS10]: { status: 500, body: { detail: 'boom' } } } }, /had a problem/]
+  ];
+  for (const [name, o, re] of states) {
+    t = await info(Object.assign({ search: '?m=treasury_10y' }, o));
+    ok(re.test(t.text('mi-trend')), name + ': ' + t.text('mi-trend'));
+    eq(t.text('mi-val'), '—', name + ': no number is shown');
+    eq(t.doc.querySelectorAll('svg').length, 0, name + ': no chart is drawn');
+    ok(t.$('mi-stale').style.display === 'none', name + ': no freshness badge');
+  }
+  t = await info({ search: '?m=treasury_10y', routes: { [SERIES_DGS10]: { status: 200, body: Object.assign({}, DGS10, { points: [] }) } } });
+  eq(t.text('mi-sub'), 'No figures stored yet', 'nothing stored: the headline says so');
+
+  // ── 2. county figures ─────────────────────────────────────────────────────────────────────
+  section('2. market-info: county figures');
+  const both = { [CEN_FILE]: CENSUS, [REV_FILE]: REV };
+  t = await info({ search: '?m=rental_vacancy&c=rivergate', files: both,
+    routes: { 'GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5': { status: 200, body: ACS_RENTAL } } });
+  eq(t.fetched, [CEN_FILE], 'rental vacancy reads only the Census snapshot');
+  eq(t.calls, ['GET /api/market/series/ACS%3Arental_vacancy?geo=99001&years=5'], 'the county\'s own series, by its place code from the Census snapshot');
+  eq([t.text('mi-val'), t.text('mi-sub')], ['7.5%', 'Rivergate County'], 'the picked county\'s snapshot figure');
+  ok(/^Census 5-year survey, 2019-2023\. Stale/.test(t.text('mi-asof')), 'its period, and stale on the Census cadence: ' + t.text('mi-asof'));
+  eq([t.text('mi-stale'), t.$('mi-stale').className], ['Stale', 'tag b-yellow'], 'a stale badge on the snapshot figure');
+  eq(Array.from(t.doc.querySelectorAll('#mi-chart .barrow')).map((r) => r.querySelector('.barval').textContent), ['12.25%', '7.5%', '4.1%'], 'bars, highest first');
+  eq(t.doc.querySelectorAll('#mi-chart .barrow.me').length, 1, 'the picked county is highlighted');
+  ok(t.doc.querySelector('#mi-chart .barrow.me .bn').textContent === 'Rivergate County', 'the highlighted bar is Rivergate');
+  eq(t.doc.querySelectorAll('img').length, 0, 'a county name carrying markup draws no element');
+  ok(/Snapshot saved May 1, 2026 \(copied by hand\)/.test(t.text('mi-countyasof')), 'the by-county card says when the snapshot was saved: ' + t.text('mi-countyasof'));
+  ok(/YOUR COUNTY OVER TIME \(5 YEARS\) · RENTAL VACANCY RATE/.test(t.text('mi-trendtitle')), 'the trend card names the series it draws');
+  ok(/Newest: 6\.9%, Census 5-year survey, 2020-2024\./.test(t.text('mi-trend')), 'the county trend gives its newest point with its survey years');
+  ok(t.doc.querySelector('#mi-trend svg path'), 'and draws its line');
+
+  section('2b. the gap drill-in (census-rev-gap)');
+  t = await info({ search: '?m=census_rev_gap&c=rivergate', files: both,
+    routes: { 'GET /api/market/series/ACS%3Aseasonal_share?geo=99001&years=5': { status: 200, body: { provisioned: true, points: [], label: 'Seasonal and vacation homes share' } } } });
+  ok(t.fetched.indexOf(CEN_FILE) >= 0 && t.fetched.indexOf(REV_FILE) >= 0, 'the gap reads BOTH files (rental from Census, total from Reventure)');
+  const rows = Array.from(t.doc.querySelectorAll('#mi-chart .barrow'));
+  eq(rows.length, 3, 'one bar per county in both files (the old drill-in drew none)');
+  eq(rows.map((r) => r.querySelector('.barval').textContent), ['+11.9pp', '0pp', '-2.3pp'], 'total minus rental, signed, highest first');
+  eq(rows.map((r) => /width:(\d+)%/.exec(r.querySelector('.barfill').getAttribute('style'))[1]), ['100', '0', '19'], 'zero is an empty track; the negative bar still draws');
+  eq(rows.map((r) => r.classList.contains('neg')), [false, false, true], 'the negative bar is marked');
+  eq([t.text('mi-val'), t.text('mi-sub')], ['+11.9pp', 'Rivergate County · total minus rental vacancy'], 'the headline is the picked county\'s positive gap');
+  ok(/Total vacancy: Reventure, period 2024-12\. Rental vacancy: Census 5-year survey, 2019-2023\./.test(t.text('mi-asof')), 'both periods are named: ' + t.text('mi-asof'));
+  eq(t.text('mi-stale'), 'Stale', 'stale when either figure is');
+  ok(/minus rental vacancy/.test(t.text('mi-countyasof')) && /Different sources and years/.test(t.text('mi-countyasof')), 'the caption says how the gap is made and that the years differ');
+  ok(/below zero \(yellow\)/.test(t.text('mi-countyasof')), 'and explains a bar below zero');
+  ok(/No figures are stored for this yet/.test(t.text('mi-trend')), 'the county\'s seasonal-share series with nothing stored says so');
+  ok(/total vacancy \(Reventure\) minus rental vacancy \(Census\)/i.test(t.text('mi-what')), 'the explainer states the same sign the chart uses');
+
+  section('2c. no county, no place code, no snapshot');
+  t = await info({ search: '?m=rental_vacancy', files: both });
+  eq(t.calls, [], 'no county picked: no county series is asked for');
+  eq([t.text('mi-val'), t.text('mi-sub')], ['—', 'Pick a county on the Market screen to see its figure.'], 'no county picked: no number (it used to show the highest county as if it were yours)');
+  ok(/Pick a county/.test(t.text('mi-trend')), 'the trend card says to pick a county');
+  eq(t.doc.querySelectorAll('#mi-chart .barrow').length, 3, 'the by-county chart still draws');
+
+  t = await info({ search: '?m=vacancy_all&c=cobble', files: both });
+  eq(t.calls, [], 'a county with no place code in the Census snapshot: no API call with a made-up code');
+  ok(/place code isn’t in the Census snapshot/.test(t.text('mi-trend')), 'and the trend card says why');
+  eq([t.text('mi-val'), t.text('mi-sub')], ['30%', 'Cobble Co.'], 'the Reventure figure is still shown');
+  ok(/^Reventure, period 2024-12\. Stale/.test(t.text('mi-asof')), 'with its period and stale on the hand-entered cadence');
+
+  t = await info({ search: '?m=cap_rate&c=rivergate', files: both,
+    routes: { 'GET /api/market/series/REV%3Acap_rate?geo=99001&years=5': { status: 200, body: { provisioned: false, points: [] } } } });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['5.2%', 'Rivergate Co.'], 'cap rate: the picked county from the Reventure snapshot');
+  ok(/needs a database update/.test(t.text('mi-trend')), 'the county series answers provisioned:false -> said in plain words');
+
+  t = await info({ search: '?m=cap_rate&c=millbank', files: {} });
+  ok(/snapshot file isn’t available/.test(t.text('mi-chart')), 'no snapshot file: said plainly');
+  eq(t.text('mi-val'), '—', 'and no number');
+
+  t = await info({ search: '?m=census_rev_gap&c=rivergate', files: { [CEN_FILE]: CENSUS, [REV_FILE]: new Error('offline') } });
+  ok(/snapshot file isn’t available/.test(t.text('mi-chart')), 'the gap with one file unreachable: said plainly, no half-made gap');
+  eq(t.doc.querySelectorAll('#mi-chart .barrow').length, 0, 'and no bars');
+
+  t = await info({ search: '?m=rental_vacancy&c=ghost', files: both });
+  eq([t.text('mi-val'), t.text('mi-sub')], ['—', 'No figure for this county in the snapshot.'], 'a county not in the snapshot: no number');
+
+  for (const m of ['nope', 'toString', '__proto__']) {
+    t = await info({ search: '?m=' + m, files: both });
+    eq(t.text('mi-head'), '％ Cap Rate (market)', 'an unknown metric (' + m + ') falls back to the cap rate');
+  }
+
+  // ── 3. market-catalog ─────────────────────────────────────────────────────────────────────
+  section('3. market-catalog: honest labels, nothing to press');
+  t = await boot(CATALOG, {});
+  const tiles = Array.from(t.doc.querySelectorAll('.ctile'));
+  eq(t.doc.querySelectorAll('button').length, 0, 'no buttons at all (the "+ Add" and "connect" buttons are gone)');
+  eq(t.doc.querySelectorAll('[onclick]').length, 0, 'no inline handlers');
+  eq([t.doc.querySelectorAll('#cat-soon .ctile').length, t.doc.querySelectorAll('#cat-later .ctile').length, t.doc.querySelectorAll('#cat-onboard .ctile').length],
+     [5, 3, 6], 'five coming, three coming later, six already on the board');
+  ok(tiles.every((el) => { const lab = el.querySelector('.state'); return lab && lab.localName === 'span' && ['Coming', 'Coming later', 'On your board'].indexOf(lab.textContent) >= 0; }),
+     'every entry carries a plain label (a span, not a button)');
+  ok(!/\+ Add|✓ Added|🔒|tap the source chip/i.test(t.doc.body.textContent), 'no add, added or connect wording');
+  ok(/isn’t built yet/.test(t.text('cat-intro')) && /don’t need to connect anything/.test(t.text('cat-intro')), 'the intro says adding is not built and nothing needs connecting');
+  const reg = JSON.parse(read('config/layers.json'));
+  const marketTiles = reg.layers.filter((l) => l.group === 'market' && l.id !== 'portfolio' && !(l.data && l.data.type === 'static'));
+  eq(t.doc.querySelectorAll('#cat-onboard .ctile').length, marketTiles.length, 'the "on your board" list matches the Market tiles in config/layers.json (' + marketTiles.length + ')');
+  ok(marketTiles.length >= 6, 'derive-zero: found ' + marketTiles.length + ' Market data tiles in the registry');
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('CRASH ' + (e && e.stack || e)); process.exit(1); });
