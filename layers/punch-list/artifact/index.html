@@ -1,523 +1,352 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<title>TARS Work Tracker — Punch List + Tech Debt</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Punch List — Foundation Layer Command Center</title>
+<link rel="stylesheet" href="../../../artifact.css">
 <style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 16px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    background: #f8fafc;
-    color: #0f172a;
-    font-size: 14px;
-    line-height: 1.45;
-  }
-  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
-  .subtitle { color: #64748b; font-size: 12px; margin-bottom: 16px; }
-  .tabs {
-    display: flex;
-    gap: 4px;
-    border-bottom: 2px solid #e2e8f0;
-    margin-bottom: 16px;
-  }
-  .tab {
-    padding: 8px 14px;
-    background: transparent;
-    border: none;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -2px;
-    cursor: pointer;
-    font-weight: 600;
-    color: #64748b;
-    font-size: 13px;
-  }
-  .tab.active { color: #0f172a; border-bottom-color: #2563eb; }
-  .tab .count {
-    display: inline-block;
-    background: #e2e8f0;
-    color: #475569;
-    border-radius: 999px;
-    padding: 1px 7px;
-    font-size: 11px;
-    margin-left: 6px;
-    font-weight: 700;
-  }
-  .tab.active .count { background: #2563eb; color: white; }
-  .panel { display: none; }
-  .panel.active { display: block; }
-
-  .kpi-row {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-    margin-bottom: 16px;
-  }
-  .kpi {
-    background: white;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    padding: 10px 12px;
-  }
-  .kpi-label { font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; }
-  .kpi-value { font-size: 22px; font-weight: 700; margin-top: 2px; }
-  .kpi-sub { font-size: 11px; color: #94a3b8; }
-  .kpi.high .kpi-value { color: #dc2626; }
-  .kpi.med .kpi-value { color: #d97706; }
-  .kpi.low .kpi-value { color: #16a34a; }
-
-  .section-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 18px 0 8px;
-    font-weight: 700;
-    font-size: 13px;
-    color: #334155;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .section-title .pill {
-    background: #e2e8f0;
-    color: #475569;
-    border-radius: 999px;
-    padding: 1px 8px;
-    font-size: 11px;
-  }
-
-  .item {
-    background: white;
-    border: 1px solid #e2e8f0;
-    border-left: 4px solid #94a3b8;
-    border-radius: 6px;
-    padding: 10px 12px;
-    margin-bottom: 6px;
-  }
-  .item.tier-high { border-left-color: #dc2626; }
-  .item.tier-medium { border-left-color: #d97706; }
-  .item.tier-low { border-left-color: #16a34a; }
-  .item.resolved { opacity: 0.7; border-left-color: #16a34a; background: #f0fdf4; }
-  .item-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 8px;
-  }
-  .item-id {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-weight: 700;
-    color: #475569;
-    font-size: 12px;
-    flex-shrink: 0;
-  }
-  .item-title { font-weight: 600; flex: 1; }
-  .item-tag {
-    font-size: 10px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-weight: 700;
-    text-transform: uppercase;
-  }
-  .tag-high { background: #fee2e2; color: #991b1b; }
-  .tag-medium { background: #fef3c7; color: #92400e; }
-  .tag-low { background: #dcfce7; color: #166534; }
-  .tag-resolved { background: #d1fae5; color: #065f46; }
-  .item-meta {
-    margin-top: 4px;
-    font-size: 11px;
-    color: #64748b;
-  }
-  .item-notes {
-    margin-top: 6px;
-    font-size: 12px;
-    color: #475569;
-    line-height: 1.4;
-  }
-  .empty {
-    color: #94a3b8;
-    font-style: italic;
-    padding: 12px;
-    text-align: center;
-  }
-  .stale-warning {
-    background: #fef3c7;
-    border: 1px solid #fde68a;
-    border-radius: 6px;
-    padding: 8px 12px;
-    margin-bottom: 12px;
-    font-size: 12px;
-    color: #78350f;
-  }
-  .source {
-    font-size: 11px;
-    color: #94a3b8;
-    margin-top: 16px;
-    padding-top: 8px;
-    border-top: 1px solid #e2e8f0;
-  }
-  .footer-note {
-    font-size: 11px;
-    color: #64748b;
-    margin-top: 12px;
-    padding: 8px;
-    background: #f1f5f9;
-    border-radius: 6px;
-  }
-  .filters {
-    display: flex;
-    gap: 6px;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-  }
-  .filter-btn {
-    padding: 4px 10px;
-    border: 1px solid #cbd5e1;
-    background: white;
-    border-radius: 999px;
-    cursor: pointer;
-    font-size: 12px;
-    color: #475569;
-  }
-  .filter-btn.active { background: #2563eb; color: white; border-color: #2563eb; }
+  .pl-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+  .pl-field{display:flex;flex-direction:column;min-width:130px}.pl-field.full{grid-column:1/-1}
+  .pl-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .pl-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:7px 9px;font-size:13px;font-family:inherit;color:#0f172a;box-sizing:border-box}
+  .pl-in:focus{outline:none;border-color:#6366f1}
+  .pl-chk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);padding-bottom:8px}
+  .pl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  @media (max-width:560px){.pl-grid{grid-template-columns:1fr}}
+  .pl-item{display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-top:1px solid var(--line,#e2e8f0)}
+  .pl-item:first-child{border-top:0}
+  .pl-item.overdue .pl-title{color:#b91c1c}
+  .pl-item.done .pl-title{text-decoration:line-through;color:var(--mut,#64748b)}
+  .pl-check{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid #94a3b8;background:#fff;cursor:pointer;font-size:13px;font-weight:800;color:#16a34a;line-height:1}
+  .pl-check:hover{border-color:#16a34a}
+  .pl-body{flex:1;min-width:0}
+  .pl-title{font-weight:700;font-size:13.5px;word-wrap:break-word}
+  .pl-meta{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .pl-notes{font-size:12px;color:var(--mut,#64748b);margin-top:4px;white-space:pre-wrap;word-wrap:break-word}
+  .pl-acts{flex:none;display:flex;gap:6px}
+  .pl-btn{background:#f8fafc;border:1.5px solid #cbd5e0;color:#334155;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit}
+  .pl-btn.del{background:#fef2f2;border-color:#fca5a5;color:#dc2626}
+  .pl-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .pl-save:disabled{opacity:.6;cursor:default}
+  .pl-cancel{margin-top:12px;margin-left:8px;background:none;border:0;color:var(--mut,#64748b);font-weight:700;cursor:pointer;text-decoration:underline;font-family:inherit}
+  .pl-msg{font-size:12.5px;min-height:16px}
+  .pl-count{display:inline-block;background:#e2e8f0;color:#475569;border-radius:999px;padding:0 7px;font-size:11px;margin-left:6px}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
 <body>
-<h1>TARS Work Tracker</h1>
-<div class="subtitle" id="subtitle">Loading from MEGA_BRAIN…</div>
+<div class="art-wrap">
+  <div class="art-head">📋 Punch List</div>
 
-<div class="kpi-row" id="kpis"></div>
-
-<div class="tabs">
-  <button class="tab active" data-tab="punch">Punch List <span class="count" id="count-punch">…</span></button>
-  <button class="tab" data-tab="debt">Tech Debt <span class="count" id="count-debt">…</span></button>
-  <button class="tab" data-tab="closed">Recent Closures <span class="count" id="count-closed">…</span></button>
-</div>
-
-<div id="panel-punch" class="panel active">
-  <div class="filters" id="punch-owner-filters">
-    <button class="filter-btn active" data-owner="all">All</button>
-    <button class="filter-btn" data-owner="Jerry">Jerry</button>
-    <button class="filter-btn" data-owner="TARS">TARS</button>
-    <button class="filter-btn" data-owner="Both">Jerry + TARS</button>
+  <div class="preview-banner">
+    <b>Your account's to-do list.</b> Add what needs doing, give it a due date, assign it to someone on your
+    team, and tick it off when it's done. Tasks with a due date also show on the
+    <button class="xref" type="button" data-open="calendar">Calendar</button> until they're done.
   </div>
-  <div class="filters" id="punch-track-filters">
-    <button class="filter-btn active" data-track="all">All tracks</button>
-    <button class="filter-btn" data-track="Admin">Admin</button>
-    <button class="filter-btn" data-track="IT">IT</button>
-    <button class="filter-btn" data-track="Build & Maintenance">Build &amp; Maint</button>
-    <button class="filter-btn" data-track="Legal">Legal</button>
-    <button class="filter-btn" data-track="Financial">Financial</button>
-    <button class="filter-btn" data-track="Portfolio">Portfolio</button>
-    <button class="filter-btn" data-track="Market & Deals">Market &amp; Deals</button>
+
+  <div class="card" id="pl-auth" style="display:none"></div>
+
+  <div id="pl-live" style="display:none">
+    <div class="card">
+      <div class="section-label">SHOW</div>
+      <div class="pl-bar">
+        <label class="pl-field"><span class="pl-lab">Priority</span>
+          <select class="pl-in" id="f_priority"><option value="">Any priority</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Area</span>
+          <select class="pl-in" id="f_track"><option value="">Any area</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Property</span>
+          <select class="pl-in" id="f_property"><option value="">Any property</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Who</span>
+          <select class="pl-in" id="f_who"><option value="">Everyone</option><option value="me">Assigned to me</option><option value="none">Not assigned</option></select></label>
+        <label class="pl-chk"><input type="checkbox" id="f_overdue"> Overdue only</label>
+      </div>
+    </div>
+
+    <div class="pl-msg" id="pl-msg" role="status" aria-live="polite"></div>
+
+    <div class="card">
+      <div class="section-label">TO DO<span class="pl-count" id="pl-open-count">0</span></div>
+      <div id="pl-open"><div class="small muted">Loading…</div></div>
+    </div>
+
+    <div class="card">
+      <div class="section-label">DONE<span class="pl-count" id="pl-done-count">0</span></div>
+      <div id="pl-done"></div>
+    </div>
+
+    <div class="card" id="pl-form">
+      <div class="section-label" id="pl-form-title">ADD A TASK</div>
+      <div class="pl-grid">
+        <label class="pl-field full"><span class="pl-lab">What needs doing? *</span>
+          <input class="pl-in" id="t_title" maxlength="300" placeholder="e.g. Replace the porch light at the duplex"></label>
+        <label class="pl-field"><span class="pl-lab">Priority</span>
+          <select class="pl-in" id="t_priority"><option value="">Not set</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Due date</span>
+          <input class="pl-in" id="t_due" type="date"></label>
+        <label class="pl-field"><span class="pl-lab">Area</span>
+          <select class="pl-in" id="t_track"><option value="">Not set</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Assigned to</span>
+          <select class="pl-in" id="t_assignee"><option value="">Nobody yet</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Property</span>
+          <select class="pl-in" id="t_property"><option value="">No property</option></select></label>
+        <label class="pl-field"><span class="pl-lab">Company</span>
+          <select class="pl-in" id="t_entity"><option value="">No company</option></select></label>
+        <label class="pl-field full"><span class="pl-lab">Notes</span>
+          <textarea class="pl-in" id="t_notes" rows="2"></textarea></label>
+      </div>
+      <button type="button" class="pl-save" id="pl-save">Add task</button>
+      <button type="button" class="pl-cancel" id="pl-cancel" style="display:none">Cancel</button>
+      <div class="pl-msg" id="pl-form-msg"></div>
+    </div>
   </div>
-  <div style="font-size:11px;color:#64748b;margin:2px 2px 10px">👁 Shared with the team — members see the tracks they're granted (like the Calendar). Per-member visibility enforces server-side at the auth phase.</div>
-  <div id="punch-list"></div>
 </div>
 
-<div id="panel-debt" class="panel">
-  <div class="filters">
-    <button class="filter-btn active" data-tier="all">All</button>
-    <button class="filter-btn" data-tier="HIGH">High</button>
-    <button class="filter-btn" data-tier="MEDIUM">Medium</button>
-    <button class="filter-btn" data-tier="LOW">Low</button>
-  </div>
-  <div id="debt-list"></div>
-</div>
-
-<div id="panel-closed" class="panel">
-  <div id="closed-list"></div>
-</div>
-
-<div class="source" id="source-info"></div>
-<div class="footer-note">
-  Single source of truth: <code>00_MANAGER_CONTROL/PUNCH_LIST.md</code> + <code>05_DIGITAL_JERRY_SYSTEM/04_TARS_MEMORY/TECH_DEBT_REGISTER.md</code>.
-  Updated each EOD signoff. Click Reload (header) to refresh.
-</div>
-
+<script src="../../../shared/fl-auth.js?v=20261128a"></script>
+<script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-punch.js?v=20261128a"></script>
 <script>
-// ---- EMBEDDED FALLBACK (always renders even if MCP unavailable) ----
-const FALLBACK_PUNCH_RAW = `## ACTIVE — pending (top-priority surface for Jerry)
+  var TASKS = [], ENTITIES = [], PROPERTIES = [], TEAM = [], ME = null, EDITING = null;
+  var NO_ACCESS = "You don't have access to any companies yet.";
+  var ASK_OWNER = "Ask the owner of this account to give you access.";
 
-| # | Item | Owner | Notes |
-|---|------|-------|-------|
-| 3 | Cowork role customization | Jerry | Folder connected; role TBD |
-| 5 | Ashley TCC seat (Claude Team) | Jerry | seat assignment pending |
-| 10 | Monday.com + Gusto MCP connections | Both | Both confirmed in Cowork registry. Order: Supabase → Monday → Gusto. |
-| 13 | Personal jerry-eads / ashley-eads GitHub user accounts | Jerry | When convenient |
-| 14 | Service billing & trial watchlist | Jerry | GitHub Enterprise trial expires ~Jun 3 2026 — 27 days out. |
-| 26 | RentRedi Phase 1 manual procedure validation | Jerry | Sample CSV needed |
-| 30 | Build FoundationLedger backend Phase 1 | Both | STRATEGIC PRIORITY (ECH exiting QB) |
-| 35 | Quarterly PAT rotation policy + first rotation | Both | TD-002 — first rotation due ~2026-07-29 |
-| 36 | Phase 2 GitHub MCP architecture — GitHub App + token broker | TARS | Gates on FL backend (#30) |
-| 37 | Instantiate Financial Operations TARS project | Jerry | Spec ready |
-| 38 | Instantiate Deal Screener Agent TARS project | Jerry | Spec ready |
-| 39 | Instantiate Tenant Relations TARS project | Jerry | Spec ready |
-| 40 | Instantiate Vendor Management TARS project | Jerry | Spec ready |
-| 41 | Test v0.3.0 file-clerk on real inbox | TARS | Validates Step 3 reconstruction |
-| 42 | Schedule memory-consolidation as Dispatch Beta validation | Both | First low-risk autonomous task |
-| 47 | Set up Friday 1PM scheduled task for financial-reports | Jerry | Cron 0 13 * * 5 |
-| 48 | First Altra Bank weekly export — 5 entities | Jerry | ~5-10 min Friday morning |
-| 49 | Update tars-system-core v0.4.0 with financial-reports Step 4.5 | TARS | Bundle into next plugin release |
-| 50 | Phase 2: Zapier zaps for RentRedi event triggers | Both | RentRedi → Zapier → TARS for real-time |
-| 51 | Phase 2 dashboard: swap to FL API endpoint when FL ships | TARS | Single-line change in fetchData() |
-`;
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function P(){ return window.flPunchTasks; }
+  function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function todayKey(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+  function dayLabel(iso){
+    var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||'')); if(!m) return '';
+    var d=new Date(+m[1], +m[2]-1, +m[3]);
+    return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  }
+  // completed_at is a moment (UTC from the server), not a plain date: show the viewer's own calendar day
+  function stampLabel(iso){
+    var d=new Date(String(iso||'')); if(isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  }
+  function labelFrom(pairs, v){ for(var i=0;i<pairs.length;i++){ if(pairs[i][0]===v) return pairs[i][1]; } return v; }
+  function setMsg(id, text, good){ var el=$(id); if(!el) return; el.innerHTML=text?'<span class="'+(good?'ok':'err')+'">'+esc(text)+'</span>':''; }
 
-const FALLBACK_DEBT = [
-  {id:"TD-001", title:"Legacy automation credential stored in a repo config file", tier:"HIGH", added:"2026-05-07", status:"active", note:"Phase 2: app-based auth + token broker on FL backend"},
-  {id:"TD-002", title:"Legacy automation credential has no expiration", tier:"MEDIUM", added:"2026-05-07", status:"active", note:"Quarterly rotation policy; first rotation ~2026-07-29"},
-  {id:"TD-003", title:"TARS_COMMAND_CENTER mirror drifts from actual HEAD", tier:"HIGH", added:"2026-05-05", status:"active", note:"EOD v2 Step 6→3 chain. Phase 2 webhook removes manual step."},
-  {id:"TD-004", title:"Drive Stream → bash sandbox bridge non-functional", tier:"HIGH", added:"2026-05-07", status:"active", note:"Structural Cowork limitation. Rule 2 amended. Use file tools for vault."},
-  {id:"TD-005", title:"outputs/ doesn't persist between sessions (Rule 9)", tier:"HIGH", added:"2026-05-05", status:"active", note:"EOD v2 Step 1 enforces preservation. Manual."},
-  {id:"TD-006", title:"Two end-of-day-signoff skills installed (DISABLED)", tier:"MEDIUM", added:"2026-05-07", status:"resolved", note:"RESOLVED 2026-05-07 PM-3 via plugin DISABLE"},
-  {id:"TD-007", title:"Cowork plugin install requires full Quit + relaunch", tier:"LOW", added:"2026-05-07", status:"active", note:"Friction not failure. ~2-3 min per cycle."},
-  {id:"TD-008", title:"TCC repo is PUBLIC; future TARS OS source must NOT go there", tier:"HIGH", added:"2026-05-07", status:"active", note:"Awareness only. New tars-os repo will be private."},
-  {id:"TD-009", title:"GitHub MCP install order pending (Phase 1)", tier:"MEDIUM", added:"2026-05-07", status:"active", note:"Tied to FL backend deploy"},
-  {id:"TD-010", title:"2FA hardening on org GitHub", tier:"HIGH", added:"2026-05-07", status:"resolved", note:"RESOLVED 2026-05-07 PM-2 — 43 days early"},
-  {id:"TD-011", title:"Plaid integration premature at MCP layer", tier:"MEDIUM", added:"2026-05-07", status:"resolved", note:"RESOLVED 2026-05-07 PM-3 — moved to FL backend"},
-  {id:"TD-012", title:"Cowork plugin source recovery via .remote-plugins", tier:"LOW", added:"2026-05-07", status:"active", note:"Recovery path; not for ongoing edits"},
-  {id:"TD-013", title:"GitHub MCP child process can disconnect mid-session", tier:"MEDIUM", added:"2026-05-07", status:"active", note:"Auto-recovers. Rule 11 boot consult required."},
-  {id:"TD-014", title:"Plugin source files lost (recovered)", tier:"MEDIUM", added:"2026-05-07", status:"resolved", note:"RESOLVED 2026-05-07 PM-2 via .remote-plugins recovery"},
-  {id:"TD-015", title:"V16 Operations Manual not directly readable", tier:"LOW", added:"2026-05-07", status:"active", note:"docx requires document-aware tools; V17 audit drafted"},
-  {id:"TD-016", title:"FL Phase 1 backend scaffold lost (Rule 9 violation)", tier:"HIGH", added:"2026-05-07", status:"resolved", note:"RESOLVED 2026-05-07 PM-5 — rebuilt to MEGA_BRAIN/06_PROJECTS/foundationledger/"}
-];
+  function showAuth(){
+    var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
+    $('pl-live').style.display='none';
+    var box=$('pl-auth'); box.style.display='block';
+    box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to see your tasks.':'<b>Sign in to the Command Center</b> to see and manage your tasks.')+'</div>';
+  }
+  function showLoadProblem(res){
+    $('pl-open').innerHTML=''; $('pl-done').innerHTML='';
+    if(res && res.status===403){
+      $('pl-open').innerHTML='<div class="small">'+esc(NO_ACCESS)+'</div><div class="small muted">'+esc(ASK_OWNER)+'</div>';
+      return;
+    }
+    $('pl-open').innerHTML='<div class="small err">'+esc(P().message(res,'load'))+'</div>';
+  }
 
-// ---- PARSERS ----
-function parsePunchTable(md) {
-  const out = { active: [], closed: [] };
-  if (!md) return out;
-  // Find ACTIVE section and pull rows from the markdown table
-  const activeMatch = md.match(/## ACTIVE[\s\S]*?(?=^## |\Z)/m);
-  if (activeMatch) {
-    const rows = activeMatch[0].match(/^\|\s*\d+\s*\|[^\n]*\n/gm) || [];
-    rows.forEach(line => {
-      const cells = line.split("|").map(c => c.trim()).filter(Boolean);
-      if (cells.length >= 4) {
-        let owner = cells[2];
-        if (/jerry.*tars|tars.*jerry|both/i.test(owner)) owner = "Both";
-        else if (/^jerry/i.test(owner)) owner = "Jerry";
-        else if (/^tars/i.test(owner)) owner = "TARS";
-        out.active.push({ id: cells[0], title: cells[1], owner, notes: cells[3] || "" });
+  function personName(id){
+    if(id==null||id==='') return '';
+    if(ME && String(id)===ME) return 'You';
+    for(var i=0;i<TEAM.length;i++){ if(String(TEAM[i].id)===String(id)) return TEAM[i].full_name||TEAM[i].email||'Someone on your team'; }
+    return 'Someone on your team';
+  }
+  function propertyName(id){
+    for(var i=0;i<PROPERTIES.length;i++){ if(String(PROPERTIES[i].id)===String(id)) return PROPERTIES[i].address||PROPERTIES[i].name||'A property'; }
+    return 'A property';
+  }
+  function mayEdit(t){ return !ME || String(t.created_by)===ME; }
+
+  function applyFilters(tasks, f, me, today){
+    return (tasks||[]).filter(function(t){
+      if(f.priority && t.priority!==f.priority) return false;
+      if(f.track && t.track!==f.track) return false;
+      if(f.property && String(t.property_id||'')!==f.property) return false;
+      if(f.who==='me' && !(me && String(t.assignee_user_id||'')===me)) return false;
+      if(f.who==='none' && t.assignee_user_id) return false;
+      if(f.overdue && !P().isOverdue(t, today)) return false;
+      return true;
+    });
+  }
+  function currentFilters(){
+    return { priority:$('f_priority').value, track:$('f_track').value, property:$('f_property').value,
+             who:$('f_who').value, overdue:!!$('f_overdue').checked };
+  }
+
+  function itemHtml(t, today){
+    var done=t.status==='done', late=P().isOverdue(t, today), id=esc(t.id), pills=[];
+    if(t.priority) pills.push('<span class="pill'+(t.priority==='high'?' rr':'')+'">'+esc(labelFrom(P().PRIORITIES,t.priority))+'</span>');
+    if(late) pills.push('<span class="pill rr">Overdue · was due '+esc(dayLabel(t.due_date))+'</span>');
+    else if(t.due_date && !done) pills.push('<span class="pill">Due '+esc(dayLabel(t.due_date))+'</span>');
+    if(done && t.completed_at) pills.push('<span class="pill rg">Done '+esc(stampLabel(t.completed_at))+'</span>');
+    if(t.track) pills.push('<span class="pill">'+esc(labelFrom(P().TRACKS,t.track))+'</span>');
+    if(t.assignee_user_id) pills.push('<span class="pill">For: '+esc(personName(t.assignee_user_id))+'</span>');
+    if(t.property_id) pills.push('<span class="pill">'+esc(propertyName(t.property_id))+'</span>');
+    if(t.entity_code) pills.push('<span class="pill">'+esc(t.entity_code)+'</span>');
+    var acts=mayEdit(t)?'<button type="button" class="pl-btn" data-act="edit" data-id="'+id+'">Edit</button>'+
+      '<button type="button" class="pl-btn del" data-act="del" data-id="'+id+'">Delete</button>':'';
+    return '<div class="pl-item'+(done?' done':'')+(late?' overdue':'')+'">'+
+      '<button type="button" class="pl-check" data-act="toggle" data-id="'+id+'" title="'+(done?'Mark as not done':'Mark as done')+'" aria-label="'+(done?'Mark as not done':'Mark as done')+'">'+(done?'✓':'')+'</button>'+
+      '<div class="pl-body"><div class="pl-title">'+esc(t.title)+'</div>'+
+      (pills.length?'<div class="pl-meta">'+pills.join(' ')+'</div>':'')+
+      (t.notes?'<div class="pl-notes">'+esc(t.notes)+'</div>':'')+'</div>'+
+      '<div class="pl-acts">'+acts+'</div></div>';
+  }
+
+  function render(){
+    var today=todayKey();
+    var g=P().group(applyFilters(TASKS, currentFilters(), ME, today), today);
+    $('pl-open-count').textContent=String(g.open.length);
+    $('pl-done-count').textContent=String(g.done.length);
+    var filtered=g.open.length+g.done.length<TASKS.length;
+    if(!TASKS.length){
+      $('pl-open').innerHTML='<div class="small muted">No tasks yet. Add your first one below.</div>';
+      $('pl-done').innerHTML='<div class="small muted">Finished tasks will show here.</div>';
+      return;
+    }
+    $('pl-open').innerHTML=g.open.length?g.open.map(function(t){ return itemHtml(t,today); }).join(''):
+      '<div class="small muted">'+(filtered?'No open tasks match these filters.':'Nothing left to do.')+'</div>';
+    $('pl-done').innerHTML=g.done.length?g.done.map(function(t){ return itemHtml(t,today); }).join(''):
+      '<div class="small muted">'+(filtered?'No finished tasks match these filters.':'Nothing finished yet.')+'</div>';
+  }
+
+  function options(el, first, pairs){
+    if(!el) return;
+    el.innerHTML='<option value="">'+esc(first)+'</option>'+pairs.map(function(p){ return '<option value="'+esc(p[0])+'">'+esc(p[1])+'</option>'; }).join('');
+  }
+  function fillPickers(){
+    options($('f_priority'),'Any priority',P().PRIORITIES); options($('t_priority'),'Not set',P().PRIORITIES);
+    options($('f_track'),'Any area',P().TRACKS); options($('t_track'),'Not set',P().TRACKS);
+    var props=PROPERTIES.map(function(p){ return [String(p.id), p.address||p.name||'A property']; });
+    options($('f_property'),'Any property',props); options($('t_property'),'No property',props);
+    options($('t_entity'),'No company',ENTITIES.map(function(e){ return [e.code, (e.name||e.code)+' ('+e.code+')']; }));
+    var people=[]; if(ME) people.push([ME,'Me']);
+    TEAM.forEach(function(u){ if(String(u.id)!==ME && u.active!==false && u.status!=='disabled') people.push([String(u.id), u.full_name||u.email||'Team member']); });
+    options($('t_assignee'),'Nobody yet',people);
+  }
+  // A picker must hold the task's current value even when the list behind it failed to load or leaves it out
+  // (an inactive company, a person not on the roster) — else the browser drops the value and a save unlinks it.
+  function ensureOption(selId, v, label){
+    var el=$(selId); if(v==null||v===''||!el) return;
+    var opts=el.querySelectorAll('option');
+    for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===String(v)) return; }
+    el.insertAdjacentHTML('beforeend','<option value="'+esc(v)+'">'+esc(label)+'</option>');
+  }
+  function ensureAssigneeOption(id){ ensureOption('t_assignee', id, personName(id)); }
+
+  function val(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?null:v; }
+  function readForm(){
+    return { title:val('t_title'), priority:val('t_priority'), due_date:val('t_due'), track:val('t_track'),
+             assignee_user_id:val('t_assignee'), property_id:val('t_property'), entity_code:val('t_entity'),
+             notes:val('t_notes') };
+  }
+  function resetForm(){
+    ['t_title','t_due','t_notes','t_priority','t_track','t_assignee','t_property','t_entity'].forEach(function(id){ if($(id)) $(id).value=''; });
+    EDITING=null; $('pl-form-title').textContent='ADD A TASK'; $('pl-save').textContent='Add task';
+    $('pl-cancel').style.display='none';
+  }
+  function findTask(id){ for(var i=0;i<TASKS.length;i++){ if(String(TASKS[i].id)===String(id)) return TASKS[i]; } return null; }
+  function replaceTask(row){ TASKS=TASKS.map(function(t){ return String(t.id)===String(row.id)?row:t; }); }
+
+  function save(){
+    if(!isAuthed()){ showAuth(); return; }
+    var f=readForm();
+    if(!f.title){ setMsg('pl-form-msg','Write what needs doing first.'); return; }
+    var btn=$('pl-save'); btn.disabled=true; setMsg('pl-form-msg','');
+    var orig=EDITING?findTask(EDITING):null, req;
+    if(orig){
+      var patch={}, keys=Object.keys(f);
+      keys.forEach(function(k){ var before=orig[k]==null?null:String(orig[k]); if(before!==f[k]) patch[k]=f[k]; });
+      if(!Object.keys(patch).length){ btn.disabled=false; resetForm(); return; }
+      req=P().update(orig.id, patch);
+    } else {
+      var body={}; Object.keys(f).forEach(function(k){ if(f[k]!==null) body[k]=f[k]; });
+      req=P().create(body);
+    }
+    req.then(function(res){
+      btn.disabled=false;
+      if(!res||!res.ok){ setMsg('pl-form-msg', P().message(res, orig?'save':'add')); return; }
+      if(orig){ replaceTask(res.data); setMsg('pl-msg','Saved.',true); }
+      else { TASKS.unshift(res.data); setMsg('pl-msg','Task added.',true); }
+      resetForm(); render();
+    });
+  }
+
+  function startEdit(id){
+    var t=findTask(id); if(!t) return;
+    EDITING=t.id;
+    $('t_title').value=t.title||''; $('t_priority').value=t.priority||''; $('t_due').value=t.due_date?String(t.due_date).slice(0,10):'';
+    $('t_track').value=t.track||''; ensureAssigneeOption(t.assignee_user_id); $('t_assignee').value=t.assignee_user_id||'';
+    ensureOption('t_property', t.property_id, propertyName(t.property_id)); ensureOption('t_entity', t.entity_code, t.entity_code);
+    $('t_property').value=t.property_id||''; $('t_entity').value=t.entity_code||''; $('t_notes').value=t.notes||'';
+    $('pl-form-title').textContent='EDIT TASK'; $('pl-save').textContent='Save changes';
+    $('pl-cancel').style.display=''; setMsg('pl-form-msg','');
+    try{ $('pl-form').scrollIntoView(); }catch(e){}
+  }
+
+  function toggle(id){
+    var t=findTask(id); if(!t) return;
+    var next=t.status==='done'?'open':'done';
+    P().update(t.id,{status:next}).then(function(res){
+      if(!res||!res.ok){ setMsg('pl-msg', P().message(res,'done')); return; }
+      replaceTask(res.data); setMsg('pl-msg', next==='done'?'Marked done.':'Moved back to the to-do list.', true); render();
+    });
+  }
+
+  function del(id){
+    var t=findTask(id); if(!t) return;
+    if(!window.confirm('Delete "'+(t.title||'this task')+'"? This cannot be undone.')) return;
+    P().del(t.id).then(function(res){
+      if(!res||!res.ok){ setMsg('pl-msg', P().message(res,'delete')); return; }
+      TASKS=TASKS.filter(function(x){ return String(x.id)!==String(t.id); });
+      if(EDITING && String(EDITING)===String(t.id)) resetForm();
+      setMsg('pl-msg','Task deleted.',true); render();
+    });
+  }
+
+  document.addEventListener('click', function(ev){
+    var b=ev.target&&ev.target.closest?ev.target.closest('[data-act],[data-open]'):null;
+    if(!b) return;
+    var open=b.getAttribute('data-open');
+    if(open){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:open},'*'); }catch(e){} return; }
+    ev.preventDefault();
+    var act=b.getAttribute('data-act'), id=b.getAttribute('data-id');
+    if(act==='toggle') toggle(id); else if(act==='edit') startEdit(id); else if(act==='del') del(id);
+  });
+
+  function settled(p){ return p && p.then ? p.then(function(r){ return r; }, function(){ return null; }) : Promise.resolve(null); }
+
+  function start(){
+    $('pl-save').addEventListener('click', save);
+    $('pl-cancel').addEventListener('click', function(){ resetForm(); setMsg('pl-form-msg',''); });
+    ['f_priority','f_track','f_property','f_who','f_overdue'].forEach(function(id){ $(id).addEventListener('change', render); });
+    if(!P()){ $('pl-auth').style.display='block'; $('pl-auth').innerHTML='<div class="small err">The task list could not load. Reload the page to try again.</div>'; return; }
+    fillPickers();
+    if(!isAuthed()){ showAuth(); return; }
+    $('pl-auth').style.display='none'; $('pl-live').style.display='';
+    Promise.all([
+      P().list(),
+      settled(window.flMe&&flMe.read?flMe.read():null),
+      settled(window.flTeam&&flTeam.roster?flTeam.roster():null),
+      settled(window.flEntities&&flEntities.list?flEntities.list():null),
+      settled(window.flProperties&&flProperties.list?flProperties.list():null)
+    ]).then(function(out){
+      var res=out[0];
+      if(!res||!res.ok){
+        if((!res||res.status===0||res.status===401) && !isAuthed()){ showAuth(); return; }
+        showLoadProblem(res); return;
       }
+      TASKS=Array.isArray(res.data)?res.data:[];
+      ME=(out[1]&&out[1].ok&&out[1].data&&out[1].data.user_id)?String(out[1].data.user_id):null;
+      TEAM=(out[2]&&out[2].ok&&Array.isArray(out[2].data))?out[2].data:[];
+      ENTITIES=Array.isArray(out[3])?out[3]:[];
+      PROPERTIES=Array.isArray(out[4])?out[4]:[];
+      fillPickers(); render();
     });
   }
-  // Closed section — capture any line starting with "- ✅"
-  const closedMatch = md.match(/## CLOSED[\s\S]*?(?=^## (?!#)|$)/m);
-  if (closedMatch) {
-    const lines = closedMatch[0].split("\n").filter(l => /^- ✅/.test(l));
-    lines.slice(0, 30).forEach(line => {
-      out.closed.push({ text: line.replace(/^- ✅\s*/, "") });
-    });
-  }
-  return out;
-}
-
-function parseDebtRegister(md) {
-  if (!md) return [];
-  const items = [];
-  // Each item: ### TD-NNN — title (resolved markers within line)
-  const blocks = md.split(/^### /m).slice(1);
-  blocks.forEach(block => {
-    const headLine = block.split("\n")[0];
-    const idMatch = headLine.match(/^(TD-\d+)/);
-    if (!idMatch) return;
-    const id = idMatch[1];
-    const isResolved = /RESOLVED/i.test(headLine) || /\*\*RESOLVED/.test(block.split("\n").slice(0, 3).join("\n"));
-    let title = headLine.replace(/^TD-\d+\s*[—–-]\s*/, "").replace(/\*\*RESOLVED.*$/i, "").replace(/~~/g, "").trim();
-    const tierMatch = block.match(/\*\*Tier:\*\*\s*(HIGH|MEDIUM|LOW)/i);
-    const addedMatch = block.match(/\*\*Added:\*\*\s*([^\n]+)/);
-    const noteMatch = block.match(/\*\*(?:Why this is debt|Long-term fix|Current state):\*\*\s*([^\n]+)/);
-    items.push({
-      id,
-      title,
-      tier: tierMatch ? tierMatch[1].toUpperCase() : "MEDIUM",
-      added: addedMatch ? addedMatch[1].trim().split(";")[0] : "",
-      status: isResolved ? "resolved" : "active",
-      note: noteMatch ? noteMatch[1].trim().slice(0, 180) : ""
-    });
-  });
-  return items;
-}
-
-// ---- RENDER ----
-let state = {
-  punchActive: [],
-  punchClosed: [],
-  debtItems: [],
-  punchOwnerFilter: "all",
-  punchTrackFilter: "all",
-  debtTierFilter: "all",
-  source: "fallback",
-  punchUpdated: "",
-  debtUpdated: ""
-};
-
-function renderKPIs() {
-  const activeCount = state.punchActive.length;
-  const debtActive = state.debtItems.filter(d => d.status === "active");
-  const high = debtActive.filter(d => d.tier === "HIGH").length;
-  const med = debtActive.filter(d => d.tier === "MEDIUM").length;
-  const low = debtActive.filter(d => d.tier === "LOW").length;
-  document.getElementById("kpis").innerHTML = `
-    <div class="kpi"><div class="kpi-label">Open punch</div><div class="kpi-value">${activeCount}</div><div class="kpi-sub">items pending</div></div>
-    <div class="kpi high"><div class="kpi-label">High debt</div><div class="kpi-value">${high}</div><div class="kpi-sub">scale-risk</div></div>
-    <div class="kpi med"><div class="kpi-label">Medium debt</div><div class="kpi-value">${med}</div><div class="kpi-sub">friction</div></div>
-    <div class="kpi low"><div class="kpi-label">Low debt</div><div class="kpi-value">${low}</div><div class="kpi-sub">cosmetic</div></div>
-  `;
-  document.getElementById("count-punch").textContent = activeCount;
-  document.getElementById("count-debt").textContent = debtActive.length;
-  document.getElementById("count-closed").textContent = state.punchClosed.length + state.debtItems.filter(d => d.status === "resolved").length;
-}
-
-// Infer a TRACK (mirrors the home lassos) from an item's text. Items have no track
-// field yet (they come from PUNCH_LIST.md); this classifies until items carry a track
-// tag at the source. Most current items are dev/IT work.
-function punchTrack(p) {
-  if (p.track) return p.track;
-  const t = ((p.title || '') + ' ' + (p.notes || '')).toLowerCase();
-  if (/lease|tenant|legal|entit|\bsign\b|llc|filing|contract/.test(t)) return 'Legal';
-  if (/maintenance|renovate|\bbuild\b|permit|inspection|make-ready|repair/.test(t)) return 'Build & Maintenance';
-  if (/financial|report|\btax\b|insurance|reserve|payable|invoice|billing|quickbook|\bqb\b|capital|altra|export/.test(t)) return 'Financial';
-  if (/rent roll|property file|lender|portfolio/.test(t)) return 'Portfolio';
-  if (/\bdeal\b|market|acquisition|underwrite|screener|analyzer/.test(t)) return 'Market & Deals';
-  if (/github|mcp|plugin|dashboard|\bapi\b|backend|repo|token|\bpat\b|cron|schedul|file-clerk|connector|zapier|supabase|rentredi|foundationledger|automation|\bfl\b/.test(t)) return 'IT';
-  if (/seat|account|\brole\b|customization|trial|gusto|monday/.test(t)) return 'Admin';
-  return 'Admin';
-}
-function renderPunch() {
-  const filtered = state.punchActive.filter(p =>
-    (state.punchOwnerFilter === "all" || p.owner === state.punchOwnerFilter) &&
-    (state.punchTrackFilter === "all" || punchTrack(p) === state.punchTrackFilter));
-  const html = filtered.length === 0
-    ? `<div class="empty">No items in this track / filter — that's fine.</div>`
-    : filtered.map(p => `
-      <div class="item">
-        <div class="item-head">
-          <span class="item-id">#${p.id}</span>
-          <span class="item-title">${escapeHtml(p.title)}</span>
-          <span class="item-tag tag-${p.owner === 'Jerry' ? 'medium' : p.owner === 'TARS' ? 'low' : 'high'}">${p.owner}</span>
-          <span class="item-tag" style="background:#e2e8f0;color:#334155">${escapeHtml(punchTrack(p))}</span>
-        </div>
-        ${p.notes ? `<div class="item-notes">${escapeHtml(p.notes.slice(0, 240))}${p.notes.length > 240 ? '…' : ''}</div>` : ''}
-      </div>
-    `).join("");
-  document.getElementById("punch-list").innerHTML = html;
-}
-
-function renderDebt() {
-  const active = state.debtItems.filter(d => d.status === "active");
-  const filtered = active.filter(d => state.debtTierFilter === "all" || d.tier === state.debtTierFilter);
-  const html = filtered.length === 0
-    ? `<div class="empty">No items match filter</div>`
-    : filtered.map(d => `
-      <div class="item tier-${d.tier.toLowerCase()}">
-        <div class="item-head">
-          <span class="item-id">${d.id}</span>
-          <span class="item-title">${escapeHtml(d.title)}</span>
-          <span class="item-tag tag-${d.tier.toLowerCase()}">${d.tier}</span>
-        </div>
-        <div class="item-meta">Added: ${escapeHtml(d.added)}</div>
-        ${d.note ? `<div class="item-notes">${escapeHtml(d.note)}</div>` : ''}
-      </div>
-    `).join("");
-  document.getElementById("debt-list").innerHTML = html;
-}
-
-function renderClosed() {
-  const debtClosed = state.debtItems.filter(d => d.status === "resolved");
-  const html = `
-    ${debtClosed.length ? `
-      <div class="section-title">Tech debt resolved <span class="pill">${debtClosed.length}</span></div>
-      ${debtClosed.map(d => `
-        <div class="item resolved">
-          <div class="item-head">
-            <span class="item-id">${d.id}</span>
-            <span class="item-title">${escapeHtml(d.title)}</span>
-            <span class="item-tag tag-resolved">RESOLVED</span>
-          </div>
-          ${d.note ? `<div class="item-notes">${escapeHtml(d.note)}</div>` : ''}
-        </div>
-      `).join("")}
-    ` : ''}
-    ${state.punchClosed.length ? `
-      <div class="section-title">Recently closed punch items <span class="pill">${state.punchClosed.length}</span></div>
-      ${state.punchClosed.map(c => `<div class="item resolved"><div class="item-notes">✅ ${escapeHtml(c.text.slice(0, 220))}</div></div>`).join("")}
-    ` : ''}
-    ${(debtClosed.length + state.punchClosed.length) === 0 ? `<div class="empty">No recent closures detected</div>` : ''}
-  `;
-  document.getElementById("closed-list").innerHTML = html;
-}
-
-function escapeHtml(s) {
-  return String(s || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-
-function setSubtitle() {
-  const today = new Date().toISOString().slice(0, 10);
-  document.getElementById("subtitle").textContent = `Live view of open ECH work · source: ${state.source} · viewed ${today}`;
-  document.getElementById("source-info").textContent = `Punch list: ${state.punchUpdated || 'last EOD'} · Tech debt: ${state.debtUpdated || 'last EOD'} · Source: ${state.source}`;
-}
-
-// ---- LOAD ----
-function loadFallback() {
-  const punch = parsePunchTable(FALLBACK_PUNCH_RAW);
-  state.punchActive = punch.active;
-  state.punchClosed = [];
-  state.debtItems = FALLBACK_DEBT;
-  state.source = "committed snapshot";
-  renderAll();
-}
-
-// NOTE: the live Obsidian-MCP vault read was removed for the public standalone
-// build (no desktop-runtime calls, no MCP). This page renders the committed
-// snapshot below; the vault→repo push that would feed a live read is a separate
-// TARS-side follow-up.
-
-function renderAll() {
-  renderKPIs();
-  renderPunch();
-  renderDebt();
-  renderClosed();
-  setSubtitle();
-}
-
-// ---- TABS + FILTERS ----
-document.querySelectorAll(".tab").forEach(t => {
-  t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-    document.querySelectorAll(".panel").forEach(x => x.classList.remove("active"));
-    t.classList.add("active");
-    document.getElementById("panel-" + t.dataset.tab).classList.add("active");
-  });
-});
-document.querySelectorAll("#punch-owner-filters .filter-btn").forEach(b => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll("#punch-owner-filters .filter-btn").forEach(x => x.classList.remove("active"));
-    b.classList.add("active");
-    state.punchOwnerFilter = b.dataset.owner;
-    renderPunch();
-  });
-});
-document.querySelectorAll("#punch-track-filters .filter-btn").forEach(b => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll("#punch-track-filters .filter-btn").forEach(x => x.classList.remove("active"));
-    b.classList.add("active");
-    state.punchTrackFilter = b.dataset.track;
-    renderPunch();
-  });
-});
-document.querySelectorAll("#panel-debt .filter-btn").forEach(b => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll("#panel-debt .filter-btn").forEach(x => x.classList.remove("active"));
-    b.classList.add("active");
-    state.debtTierFilter = b.dataset.tier;
-    renderDebt();
-  });
-});
-
-// init
-loadFallback();
+  start();
 </script>
+<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script>try{ FLSettings.mount({tileId:'punch-list'}); }catch(e){}</script>
 </body>
 </html>
