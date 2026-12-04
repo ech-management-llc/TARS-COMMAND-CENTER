@@ -17,6 +17,10 @@
   .btn-mini.danger { color: #fca5a5; border-color: #fca5a5; }
   .btn-mini.danger:hover { background: #fca5a5; color: #1a1a2e; }
 
+  .path { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 auto;padding:12px 16px 0;max-width:1400px;font-size:12px }
+  .path-btn { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3b82f6;background:transparent;border:1px solid #cbd5e0;border-radius:999px;padding:3px 10px;cursor:pointer }
+  .wrap { max-width:1400px;margin:0 auto;padding:12px 16px 0 }
+
   .container { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; }
   @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
 
@@ -27,6 +31,7 @@
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
   .row.single { grid-template-columns: 1fr; }
   .row.three { grid-template-columns: 1fr 1fr 1fr; }
+  @media (max-width: 520px) { .row, .row.three { grid-template-columns: 1fr; } }
   .field { display: flex; flex-direction: column; }
   .field label { font-size: 10px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 4px; }
   .field input, .field select { padding: 7px 10px; border: 1.5px solid #cbd5e0; border-radius: 6px; font-size: 13px; font-family: inherit; background: white; outline: none; }
@@ -48,6 +53,7 @@
   .gate-rule { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
   .gate-value { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
   .gate-status { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }
+  .gate-why { font-size: 11px; margin-top: 6px; line-height: 1.4; font-weight: 500; }
   .gate.green { background: #dcfce7; border-color: #16a34a; color: #14532d; }
   .gate.yellow { background: #fef9c3; border-color: #ca8a04; color: #713f12; }
   .gate.red { background: #fee2e2; border-color: #dc2626; color: #7f1d1d; }
@@ -67,8 +73,26 @@
   .rules-card .rule-row { padding: 4px 0; border-bottom: 1px solid #334155; }
   .rules-card .rule-row:last-child { border-bottom: none; }
 
+  .record .rec-line { font-size: 13px; font-weight: 600; margin-bottom: 10px; line-height: 1.5; }
+  .record .rec-head { font-size: 16px; font-weight: 800; margin: 4px 0 10px; }
+  .record .rec-head.green { color: #15803d; } .record .rec-head.yellow { color: #a16207; } .record .rec-head.red { color: #b91c1c; } .record .rec-head.gray { color: #475569; }
+  .record .rec-note { font-size: 12px; color: #475569; line-height: 1.55; margin-top: 8px; }
+  .record .rec-err { font-size: 12px; color: #b91c1c; line-height: 1.5; }
+  .record .rec-msg { font-size: 12px; color: #1e3a8a; line-height: 1.5; margin-top: 10px; min-height: 1em; }
+  .record .rec-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .btn-act { cursor: pointer; border-radius: 6px; padding: 8px 14px; font-size: 12px; font-weight: 700; border: 1px solid #cbd5e0; background: white; color: #1a1a2e; }
+  .btn-act.go { background: #16a34a; border-color: #16a34a; color: white; }
+  .btn-act.stop { background: white; border-color: #dc2626; color: #b91c1c; }
+  .btn-act.main { background: #3b82f6; border-color: #3b82f6; color: white; }
+  .btn-act[disabled] { opacity: .55; cursor: default; }
+  .record .rec-reason { flex: 1 1 220px; padding: 7px 10px; border: 1.5px solid #cbd5e0; border-radius: 6px; font-size: 12px; font-family: inherit; }
+  .record .rec-diff { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 10px 12px; margin-top: 12px; font-size: 12px; color: #1e3a8a; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .record details { margin-top: 12px; font-size: 12px; }
+  .record summary { cursor: pointer; font-weight: 700; color: #475569; }
+  .record .ev { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
+  .record .ev-day { color: #64748b; min-width: 92px; }
+
   .footer { padding: 16px 24px 32px; text-align: center; font-size: 10px; color: #94a3b8; }
-  .footer code { background: #f1f5f9; padding: 1px 5px; border-radius: 3px; }
 
   .verdict-section { display: grid; grid-template-columns: 1fr; gap: 0; padding: 16px; max-width: 1400px; margin: 0 auto; }
 </style>
@@ -78,50 +102,90 @@
 <div class="header">
   <div>
     <h1>📐 Deal Decider</h1>
-    <div class="sub" id="hdr-sub">Auto-underwrite against Capital Rules · Saves last deal in browser</div>
+    <div class="sub" id="hdr-sub">Checks a deal against your Capital Rules</div>
   </div>
   <div class="header-actions">
-    <button class="btn-mini" onclick="exportMarkdown()">Export .md</button>
-
-    <button class="btn-mini danger" onclick="resetAll()">Reset</button>
+    <button type="button" class="btn-mini" id="btn-export">Export .md</button>
+    <button type="button" class="btn-mini danger" id="btn-reset">Clear form</button>
   </div>
 </div>
 
 <!-- DEAL PATH — cross-tile nav (front-end; inert when viewed standalone) -->
-<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px;font-size:12px">
-  <button type="button" onclick="flOpen('deal-finder')" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3b82f6;background:transparent;border:1px solid #2a2a2e;border-radius:999px;padding:3px 10px;cursor:pointer">← 1 · Deal Finder</button>
-  <button type="button" onclick="flOpen('deal-analyzer')" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3b82f6;background:transparent;border:1px solid #2a2a2e;border-radius:999px;padding:3px 10px;cursor:pointer">← 2 · Deal Analyzer</button>
-  <span style="font-weight:700;color:#9a9aa2">3 · Deal Decider — you are here</span>
+<div class="path">
+  <button type="button" class="path-btn" id="nav-finder">← 1 · Deal Finder</button>
+  <button type="button" class="path-btn" id="nav-analyzer">← 2 · Deal Analyzer</button>
+  <span style="font-weight:700;color:#64748b">3 · Deal Decider — you are here</span>
+</div>
+
+<!-- YOUR DEALS — the account's saved deals (shared/fl-deals-list.js). Open loads one here. -->
+<div class="wrap">
+  <div class="panel" id="deals-panel">
+    <h2>Your deals <span class="sub">open one to decide on it</span></h2>
+    <div id="deals-host"></div>
+  </div>
 </div>
 
 <!-- CARRY-IN from Deal Analyzer (numbers propagate Finder -> Analyzer -> Decider) -->
-<div id="analyzer-carry" style="display:none;max-width:1400px;margin:0 auto;padding:0 16px 4px">
+<div id="analyzer-carry" style="display:none;max-width:1400px;margin:0 auto;padding:12px 16px 4px">
   <div style="background:#eff6ff;border:1.5px solid #3b82f6;border-radius:10px;padding:10px 14px;font-size:13px;color:#1e3a8a;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     <b>📊 Carried from Deal Analyzer:</b> <span id="analyzer-carry-txt"></span>
     <button type="button" id="analyzer-carry-load" style="margin-left:auto;background:#3b82f6;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">↺ Load into the Decider</button>
-    <button type="button" onclick="flOpen('deal-analyzer')" style="background:transparent;color:#3b82f6;border:1px solid #93c5fd;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">Deal Analyzer ↗</button>
+    <button type="button" id="carry-open-analyzer" style="background:transparent;color:#3b82f6;border:1px solid #93c5fd;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">Deal Analyzer ↗</button>
   </div>
-  <div style="font-size:10.5px;color:#1d4ed8;margin-top:3px;padding-left:2px">The Decider applies its own deal-target gates (LTV ≤ 50% · DSCR ≥ 1.8×) — distinct by design from the Analyzer's covenant view.</div>
+  <div style="font-size:10.5px;color:#1d4ed8;margin-top:3px;padding-left:2px">The Decider applies its own deal-target gates (LTV target · DSCR ≥ 1.8×) — distinct by design from the Analyzer's covenant view.</div>
 </div>
 
 <div class="verdict-section">
   <div id="verdict" class="verdict gray">
-    <div class="verdict-label">Verdict</div>
+    <div class="verdict-label">Preview — as you type</div>
     <div class="verdict-headline" id="verdict-headline">Enter deal data</div>
     <div class="verdict-reasons" id="verdict-reasons">Capital Rules apply automatically as you type.</div>
     <!-- PROCEED-only next step: open the contract step in Legal (front-end nav; inert standalone) -->
-    <button type="button" id="verdict-next" onclick="flOpen('legal')" style="display:none;margin-top:12px;align-items:center;gap:6px;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer">Next step: open the contract → Legal ↗</button>
+    <button type="button" id="verdict-next" style="display:none;margin-top:12px;align-items:center;gap:6px;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer">Next step: open the contract → Legal ↗</button>
   </div>
 
   <div class="gates">
-    <h2>Capital Rules · Live Gates</h2>
+    <h2>Capital Rules · Live Gates <span style="font-weight:400;color:#94a3b8;font-size:10px;letter-spacing:.5px;text-transform:none">preview from what you type</span></h2>
     <div class="gates-grid" id="gates-grid">
-      <div class="gate gray"><div class="gate-rule">LTV ≤ 50%</div><div class="gate-value" id="gate-ltv">—</div><div class="gate-status" id="gate-ltv-status">awaiting input</div></div>
-      <div class="gate gray"><div class="gate-rule">DSCR ≥ 1.8×</div><div class="gate-value" id="gate-dscr">—</div><div class="gate-status" id="gate-dscr-status">awaiting input</div></div>
-      <div class="gate gray"><div class="gate-rule">Per-door $400-500</div><div class="gate-value" id="gate-pd">—</div><div class="gate-status" id="gate-pd-status">awaiting input</div></div>
-      <div class="gate gray"><div class="gate-rule">Liquidity ≥ $500K</div><div class="gate-value" id="gate-liq">—</div><div class="gate-status" id="gate-liq-status">awaiting input</div></div>
-      <div class="gate gray"><div class="gate-rule">Portfolio headroom (post-deal)</div><div class="gate-value" id="gate-headroom">—</div><div class="gate-status" id="gate-headroom-status">awaiting input</div></div>
+      <div class="gate gray" id="gc-ltv"><div class="gate-rule" id="gate-ltv-rule">LTV ≤ 50%</div><div class="gate-value" id="gate-ltv">—</div><div class="gate-status" id="gate-ltv-status">awaiting input</div></div>
+      <div class="gate gray" id="gc-dscr"><div class="gate-rule">DSCR ≥ 1.8×</div><div class="gate-value" id="gate-dscr">—</div><div class="gate-status" id="gate-dscr-status">awaiting input</div></div>
+      <div class="gate gray" id="gc-pd"><div class="gate-rule" id="gate-pd-rule">Per-door $400-500</div><div class="gate-value" id="gate-pd">—</div><div class="gate-status" id="gate-pd-status">awaiting input</div></div>
+      <div class="gate gray" id="gc-liq"><div class="gate-rule" id="gate-liq-rule">Liquidity ≥ $500K</div><div class="gate-value" id="gate-liq">—</div><div class="gate-status" id="gate-liq-status">awaiting input</div></div>
+      <div class="gate gray" id="gc-headroom"><div class="gate-rule">Portfolio headroom (post-deal)</div><div class="gate-value" id="gate-headroom">—</div><div class="gate-status" id="gate-headroom-status">awaiting input</div></div>
     </div>
+  </div>
+
+  <!-- THE RECORD — what is saved on the deal and the server's verdict on it (GET /api/deals/{id}/underwrite).
+       The preview above is figured in this browser from what is typed; this panel is the deal as saved. -->
+  <div class="panel record" id="deal-record">
+    <h2>The record <span class="sub">the deal as saved, and the server's verdict on it</span></h2>
+    <div class="rec-line" id="rec-status">Checking whether this deal is saved…</div>
+    <div class="rec-actions" id="rec-save-row" style="display:none;margin-top:0">
+      <button type="button" class="btn-act main" id="rec-save">Save as a deal</button>
+      <span class="rec-note" style="margin-top:0">Keeps it in Your deals and gets the server's verdict on it.</span>
+    </div>
+    <div id="rec-verdict"></div>
+    <div class="rec-note" id="rec-bands"></div>
+    <div class="rec-diff" id="rec-diff" style="display:none">
+      <span id="rec-diff-txt"></span>
+      <button type="button" class="btn-act main" id="rec-push">Save these numbers to the deal</button>
+    </div>
+    <div id="rec-decide" style="display:none">
+      <div class="rec-actions">
+        <button type="button" class="btn-act go" id="rec-won">We're buying it</button>
+        <button type="button" class="btn-act stop" id="rec-pass">Pass on it</button>
+        <input type="text" class="rec-reason" id="rec-pass-reason" maxlength="300" placeholder="Why pass? (optional, saved with the deal)" aria-label="Why you are passing on this deal">
+      </div>
+    </div>
+    <div class="rec-line" id="rec-outcome" style="margin:12px 0 0"></div>
+    <div class="rec-actions">
+      <button type="button" class="btn-act go" id="rec-promote" style="display:none">Add it to my properties</button>
+      <button type="button" class="btn-act" id="rec-open-prop" style="display:none">Open the Property File ↗</button>
+      <button type="button" class="btn-act" id="rec-undo" style="display:none">Not buying after all — back to deciding</button>
+      <button type="button" class="btn-act" id="rec-reopen" style="display:none">Look at it again</button>
+    </div>
+    <div class="rec-msg" id="rec-msg" role="status"></div>
+    <details id="rec-history" style="display:none"><summary>History</summary><div id="rec-events"></div></details>
   </div>
 </div>
 
@@ -131,8 +195,8 @@
   <div class="panel">
     <h2>Property <span class="sub">basic info</span></h2>
     <div class="row">
-      <div class="field"><label>Title / Address</label><input type="text" id="title" placeholder="e.g. 123 Main St, Anytown ST"></div>
-      <div class="field"><label>Entity</label>
+      <div class="field"><label for="title">Title / Address</label><input type="text" id="title" placeholder="e.g. 123 Main St, Anytown ST"></div>
+      <div class="field"><label for="entity">Entity</label>
         <!-- Filled from your own companies (GET /api/entities). Nothing is hard-coded here. -->
         <select id="entity">
           <option value="">—</option>
@@ -141,7 +205,7 @@
       </div>
     </div>
     <div class="row three">
-      <div class="field"><label>Type</label>
+      <div class="field"><label for="type">Type</label>
         <select id="type">
           <option>Multifamily</option>
           <option>SFR</option>
@@ -149,29 +213,29 @@
           <option>Land</option>
         </select>
       </div>
-      <div class="field"><label># Units</label><input type="number" id="units" min="0" step="1" value="1"></div>
-      <div class="field"><label>Year Built</label><input type="number" id="year-built" min="1800" max="2099" step="1" placeholder="2005"></div>
+      <div class="field"><label for="units"># Units</label><input type="number" id="units" min="0" step="1" value="1"></div>
+      <div class="field"><label for="year-built">Year Built</label><input type="number" id="year-built" min="1800" max="2099" step="1" placeholder="2005"></div>
     </div>
   </div>
 
   <div class="panel">
     <h2>Capital Stack <span class="sub">cash + debt</span></h2>
     <div class="row">
-      <div class="field"><label>Asking Price ($)</label><input type="number" id="asking" min="0" step="1000" placeholder="0"></div>
-      <div class="field"><label>Target Purchase ($)</label><input type="number" id="purchase" min="0" step="1000" placeholder="0"></div>
+      <div class="field"><label for="asking">Asking Price ($)</label><input type="number" id="asking" min="0" step="1000" placeholder="0"></div>
+      <div class="field"><label for="purchase">Target Purchase ($)</label><input type="number" id="purchase" min="0" step="1000" placeholder="0"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Market Value / ARV ($) — LTV gate</label><input type="number" id="market-value" min="0" step="1000" placeholder="comps / ARV"></div>
+      <div class="field"><label for="market-value">Market Value / ARV ($) — LTV gate</label><input type="number" id="market-value" min="0" step="1000" placeholder="comps / ARV"></div>
       <div class="field" style="display:flex;align-items:flex-end"><span style="font-size:11px;color:#64748b;line-height:1.4">LTV = loan ÷ <b>value</b>, not price. A below-market buy reads a low LTV — that's the goal.</span></div>
     </div>
     <div class="row three">
-      <div class="field"><label>Closing Costs ($)</label><input type="number" id="closing" min="0" step="100" placeholder="0"></div>
-      <div class="field"><label>Rehab / CapEx ($)</label><input type="number" id="rehab" min="0" step="100" placeholder="0"></div>
-      <div class="field"><label>Reserves ($)</label><input type="number" id="reserves" min="0" step="100" placeholder="0"></div>
+      <div class="field"><label for="closing">Closing Costs ($)</label><input type="number" id="closing" min="0" step="100" placeholder="0"></div>
+      <div class="field"><label for="rehab">Rehab / CapEx ($)</label><input type="number" id="rehab" min="0" step="100" placeholder="0"></div>
+      <div class="field"><label for="reserves">Reserves ($)</label><input type="number" id="reserves" min="0" step="100" placeholder="0"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Down Payment ($)</label><input type="number" id="down" min="0" step="100" placeholder="0"></div>
-      <div class="field"><label>Loan Amount ($)</label><input type="number" id="loan" min="0" step="100" placeholder="0"></div>
+      <div class="field"><label for="down">Down Payment ($)</label><input type="number" id="down" min="0" step="100" placeholder="0"></div>
+      <div class="field"><label for="loan">Loan Amount ($)</label><input type="number" id="loan" min="0" step="100" placeholder="0"></div>
     </div>
     <div class="computed">
       <div class="computed-row"><span class="label">Total Project Cost</span><span class="value" id="c-tpc">$0</span></div>
@@ -182,12 +246,12 @@
   <div class="panel">
     <h2>Income & Expenses <span class="sub">monthly figures</span></h2>
     <div class="row">
-      <div class="field"><label>Gross Rents / month ($)</label><input type="number" id="rents" min="0" step="50" placeholder="0"></div>
-      <div class="field"><label>Vacancy % (e.g. 5)</label><input type="number" id="vacancy" min="0" max="100" step="0.5" value="5"></div>
+      <div class="field"><label for="rents">Gross Rents / month ($)</label><input type="number" id="rents" min="0" step="50" placeholder="0"></div>
+      <div class="field"><label for="vacancy">Vacancy % (e.g. 5)</label><input type="number" id="vacancy" min="0" max="100" step="0.5" value="5"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Operating Expenses / month ($)</label><input type="number" id="opex" min="0" step="50" placeholder="0"></div>
-      <div class="field"><label>Debt Service / month ($)</label><input type="number" id="debt" min="0" step="50" placeholder="0"></div>
+      <div class="field"><label for="opex">Operating Expenses / month ($)</label><input type="number" id="opex" min="0" step="50" placeholder="0"></div>
+      <div class="field"><label for="debt">Debt Service / month ($)</label><input type="number" id="debt" min="0" step="50" placeholder="0"></div>
     </div>
     <div class="computed">
       <div class="computed-row"><span class="label">EGI (annual)</span><span class="value" id="c-egi">$0</span></div>
@@ -202,19 +266,20 @@
   <div class="panel">
     <h2>Liquidity Check <span class="sub">post-close</span></h2>
     <div class="row">
-      <div class="field"><label>Current Liquidity ($)</label><input type="number" id="liq-current" min="0" step="1000" placeholder="0"></div>
-      <div class="field"><label>Cash Going Into Deal ($)</label><input type="number" id="liq-out" min="0" step="100" placeholder="0"></div>
+      <div class="field"><label for="liq-current">Current Liquidity ($)</label><input type="number" id="liq-current" min="0" step="1000" placeholder="0"></div>
+      <div class="field"><label for="liq-out">Cash Going Into Deal ($)</label><input type="number" id="liq-out" min="0" step="100" placeholder="0"></div>
     </div>
+    <div id="liq-note" style="font-size:11px;color:#64748b;line-height:1.5;margin:-2px 0 6px"></div>
     <div class="computed">
       <div class="computed-row big"><span class="label">Liquidity After Close</span><span class="value" id="c-liq">$0</span></div>
-      <div class="computed-row"><span class="label">Floor (rule)</span><span class="value">$500,000</span></div>
+      <div class="computed-row"><span class="label">Floor (rule)</span><span class="value" id="c-liq-floor">$500,000</span></div>
     </div>
     <div style="margin-top:12px;">
       <div class="rules-card">
-        <div class="rule-row"><strong>RULE</strong> · LTV ≤ 50% ceiling — never breach</div>
-        <div class="rule-row"><strong>RULE</strong> · DSCR ≥ 1.8× floor — auto-reject below</div>
-        <div class="rule-row"><strong>RULE</strong> · Liquidity ≥ $500K post-close — non-negotiable</div>
-        <div class="rule-row"><strong>RULE</strong> · Per-door $400–$500 target / $300 minimum</div>
+        <div class="rule-row"><strong>RULE</strong> · <span id="rule-ltv">LTV ≤ 50% target · never above 65%</span></div>
+        <div class="rule-row"><strong>RULE</strong> · DSCR ≥ 1.8× deal target — the preview marks a deal red below 1.4×</div>
+        <div class="rule-row"><strong>RULE</strong> · <span id="rule-liq">Liquidity ≥ $500K post-close — non-negotiable</span></div>
+        <div class="rule-row"><strong>RULE</strong> · <span id="rule-pd">Per-door $400–$500 target / $300 minimum</span></div>
         <div class="rule-row"><strong>RULE</strong> · Below replacement cost · forced equity · no speculative rents</div>
       </div>
     </div>
@@ -222,7 +287,7 @@
 
   <div class="panel" style="grid-column: 1 / -1;">
     <h2>Notes</h2>
-    <div class="field"><label>Free-form notes — saved with deal</label>
+    <div class="field"><label for="notes">Free-form notes — saved with deal</label>
       <textarea id="notes" rows="4" style="padding:8px 10px; border:1.5px solid #cbd5e0; border-radius:6px; font-family:inherit; font-size:13px; resize:vertical; outline:none;" placeholder="Forced equity path · exit strategy · seller story · comps · risks..."></textarea>
     </div>
   </div>
@@ -237,17 +302,35 @@
 </div>
 
 <div class="footer">
-  Deal Decider · checks your deal against the Capital Rules as you type · numbers come only from what you enter
+  Deal Decider · the preview checks your deal against the Capital Rules as you type; the record shows the server's verdict on the deal as saved · numbers come only from what you enter and what is saved on your deals
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261128a"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261128a"></script>
 <script>
 const FIELDS = ['title','entity','type','units','year-built','asking','purchase','market-value','closing','rehab','reserves','down','loan','rents','vacancy','opex','debt','liq-current','liq-out','notes'];
 const STORAGE_KEY = 'ech-deal-screener-v1';
 var DIRTY = false;    // user typed this session — async hydration must never clobber their input
 var HYDRATED = false; // gate server writes until the server draft has been consulted (avoids clobbering it with a stale LS cache)
+
+// The deal this page is working on (W2-06). DEAL_ID is set the moment a deal is chosen; DEAL is its saved row once
+// the server has answered. RECORD is the server's verdict on it (GET /api/deals/{id}/underwrite): the record.
+// The gates above are the preview, figured in this browser from what is typed.
+var DEAL_ID = null, DEAL = null, RECORD = null, RECORD_ERR = '', EVENTS = null, EVENTS_ERR = '', DEAL_ERR = '';
+var OPEN_STAGES = ['finder', 'analyzer', 'decider'];
+var BUSY = false, LAST_SENT = '', RSEQ = 0, ESEQ = 0, _decT = null, DEALS_CARD = null;
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var DRAFT_DEAL = null; // the saved deal the kept draft belongs to (its _deal_id), re-attached on the next visit
+
+// Preview thresholds: the account's own capital-rule lines when the dashboard sends them (W2-17), else the
+// standard ones. DSCR is the Decider's acquisition target (TD-099), not a capital-rule line.
+var T = { ltv_target_max: 0.50, ltv_covenant_max: 0.65, per_door_floor: 300, per_door_target_low: 400,
+          per_door_target_high: 500, liquidity_reserve: 500000 };
+var DSCR_TARGET = 1.8, DSCR_CAUTION = 1.4;
+var LIQ = null;       // the dashboard's cash figure (flDeals.liquidity): {state, value, floor, ...}
 
 function fmtMoney(n) {
   if (!isFinite(n) || n === null) return '—';
@@ -262,16 +345,26 @@ function fmtMult(n) {
   if (!isFinite(n) || n === null) return '—';
   return n.toFixed(2) + '×';
 }
+function pct0(f) { return Math.round(f * 100) + '%'; }
+function moneyShort(n) {
+  if (!isFinite(n)) return '—';
+  if (n >= 1e6) return '$' + (Math.round(n / 1e5) / 10) + 'M';
+  if (n >= 1e3) return '$' + Math.round(n / 1e3) + 'K';
+  return '$' + Math.round(n);
+}
 function num(id) {
   const el = document.getElementById(id);
   if (!el) return 0;
   const v = parseFloat(el.value);
   return isFinite(v) ? v : 0;
 }
+function byId(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function signedIn() { return !!(window.flApi && flApi.authed && flApi.authed()); }
+function stageWords(code) { return (window.flDeals && flDeals.util) ? flDeals.util.stageLabel(code) : String(code || ''); }
 
 // --- Portfolio-headroom inputs (ties the deal funnel to Thread 2 / Build & Renovate) ---
 var RENO = [];            // shared takeoff estimates (also read by Deal Analyzer)
-var PORTFOLIO_LIQ = null; // real portfolio liquidity is Plaid-gated (Nov): stays null (pending) until the connector phase wires it to the FL API capital_rules.liquidity. NEVER fake a sandbox pass.
 function renoFor(title){  // takeoff estimate matched to this deal by address (first two tokens), folded into cash-in when Rehab is blank
   var t=String(title||'').toLowerCase(); if(!t||!RENO.length) return 0;
   for(var i=0;i<RENO.length;i++){
@@ -284,6 +377,8 @@ function renoFor(title){  // takeoff estimate matched to this deal by address (f
   // TD-264: this person's browser copy via FLState; the plain read is the no-FLState fallback only
   try{ var ov=(window.FLState&&FLState.local) ? FLState.local('fl_reno_estimate_v1') : JSON.parse(localStorage.getItem('fl_reno_estimate_v1')||'null'); if(ov&&ov.estimates&&ov.estimates.length){ RENO=ov.estimates; } }catch(e){}
 })();
+// The portfolio's measured cash (the dashboard's capital_rules.liquidity), or null when it is not known.
+function portfolioLiq() { return (LIQ && LIQ.state === 'known' && isFinite(LIQ.value)) ? LIQ.value : null; }
 
 // --- Entity picker: the signed-in account's own companies (GET /api/entities). Options are built
 // with textContent (never markup). A code saved in an earlier draft is kept selectable so a draft
@@ -327,6 +422,19 @@ function loadEntities(){
   });
 }
 
+// The rule lines on the gate cards and the rules card follow the thresholds in use.
+function renderRuleLabels() {
+  var set = function (id, t) { var el = byId(id); if (el) el.textContent = t; };
+  set('gate-ltv-rule', 'LTV ≤ ' + pct0(T.ltv_target_max));
+  set('gate-pd-rule', 'Per-door $' + Math.round(T.per_door_target_low) + '-' + Math.round(T.per_door_target_high));
+  set('gate-liq-rule', 'Liquidity ≥ ' + moneyShort(T.liquidity_reserve));
+  set('c-liq-floor', fmtMoney(T.liquidity_reserve));
+  set('rule-ltv', 'LTV ≤ ' + pct0(T.ltv_target_max) + ' target · never above ' + pct0(T.ltv_covenant_max));
+  set('rule-liq', 'Liquidity ≥ ' + moneyShort(T.liquidity_reserve) + ' post-close — non-negotiable');
+  set('rule-pd', 'Per-door $' + Math.round(T.per_door_target_low) + '–$' + Math.round(T.per_door_target_high) +
+    ' target / $' + Math.round(T.per_door_floor) + ' minimum');
+}
+
 function compute() {
   const purchase = num('purchase');
   const closing = num('closing');
@@ -355,7 +463,9 @@ function compute() {
   const liqCurrent = num('liq-current');
   const liqOut = num('liq-out');
   const liqAfter = liqCurrent - liqOut;
+  const floor = T.liquidity_reserve;
 
+  renderRuleLabels();
   // Set computed displays
   document.getElementById('c-tpc').textContent = fmtMoney(tpc);
   document.getElementById('c-ltv').textContent = ltv === null ? '—' : fmtPct(ltv);
@@ -370,8 +480,8 @@ function compute() {
   // Gates
   const gates = [];
 
-  // LTV gate (rule: ≤ 50% target, RED above 65%)
-  const ltvEl = document.querySelector('#gates-grid .gate:nth-child(1)');
+  // LTV gate (rule: at or under the target, RED above the ceiling)
+  const ltvEl = document.getElementById('gc-ltv');
   const ltvVal = document.getElementById('gate-ltv');
   const ltvStatus = document.getElementById('gate-ltv-status');
   if (ltv === null) {
@@ -379,13 +489,13 @@ function compute() {
     gates.push({ name: 'LTV', state: 'gray' });
   } else {
     ltvVal.textContent = fmtPct(ltv);
-    if (ltv <= 0.50) { ltvEl.className = 'gate green'; ltvStatus.textContent = 'WITHIN RULE'; gates.push({name:'LTV',state:'green'}); }
-    else if (ltv <= 0.65) { ltvEl.className = 'gate yellow'; ltvStatus.textContent = 'OVER 50% — caution'; gates.push({name:'LTV',state:'yellow'}); }
-    else { ltvEl.className = 'gate red'; ltvStatus.textContent = 'ABOVE 65% — KILL'; gates.push({name:'LTV',state:'red'}); }
+    if (ltv <= T.ltv_target_max) { ltvEl.className = 'gate green'; ltvStatus.textContent = 'WITHIN RULE'; gates.push({name:'LTV',state:'green'}); }
+    else if (ltv <= T.ltv_covenant_max) { ltvEl.className = 'gate yellow'; ltvStatus.textContent = 'OVER ' + pct0(T.ltv_target_max) + ' — caution'; gates.push({name:'LTV',state:'yellow'}); }
+    else { ltvEl.className = 'gate red'; ltvStatus.textContent = 'ABOVE ' + pct0(T.ltv_covenant_max) + ' — KILL'; gates.push({name:'LTV',state:'red'}); }
   }
 
-  // DSCR gate (rule: ≥ 1.8x floor)
-  const dscrEl = document.querySelector('#gates-grid .gate:nth-child(2)');
+  // DSCR gate (the Decider's acquisition target 1.8x)
+  const dscrEl = document.getElementById('gc-dscr');
   const dscrVal = document.getElementById('gate-dscr');
   const dscrStatus = document.getElementById('gate-dscr-status');
   if (dscr === null) {
@@ -393,13 +503,13 @@ function compute() {
     gates.push({ name: 'DSCR', state: 'gray' });
   } else {
     dscrVal.textContent = fmtMult(dscr);
-    if (dscr >= 1.8) { dscrEl.className = 'gate green'; dscrStatus.textContent = 'WITHIN RULE'; gates.push({name:'DSCR',state:'green'}); }
-    else if (dscr >= 1.4) { dscrEl.className = 'gate yellow'; dscrStatus.textContent = 'BELOW 1.8x — caution'; gates.push({name:'DSCR',state:'yellow'}); }
+    if (dscr >= DSCR_TARGET) { dscrEl.className = 'gate green'; dscrStatus.textContent = 'WITHIN RULE'; gates.push({name:'DSCR',state:'green'}); }
+    else if (dscr >= DSCR_CAUTION) { dscrEl.className = 'gate yellow'; dscrStatus.textContent = 'BELOW 1.8x — caution'; gates.push({name:'DSCR',state:'yellow'}); }
     else { dscrEl.className = 'gate red'; dscrStatus.textContent = 'KILL — below floor'; gates.push({name:'DSCR',state:'red'}); }
   }
 
-  // Per-door gate ($400-500 target / $300 floor)
-  const pdEl = document.querySelector('#gates-grid .gate:nth-child(3)');
+  // Per-door gate (target low / floor)
+  const pdEl = document.getElementById('gc-pd');
   const pdVal = document.getElementById('gate-pd');
   const pdStatus = document.getElementById('gate-pd-status');
   if (perDoor === null) {
@@ -407,25 +517,25 @@ function compute() {
     gates.push({ name: 'PerDoor', state: 'gray' });
   } else {
     pdVal.textContent = fmtMoney(perDoor) + '/mo';
-    if (perDoor >= 400) { pdEl.className = 'gate green'; pdStatus.textContent = 'TARGET HIT'; gates.push({name:'PerDoor',state:'green'}); }
-    else if (perDoor >= 300) { pdEl.className = 'gate yellow'; pdStatus.textContent = 'BELOW $400 — caution'; gates.push({name:'PerDoor',state:'yellow'}); }
-    else { pdEl.className = 'gate red'; pdStatus.textContent = 'BELOW $300 — KILL'; gates.push({name:'PerDoor',state:'red'}); }
+    if (perDoor >= T.per_door_target_low) { pdEl.className = 'gate green'; pdStatus.textContent = 'TARGET HIT'; gates.push({name:'PerDoor',state:'green'}); }
+    else if (perDoor >= T.per_door_floor) { pdEl.className = 'gate yellow'; pdStatus.textContent = 'BELOW $' + Math.round(T.per_door_target_low) + ' — caution'; gates.push({name:'PerDoor',state:'yellow'}); }
+    else { pdEl.className = 'gate red'; pdStatus.textContent = 'BELOW $' + Math.round(T.per_door_floor) + ' — KILL'; gates.push({name:'PerDoor',state:'red'}); }
   }
 
-  // Liquidity gate (≥ $500K post-close)
-  const liqEl = document.querySelector('#gates-grid .gate:nth-child(4)');
+  // Liquidity gate (at or over the reserve post-close)
+  const liqEl = document.getElementById('gc-liq');
   const liqValEl = document.getElementById('gate-liq');
   const liqStatus = document.getElementById('gate-liq-status');
   if (liqCurrent === 0) {
-    // Post-close liquidity is meaningless without current liquidity (which is portfolio-level / Plaid-gated).
-    // Stay gray until the user enters it — never KILL a deal just because cash-in is known but current liquidity isn't.
+    // Post-close liquidity is meaningless without current liquidity. Stay gray until it is entered or read from the
+    // dashboard — never KILL a deal just because cash-in is known but current liquidity isn't.
     liqEl.className = 'gate gray'; liqValEl.textContent = '—';
     liqStatus.textContent = (liqOut > 0) ? 'enter current liquidity to assess' : 'awaiting input';
     gates.push({ name: 'Liquidity', state: 'gray' });
   } else {
     liqValEl.textContent = fmtMoney(liqAfter);
-    if (liqAfter >= 500000) { liqEl.className = 'gate green'; liqStatus.textContent = 'WITHIN RULE'; gates.push({name:'Liquidity',state:'green'}); }
-    else if (liqAfter >= 400000) { liqEl.className = 'gate yellow'; liqStatus.textContent = 'BELOW $500K — caution'; gates.push({name:'Liquidity',state:'yellow'}); }
+    if (liqAfter >= floor) { liqEl.className = 'gate green'; liqStatus.textContent = 'WITHIN RULE'; gates.push({name:'Liquidity',state:'green'}); }
+    else if (liqAfter >= floor * 0.8) { liqEl.className = 'gate yellow'; liqStatus.textContent = 'BELOW ' + moneyShort(floor) + ' — caution'; gates.push({name:'Liquidity',state:'yellow'}); }
     else { liqEl.className = 'gate red'; liqStatus.textContent = 'KILL — below floor'; gates.push({name:'Liquidity',state:'red'}); }
   }
 
@@ -435,21 +545,22 @@ function compute() {
   var renoIn = rehab > 0 ? rehab : renoFor(dealTitle);
   var cashIn = down + closing + reserves + renoIn;
   var renoNote = (renoIn > 0 && rehab === 0) ? (' · incl. ' + fmtMoney(renoIn) + ' takeoff') : '';
-  var hEl = document.querySelector('#gates-grid .gate:nth-child(5)');
+  var hEl = document.getElementById('gc-headroom');
   var hVal = document.getElementById('gate-headroom');
   var hStatus = document.getElementById('gate-headroom-status');
+  var portfolio = portfolioLiq();
   if (cashIn <= 0) {
     hEl.className = 'gate gray'; hVal.textContent = '—'; hStatus.textContent = 'awaiting input';
     gates.push({ name: 'Headroom', state: 'gray' });
-  } else if (PORTFOLIO_LIQ == null) {
-    // Honest: portfolio liquidity goes live with Plaid. Show the deal's cash-in; defer the pass/fail.
-    hEl.className = 'gate gray'; hVal.textContent = fmtMoney(cashIn); hStatus.textContent = 'cash-in' + renoNote + ' · headroom pending Plaid';
+  } else if (portfolio == null) {
+    // Honest: no measured cash figure. Show the deal's cash-in; say why the pass/fail is not scored.
+    hEl.className = 'gate gray'; hVal.textContent = fmtMoney(cashIn); hStatus.textContent = 'cash-in' + renoNote + ' · ' + headroomWhy();
     gates.push({ name: 'Headroom', state: 'gray' });
   } else {
-    var headroom = PORTFOLIO_LIQ - 500000;
+    var headroom = portfolio - floor;
     hVal.textContent = fmtMoney(cashIn);
     if (cashIn <= headroom) { hEl.className = 'gate green'; hStatus.textContent = 'within headroom' + renoNote; gates.push({ name: 'Headroom', state: 'green' }); }
-    else { hEl.className = 'gate red'; hStatus.textContent = 'KILL — draws below $500K floor'; gates.push({ name: 'Headroom', state: 'red', reason: 'would draw liquidity below the $500K floor' }); }
+    else { hEl.className = 'gate red'; hStatus.textContent = 'KILL — draws below ' + moneyShort(floor) + ' floor'; gates.push({ name: 'Headroom', state: 'red', reason: 'would draw liquidity below the ' + moneyShort(floor) + ' floor' }); }
   }
 
   // Verdict
@@ -487,11 +598,61 @@ function compute() {
 
   saveState();
   syncDecision();
+  renderDiff();
+}
+
+// Why the portfolio headroom gate cannot be scored (no measured cash figure), in plain words.
+function headroomWhy() {
+  var s = LIQ ? LIQ.state : null;
+  if (s === 'unknown') return 'bank balances not connected yet';
+  if (s === 'refused') return 'company finances are not shared with you';
+  if (s === 'signed-out') return 'sign in to check';
+  if (s === 'db' || s === 'error') return 'cash position not available right now';
+  return 'checking your cash position…';
+}
+function liqNote() {
+  var el = byId('liq-note'); if (!el) return;
+  var s = LIQ ? LIQ.state : null, t = '';
+  if (s === 'known') {
+    t = LIQ.prefilled
+      ? 'Filled from your linked accounts: ' + fmtMoney(LIQ.value) + ' across the companies you can see. You can change it.'
+      : 'Your linked accounts show ' + fmtMoney(LIQ.value) + ' across the companies you can see.';
+  } else if (s === 'unknown') {
+    t = "Your bank balances aren't connected yet, so the portfolio check can't be scored. Type your current cash to check this deal.";
+  } else if (s === 'refused') {
+    t = "You don't have access to company finances, so your cash position isn't shown here.";
+  } else if (s === 'signed-out') {
+    t = 'Sign in to fill this from your linked accounts.';
+  } else if (s === 'db') {
+    t = 'Your cash position needs a database update that has not been applied yet.';
+  } else if (s === 'error') {
+    t = 'Your cash position could not be loaded just now.';
+  }
+  el.textContent = t;
+}
+// Read the dashboard's cash figure once (GET /api/dashboard/scoped), take the account's own thresholds from it, and
+// fill Current Liquidity when the person has not typed one.
+function loadLiquidity() {
+  if (!(window.flDeals && flDeals.liquidity)) return;
+  if (!signedIn()) { LIQ = { state: 'signed-out' }; liqNote(); compute(); return; }
+  flDeals.liquidity().then(function (L) {
+    LIQ = L || { state: 'error' };
+    var th = LIQ.thresholds || {};
+    Object.keys(T).forEach(function (k) { if (typeof th[k] === 'number' && isFinite(th[k])) T[k] = th[k]; });
+    var el = byId('liq-current');
+    if (LIQ.state === 'known' && el && String(el.value == null ? '' : el.value).trim() === '') {
+      el.value = String(Math.round(LIQ.value)); LIQ.prefilled = true;
+    }
+    liqNote();
+    compute();
+    renderRecord();
+  });
 }
 
 function saveState() {
   const state = {};
   FIELDS.forEach(f => { const el = document.getElementById(f); if (el) state[f] = el.value; });
+  state._deal_id = DEAL_ID || null;   // the saved deal this draft belongs to (W2-06): re-opened with it, never saved twice
   state._saved = new Date().toISOString();
   // Part B: LS immediately + debounced server PUT when signed in (FLState); LS-only until the
   // boot hydration has consulted the server draft, or if the bridge is absent (stale cache).
@@ -508,21 +669,33 @@ function loadState() {
     if (!state) return;
     primeEntity(state.entity);
     FIELDS.forEach(f => { const el = document.getElementById(f); if (el && state[f] !== undefined) el.value = state[f]; });
+    DRAFT_DEAL = (typeof state._deal_id === 'string' && UUID_RE.test(state._deal_id)) ? state._deal_id : null;
   } catch(e) {}
 }
 
 // cross-tile nav: ask the shell to open another tile (inert when viewed standalone)
 function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
 
-function resetAll() {
-  if (!confirm('Reset all fields? This will clear the saved deal.')) return;
-  FIELDS.forEach(f => { const el = document.getElementById(f); if (el) { if (el.tagName === 'SELECT') el.selectedIndex = 0; else el.value = ''; } });
-  document.getElementById('vacancy').value = '5';
-  document.getElementById('units').value = '1';
-  try { if (window.FLState && FLState.removeLocal) FLState.removeLocal(STORAGE_KEY); else localStorage.removeItem(STORAGE_KEY); } catch(e) {}   // this person's copy (TD-264)
-  compute();
+// `keep` names fields left as they are (opening another deal keeps the person's own cash figure).
+function clearFields(keep) {
+  FIELDS.forEach(f => {
+    const el = document.getElementById(f); if (!el || (keep && keep.indexOf(f) >= 0)) return;
+    if (el.tagName === 'SELECT' && 'selectedIndex' in el) el.selectedIndex = 0; else el.value = '';
+  });
+  byId('vacancy').value = '5';
+  byId('units').value = '1';
 }
 
+function resetAll() {
+  if (!confirm('Clear the form? Anything saved as a deal stays in Your deals.')) return;
+  clearFields();
+  try { if (window.FLState && FLState.removeLocal) FLState.removeLocal(STORAGE_KEY); else localStorage.removeItem(STORAGE_KEY); } catch(e) {}   // this person's copy (TD-264)
+  detachDeal();
+  DIRTY = false;
+  if (LIQ && LIQ.state === 'known') { byId('liq-current').value = String(Math.round(LIQ.value)); LIQ.prefilled = true; liqNote(); }
+  compute();
+  recMsg('');
+}
 
 function exportMarkdown() {
   const get = id => { const el = document.getElementById(id); return el ? (el.value || '—') : '—'; };
@@ -544,11 +717,15 @@ function exportMarkdown() {
   const liqAfter = num('liq-current') - num('liq-out');
   const verdict = document.getElementById('verdict-headline').textContent;
   const reasons = document.getElementById('verdict-reasons').textContent;
+  const rec = (RECORD && window.flDeals && flDeals.util) ? flDeals.util.readRecord(RECORD) : null;
+  const recLine = rec ? rec.verdictWords + ' (' + rec.gates.map(g => g.label + ': ' + g.statusWords).join('; ') + ')'
+    : (DEAL_ID ? 'not loaded' : 'not saved as a deal');
 
   const md = `# Deal Analysis · ${get('title')}
 **Date:** ${new Date().toISOString().split('T')[0]}
 **Entity:** ${get('entity')}
-**Verdict:** ${verdict}
+**Preview verdict:** ${verdict}
+**Saved verdict (server):** ${recLine}
 
 ## Property
 - **Type:** ${get('type')}
@@ -584,7 +761,7 @@ function exportMarkdown() {
 ## Liquidity
 - Current: ${fmtMoney(num('liq-current'))}
 - Cash to deal: ${fmtMoney(num('liq-out'))}
-- **After close:** ${fmtMoney(liqAfter)} (rule: ≥ $500K)
+- **After close:** ${fmtMoney(liqAfter)} (rule: ≥ ${fmtMoney(T.liquidity_reserve)})
 
 ## Verdict — ${verdict}
 ${reasons}
@@ -607,12 +784,478 @@ ${get('notes')}
 // --- Ops Takeoff: the engine is not connected yet. There is no sample takeoff: the old one priced a
 // made-up job and could write its total into this deal's rehab. The panel says so in plain words.
 
+/* ════════════════════════════════════════════════════════════════
+   THE DEAL ON THE SERVER (W2-06): open by id, save a typed deal, the record, the decision.
+   ════════════════════════════════════════════════════════════════ */
+
+function recMsg(t) { var el = byId('rec-msg'); if (el) el.textContent = t || ''; }
+function show(id, on) { var el = byId(id); if (el) el.style.display = on ? '' : 'none'; }
+function fieldVal(id) {
+  var el = byId(id); if (!el) return null;
+  var s = String(el.value == null ? '' : el.value).trim();
+  if (s === '') return null;
+  var n = parseFloat(s);
+  return isFinite(n) ? n : null;
+}
+function round2(n) { return Math.round(n * 100) / 100; }
+
+// The numbers typed here, under the Deal Analyzer's own key names (the shape the server underwrite reads), plus the
+// figures that follow from them (percents for cap / ltv / cash-on-cash, as the Analyzer saves them). A blank box is
+// null, never a made-up zero.
+function analysisFromFields() {
+  var a = {
+    address: (byId('title').value || '').trim() || null,
+    price: fieldVal('purchase'), value: fieldVal('market-value'), closing: fieldVal('closing'),
+    rehab: fieldVal('rehab'), reserves: fieldVal('reserves'), units: fieldVal('units'),
+    rentMonthly: fieldVal('rents'), vacPct: fieldVal('vacancy'), opexMonthly: fieldVal('opex'),
+    debtMonthly: fieldVal('debt'), down: fieldVal('down'), loan: fieldVal('loan'), cashIn: fieldVal('liq-out'),
+    asking: fieldVal('asking'), yearBuilt: fieldVal('year-built'), propType: byId('type').value || null
+  };
+  var noi = (a.rentMonthly > 0 && a.vacPct !== null && a.opexMonthly !== null)
+    ? a.rentMonthly * 12 * (1 - a.vacPct / 100) - a.opexMonthly * 12 : null;
+  var ads = a.debtMonthly !== null ? a.debtMonthly * 12 : null;
+  var units = Math.max(a.units || 1, 1);
+  var cfYr = (noi !== null && ads !== null) ? noi - ads : null;
+  a.cfMo = cfYr !== null ? round2(cfYr / 12) : null;
+  a.perDoor = cfYr !== null ? round2(cfYr / 12 / units) : null;
+  a.dscr = (noi !== null && ads > 0) ? round2(noi / ads) : null;
+  var allIn = a.price > 0 ? a.price + Math.max(a.rehab || 0, 0) + Math.max(a.closing || 0, 0) : null;
+  a.cap = (noi !== null && allIn) ? round2(noi / allIn * 100) : null;
+  var basis = a.value > 0 ? a.value : (a.price > 0 ? a.price : null);
+  a.ltv = (a.loan !== null && basis) ? round2(a.loan / basis * 100) : null;
+  a.coc = (cfYr !== null && a.cashIn > 0) ? round2(cfYr / a.cashIn * 100) : null;
+  return a;
+}
+
+// Which of the numbers typed here differ from the numbers saved on the deal (plain words). Money within half a
+// dollar is the same number: the Decider shows the Analyzer's figures rounded to the dollar.
+var DIFF_KEYS = [['price', 'purchase price'], ['value', 'market value'], ['closing', 'closing costs'],
+  ['rehab', 'rehab'], ['units', 'units'], ['rentMonthly', 'rent'], ['vacPct', 'vacancy'],
+  ['opexMonthly', 'operating costs'], ['debtMonthly', 'debt payment'], ['down', 'down payment'], ['loan', 'loan amount']];
+function numOrNull(v) {
+  if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+  var n = Number(v); return isFinite(n) ? n : null;
+}
+function diffAnalysis(fresh, saved) {
+  saved = (saved && typeof saved === 'object') ? saved : {};
+  return DIFF_KEYS.filter(function (k) {
+    var a = numOrNull(fresh[k[0]]), b = numOrNull(saved[k[0]]);
+    if (a === null && b === null) return false;
+    if (a === null || b === null) return true;
+    return Math.abs(a - b) > ((k[0] === 'vacPct' || k[0] === 'units') ? 0.001 : 0.5);
+  }).map(function (k) { return k[1]; });
+}
+
+// The preview's verdict, kept on the deal's decision notes (the server keeps the verdict that counts: the record).
+function previewDecision() {
+  return {
+    headline: (byId('verdict-headline') || {}).textContent || '',
+    reasons: (byId('verdict-reasons') || {}).textContent || '',
+    klass: (byId('verdict') || {}).className || '',
+    notes: (byId('notes') || {}).value || ''
+  };
+}
+// What the debounced save sends for a deal still being decided. The deal's own decision notes are kept (a later save
+// must never wipe what the server recorded, e.g. promoted_property_id): the preview is merged over them.
+function syncBody() {
+  var body = { decision: Object.assign({}, (DEAL && DEAL.decision) || {}, previewDecision()) };
+  if (DEAL && DEAL.stage !== 'decider' && OPEN_STAGES.indexOf(DEAL.stage) >= 0) body.stage = 'decider';
+  var ent = (byId('entity') || {}).value;
+  if (ent && DEAL && ent !== DEAL.entity_code) body.entity_code = ent;
+  return body;
+}
+// Debounced save of the decision notes, the stage and the company to the deal. Only after the person has changed
+// something here, only while the deal is still being decided (a bought or dropped deal is not rewritten by the
+// preview), never while a decision is being recorded, and never the same body twice.
+function syncDecision(){
+  if(!(DIRTY && DEAL_ID && DEAL && !BUSY && window.flDeals && flDeals.updateX && signedIn())) return;
+  if(OPEN_STAGES.indexOf(DEAL.stage) < 0) return;
+  if(_decT) clearTimeout(_decT);
+  _decT=setTimeout(function(){
+    _decT=null;
+    if(!DEAL || BUSY || OPEN_STAGES.indexOf(DEAL.stage) < 0) return;
+    var body=syncBody(), key=JSON.stringify(body), id=DEAL_ID;
+    if(key===LAST_SENT) return;
+    LAST_SENT=key;
+    flDeals.updateX(id, body).then(function(r){
+      if(id!==DEAL_ID) return;
+      if(r && r.ok && r.data){
+        DEAL=r.data; renderRecord(); loadEvents();
+        if((body.stage || body.entity_code) && DEALS_CARD) DEALS_CARD.reload();
+      } else {
+        LAST_SENT='';
+        recMsg('Your changes to the deal were not saved. '+flDeals.message(r,'save'));
+      }
+    });
+  }, 1200);
+}
+
+function setUrlDeal(id) {
+  try {
+    if (!(window.history && history.replaceState)) return;
+    var base = (window.location && window.location.pathname) || '';
+    history.replaceState(null, '', id ? base + '?deal=' + encodeURIComponent(id) : base);
+  } catch (e) {}
+}
+
+// Work on a saved deal: `fill` replaces the form with the deal's own numbers (opened by id); without it the form keeps
+// what is on it (a deal just saved from here, or the Analyzer's carry already loaded).
+function adoptDeal(row, fill) {
+  if (_decT) { clearTimeout(_decT); _decT = null; }
+  DEAL = row; DEAL_ID = String(row.id); RECORD = null; RECORD_ERR = ''; EVENTS = null; EVENTS_ERR = ''; DEAL_ERR = '';
+  if (fill) { fillFromDeal(row); DIRTY = false; }
+  setUrlDeal(DEAL_ID);
+  if (DEALS_CARD) DEALS_CARD.setCurrent(DEAL_ID);
+  compute();
+  LAST_SENT = JSON.stringify(syncBody());   // what is on screen now is what the deal holds: nothing to resend
+  renderRecord();
+  refreshRecord();
+}
+function detachDeal() {
+  if (_decT) { clearTimeout(_decT); _decT = null; }
+  DEAL_ID = null; DEAL = null; RECORD = null; RECORD_ERR = ''; EVENTS = null; EVENTS_ERR = ''; LAST_SENT = ''; DEAL_ERR = '';
+  RSEQ++; ESEQ++;
+  setUrlDeal(null);
+  if (DEALS_CARD) DEALS_CARD.setCurrent(null);
+  renderRecord();
+}
+// The Analyzer's carry names a deal: work on it (its row is read; the form keeps the carried numbers).
+// A deal that is gone or not this person's (404 / 403) unties the page; no answer keeps the page tied to it (so the
+// draft cannot be saved as a second deal) and says the deal could not be loaded.
+function attachDeal(id) {
+  if (!id) { detachDeal(); return; }
+  DEAL_ID = String(id); DEAL = null; RECORD = null; RECORD_ERR = ''; EVENTS = null; DEAL_ERR = '';
+  renderRecord();
+  if (!(signedIn() && window.flDeals && flDeals.getX)) return;
+  flDeals.getX(id).then(function (r) {
+    if (DEAL_ID !== String(id)) return;
+    if (r && r.ok && r.data && r.data.id) { adoptDeal(r.data, false); return; }
+    var words = flDeals.message(r, 'load');
+    if (r && (r.status === 404 || r.status === 403)) { detachDeal(); recMsg(words + ' What is on this page is not tied to a deal now.'); return; }
+    DEAL_ERR = words; renderRecord();
+  });
+}
+function fillFromDeal(row) {
+  clearFields(['liq-current']);
+  var a = (row.analysis && typeof row.analysis === 'object') ? row.analysis : {};
+  if (row.entity_code) { primeEntity(row.entity_code); byId('entity').value = row.entity_code; }
+  var d = (row.decision && typeof row.decision === 'object') ? row.decision : {};
+  if (typeof d.notes === 'string') byId('notes').value = d.notes;
+  applyAnalysis(Object.assign({}, a, { address: row.address || a.address || '' }));
+}
+// Open a saved deal by its id (?deal=, the Your deals card, or another tile's request).
+function loadDeal(id) {
+  if (!signedIn()) { recMsg('Sign in to open this deal.'); renderRecord(); return Promise.resolve(); }
+  if (!(window.flDeals && flDeals.getX)) return Promise.resolve();
+  DEAL_ID = String(id); DEAL = null; DEAL_ERR = ''; renderRecord();
+  recMsg('Opening the deal…');
+  return flDeals.getX(id).then(function (r) {
+    if (DEAL_ID !== String(id)) return;
+    if (r && r.ok && r.data && r.data.id) { adoptDeal(r.data, true); recMsg(''); return; }
+    var words = flDeals.message(r, 'load');
+    detachDeal();
+    recMsg(words);
+  });
+}
+// The deal this page was asked to open: ?deal=<id> first, else a request another tile left (read once).
+function requestedDeal() {
+  var q = null;
+  try { q = new URLSearchParams(window.location.search).get('deal'); } catch (e) {}
+  var carried = (window.FLDealsList && FLDealsList.takeOpen) ? FLDealsList.takeOpen('deal-screener') : null;
+  if (q !== null && q !== '') return UUID_RE.test(q) ? { id: q } : { bad: true };
+  return (carried && UUID_RE.test(carried)) ? { id: carried } : {};
+}
+
+function refreshRecord() {
+  if (!(DEAL_ID && window.flDeals && flDeals.underwrite)) { RECORD = null; renderRecord(); return; }
+  var id = DEAL_ID, my = ++RSEQ;
+  flDeals.underwrite(id).then(function (r) {
+    if (my !== RSEQ || id !== DEAL_ID) return;
+    if (r && r.ok && r.data) { RECORD = r.data; RECORD_ERR = ''; }
+    else { RECORD = null; RECORD_ERR = flDeals.message(r, 'underwrite'); }
+    renderRecord();
+  });
+  loadEvents();
+}
+function loadEvents() {
+  if (!(DEAL_ID && window.flDeals && flDeals.events)) return;
+  var id = DEAL_ID, my = ++ESEQ;
+  flDeals.events(id, 25).then(function (r) {
+    if (my !== ESEQ || id !== DEAL_ID) return;
+    if (r && r.ok && Array.isArray(r.data)) { EVENTS = r.data; EVENTS_ERR = ''; }
+    else { EVENTS = null; EVENTS_ERR = flDeals.message(r, 'events'); }
+    renderEvents();
+  });
+}
+
+function dayText(iso) {
+  var d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return '';
+  try { return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return String(iso).slice(0, 10); }
+}
+function renderEvents() {
+  var box = byId('rec-events'), wrap = byId('rec-history');
+  if (!box || !wrap) return;
+  wrap.style.display = DEAL_ID ? '' : 'none';
+  if (!DEAL_ID) { box.innerHTML = ''; return; }
+  if (EVENTS_ERR) { box.innerHTML = '<div class="rec-err">' + esc('The history could not be loaded. ' + EVENTS_ERR) + '</div>'; return; }
+  if (!EVENTS) { box.innerHTML = '<div class="rec-note">Loading the history…</div>'; return; }
+  if (!EVENTS.length) { box.innerHTML = '<div class="rec-note">No history yet.</div>'; return; }
+  box.innerHTML = EVENTS.map(function (e) {
+    return '<div class="ev"><span class="ev-day">' + esc(dayText(e.created_at)) + '</span><span>' +
+      esc(flDeals.util.eventWords(e)) + '</span></div>';
+  }).join('');
+}
+
+function recordNote() {
+  if (!RECORD || !window.flDeals || !flDeals.util) return '';
+  var s = flDeals.util.bandsWords(RECORD.bands, { dscrRedBelow: DSCR_CAUTION });
+  if (RECORD.inputs && RECORD.inputs.ltv_basis === 'price') {
+    s += ' Loan to value is figured on the purchase price, because no market value is saved on the deal.';
+  }
+  if (LIQ && LIQ.coverageNote && (LIQ.notYetUsedBy || []).indexOf('underwrite') >= 0) s += ' ' + LIQ.coverageNote;
+  return s.trim();
+}
+
+function renderDiff() {
+  var box = byId('rec-diff'); if (!box) return;
+  var open = !!DEAL && OPEN_STAGES.indexOf(DEAL.stage) >= 0;
+  if (!(open && signedIn())) { box.style.display = 'none'; return; }
+  var changed = diffAnalysis(analysisFromFields(), DEAL.analysis);
+  var t = (byId('title').value || '').trim();
+  if (t && t !== (DEAL.address || '')) changed.unshift('address');
+  if (!changed.length) { box.style.display = 'none'; return; }
+  byId('rec-diff-txt').textContent = 'The saved verdict uses the numbers saved on the deal. What you have here is different: ' +
+    changed.join(', ') + '.';
+  box.style.display = '';
+}
+
+var VERDICT_CLASS = { good: 'green', marginal: 'yellow', skip: 'red' };
+function renderRecord() {
+  var st = byId('rec-status'); if (!st) return;
+  var authed = signedIn();
+  var stage = DEAL ? DEAL.stage : null;
+  var open = !!DEAL && OPEN_STAGES.indexOf(stage) >= 0;
+  if (!authed) st.textContent = 'Sign in to save this deal and see the saved verdict.';
+  else if (!DEAL_ID) st.textContent = 'Not saved as a deal yet. Save it to keep it in Your deals and get the server\'s verdict on it.';
+  else if (!DEAL) st.textContent = DEAL_ERR ? 'The saved deal could not be loaded. ' + DEAL_ERR + ' Reload the page to try again.' : 'Loading the saved deal…';
+  else st.textContent = 'Saved in Your deals · ' + stageWords(stage) + (DEAL.entity_code ? ' · ' + DEAL.entity_code : '') +
+    (DEAL.address ? ' · ' + DEAL.address : '');
+  show('rec-save-row', authed && !DEAL_ID);
+  var sb = byId('rec-save'); if (sb) sb.disabled = BUSY || !(byId('title').value || '').trim();
+
+  var vh = '';
+  if (DEAL_ID && DEAL && window.flDeals && flDeals.util) {
+    var rec = RECORD ? flDeals.util.readRecord(RECORD) : null;
+    if (rec) {
+      vh = '<div class="rec-head ' + esc(VERDICT_CLASS[rec.verdict] || 'gray') + '">Saved verdict: ' + esc(rec.verdictWords) + '</div>' +
+        '<div class="gates-grid">' + rec.gates.map(function (g) {
+          return '<div class="gate ' + esc(g.cls) + '" data-gate="' + esc(g.key) + '"><div class="gate-rule">' + esc(g.label) +
+            '</div><div class="gate-value">' + esc(g.valueText) + '</div><div class="gate-status">' + esc(g.statusWords) +
+            (g.thresholdText ? ' · line ' + esc(g.thresholdText) : '') + '</div>' +
+            (g.why ? '<div class="gate-why">' + esc(g.why) + '</div>' : '') + '</div>';
+        }).join('') + '</div>';
+    } else if (RECORD_ERR) {
+      vh = '<div class="rec-err">' + esc('The saved verdict could not be loaded. ' + RECORD_ERR) + '</div>';
+    } else {
+      vh = '<div class="rec-note">Loading the saved verdict…</div>';
+    }
+  }
+  byId('rec-verdict').innerHTML = vh;
+  byId('rec-bands').textContent = (DEAL && RECORD) ? recordNote() : '';
+  renderDiff();
+
+  show('rec-decide', authed && open);
+  var promoted = !!(DEAL && DEAL.decision && DEAL.decision.promoted_property_id);
+  var out = '';
+  if (DEAL && stage === 'won') {
+    out = promoted ? 'You marked this deal as bought, and it is in your properties.'
+                   : "You marked this deal as bought. Add it to your properties when you're ready.";
+  } else if (DEAL && stage === 'dead') {
+    var dec = DEAL.decision || {};
+    out = dec.outcome === 'passed'
+      ? 'You passed on this deal' + (dec.pass_reason ? ': ' + dec.pass_reason : '.')
+      : 'This deal was dropped.';
+  }
+  byId('rec-outcome').textContent = out;
+  show('rec-promote', authed && stage === 'won' && !promoted);
+  show('rec-undo', authed && stage === 'won' && !promoted);
+  show('rec-open-prop', authed && stage === 'won' && promoted);
+  show('rec-reopen', authed && stage === 'dead');
+  ['rec-won', 'rec-pass', 'rec-promote', 'rec-undo', 'rec-reopen', 'rec-push'].forEach(function (id) {
+    var b = byId(id); if (b) b.disabled = BUSY;
+  });
+  renderEvents();
+}
+
+// Save what is typed here as a new deal (explicit: the deal exists once the person asks for it).
+function createDeal() {
+  if (!signedIn()) { recMsg('Sign in to save this deal.'); return Promise.resolve(); }
+  var title = (byId('title').value || '').trim();
+  if (!title) { recMsg('Enter the address first, then save it as a deal.'); try { byId('title').focus(); } catch (e) {} return Promise.resolve(); }
+  if (BUSY || DEAL_ID) return Promise.resolve();
+  if (!(window.flDeals && flDeals.createX)) { recMsg('This page is missing a part and cannot save. Reload the page.'); return Promise.resolve(); }
+  var a = analysisFromFields(); a.entered_in = 'decider';
+  var body = { address: title, source: 'decider', stage: 'decider', analysis: a, decision: previewDecision() };
+  var ent = byId('entity').value; if (ent) body.entity_code = ent;
+  BUSY = true; renderRecord(); recMsg('Saving to your deals…');
+  return flDeals.createX(body).then(function (r) {
+    BUSY = false;
+    if (r && r.ok && r.data && r.data.id) {
+      adoptDeal(r.data, false);
+      recMsg('Saved to your deals.');
+      if (DEALS_CARD) DEALS_CARD.reload();
+      return;
+    }
+    recMsg('Not saved. ' + flDeals.message(r, 'create'));
+    renderRecord();
+  });
+}
+
+// Save the numbers typed here onto the deal (merged over what the deal holds), so the saved verdict uses them.
+function pushNumbers() {
+  if (!(DEAL_ID && DEAL) || BUSY) return Promise.resolve();
+  var prior = (DEAL.analysis && typeof DEAL.analysis === 'object') ? DEAL.analysis : {};
+  var body = { analysis: Object.assign({}, prior, analysisFromFields(), { at: new Date().toISOString(), edited_in: 'decider' }) };
+  var t = (byId('title').value || '').trim();
+  if (t && t !== (DEAL.address || '')) body.address = t;
+  var id = DEAL_ID;
+  BUSY = true; renderRecord(); recMsg('Saving these numbers to the deal…');
+  return flDeals.updateX(id, body).then(function (r) {
+    BUSY = false;
+    if (id !== DEAL_ID) return;
+    if (r && r.ok && r.data) {
+      DEAL = r.data; LAST_SENT = JSON.stringify(syncBody());
+      recMsg('The numbers are saved on the deal. The saved verdict below is figured from them.');
+      refreshRecord();
+      if (DEALS_CARD) DEALS_CARD.reload();
+    } else {
+      recMsg('The numbers were not saved. ' + flDeals.message(r, 'save'));
+    }
+    renderRecord();
+  });
+}
+
+function gateStatuses() {
+  var out = {};
+  if (RECORD && RECORD.gates) Object.keys(RECORD.gates).forEach(function (k) { out[k] = (RECORD.gates[k] || {}).status || null; });
+  return out;
+}
+var DONE_WORDS = {
+  won: "Marked as bought. Add it to your properties when you're ready.",
+  pass: 'You passed on this deal. It is under Dropped in Your deals.',
+  reopen: 'The deal is back in Deciding.'
+};
+// Record the decision on the deal: 'won' (We're buying it), 'pass' (Pass on it) or 'reopen' (back to deciding).
+// The server's verdict at that moment is kept with it; the preview never decides on its own.
+function decide(kind) {
+  if (!(DEAL_ID && DEAL) || BUSY) return Promise.resolve();
+  var now = new Date().toISOString(), rv = (RECORD && RECORD.verdict) || null, ask, extra, body;
+  if (kind === 'won') {
+    ask = 'Mark this deal as bought? It moves to Buying, and you can then add it to your properties.';
+    if (rv === 'skip') ask = 'The saved verdict says this deal breaks a rule. ' + ask;
+    else if (!rv) ask = 'There is no saved verdict for this deal yet. ' + ask;
+    extra = { outcome: 'won', decided_at: now, record_verdict: rv, record_gates: gateStatuses() };
+    body = { stage: 'won' };
+    if (rv) body.verdict = rv;
+  } else if (kind === 'pass') {
+    var reason = (byId('rec-pass-reason').value || '').trim();
+    ask = 'Pass on this deal? It moves to Dropped and stays in your list there.';
+    extra = { outcome: 'passed', pass_reason: reason || null, decided_at: now, record_verdict: rv, record_gates: gateStatuses() };
+    body = { stage: 'dead' };
+  } else {
+    ask = 'Look at this deal again? It moves back to Deciding.';
+    extra = { outcome: null, reopened_at: now };
+    body = { stage: 'decider' };
+  }
+  if (!window.confirm(ask)) return Promise.resolve();
+  if (_decT) { clearTimeout(_decT); _decT = null; }
+  body.decision = Object.assign({}, DEAL.decision || {}, previewDecision(), extra);
+  var id = DEAL_ID;
+  BUSY = true; renderRecord(); recMsg('Saving…');
+  return flDeals.updateX(id, body).then(function (r) {
+    BUSY = false;
+    if (id !== DEAL_ID) return;
+    if (r && r.ok && r.data) {
+      DEAL = r.data; LAST_SENT = JSON.stringify(syncBody());
+      if (kind === 'pass') byId('rec-pass-reason').value = '';
+      recMsg(DONE_WORDS[kind]);
+      if (DEALS_CARD) DEALS_CARD.reload();
+      loadEvents();
+    } else {
+      recMsg('Nothing was changed. ' + flDeals.message(r, kind));
+    }
+    renderRecord();
+  });
+}
+
+// A deal marked as bought becomes a property (POST /api/deals/{id}/promote), exactly once.
+function promote() {
+  if (!(DEAL_ID && DEAL) || BUSY) return Promise.resolve();
+  var id = DEAL_ID;
+  BUSY = true; renderRecord(); recMsg('Adding it to your properties…');
+  return flDeals.promote(id).then(function (r) {
+    BUSY = false;
+    if (id !== DEAL_ID) return;
+    if (r && r.ok && r.data) {
+      DEAL.decision = Object.assign({}, DEAL.decision || {}, { promoted_property_id: r.data.property_id });
+      recMsg('Added to your properties. Open the Property File to fill in the rest.');
+      if (DEALS_CARD) DEALS_CARD.reload();
+      loadEvents();
+      flDeals.getX(id).then(function (g) { if (g && g.ok && g.data && id === DEAL_ID) { DEAL = g.data; renderRecord(); } });
+    } else {
+      recMsg(flDeals.message(r, 'promote'));
+      // already added: read the deal again so the screen shows it as in your properties
+      if (r && r.status === 409) flDeals.getX(id).then(function (g) { if (g && g.ok && g.data && id === DEAL_ID) { DEAL = g.data; renderRecord(); } });
+    }
+    renderRecord();
+  });
+}
+
 // Wire up
 loadState();
 var __hadSavedDeal=false; try{ __hadSavedDeal=(window.FLState&&FLState.local) ? FLState.local(STORAGE_KEY)!=null : !!localStorage.getItem(STORAGE_KEY); }catch(e){} // capture BEFORE compute() saves (this person's copy, TD-264)
 function onEdit(){ DIRTY=true; compute(); }
 FIELDS.forEach(f => { const el = document.getElementById(f); if (el) el.addEventListener('input', onEdit); el && el.addEventListener('change', onEdit); });
+byId('btn-export').addEventListener('click', exportMarkdown);
+byId('btn-reset').addEventListener('click', resetAll);
+byId('nav-finder').addEventListener('click', function () { flOpen('deal-finder'); });
+byId('nav-analyzer').addEventListener('click', function () { flOpen('deal-analyzer'); });
+byId('carry-open-analyzer').addEventListener('click', function () { flOpen('deal-analyzer'); });
+byId('verdict-next').addEventListener('click', function () { flOpen('legal'); });
+byId('rec-save').addEventListener('click', function () { createDeal(); });
+byId('rec-push').addEventListener('click', function () { pushNumbers(); });
+byId('rec-won').addEventListener('click', function () { decide('won'); });
+byId('rec-pass').addEventListener('click', function () { decide('pass'); });
+byId('rec-undo').addEventListener('click', function () { decide('reopen'); });
+byId('rec-reopen').addEventListener('click', function () { decide('reopen'); });
+byId('rec-promote').addEventListener('click', function () { promote(); });
+byId('rec-open-prop').addEventListener('click', function () { flOpen('property-file'); });
+byId('title').addEventListener('input', function () { var sb = byId('rec-save'); if (sb) sb.disabled = BUSY || !(byId('title').value || '').trim(); });
 compute();
+renderRecord();
+if (window.FLDealsList) DEALS_CARD = FLDealsList.mount({
+  host: '#deals-host',
+  emptyText: 'No deals yet. Save the deal below, or start one in the Deal Finder.',
+  onOpen: function (deal) {
+    if (DIRTY && !DEAL_ID && (byId('title').value || '').trim() &&
+        !window.confirm('Open this deal? What you typed here is not saved as a deal and will be replaced.')) return;
+    if (DIRTY && DEAL && String(deal.id) !== DEAL_ID && diffAnalysis(analysisFromFields(), DEAL.analysis).length &&
+        !window.confirm('Open this deal? The numbers you changed here are not saved on the deal you have open.')) return;
+    adoptDeal(deal, true);
+    recMsg('');
+  },
+  // the card changed the open deal (Drop) or the list is newer than what this page holds: take the newer row
+  onChange: function (list) {
+    if (!DEAL) return;
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i];
+      if (String(d.id) === DEAL_ID && d.updated_at && (!DEAL.updated_at || String(d.updated_at) > String(DEAL.updated_at))) {
+        DEAL = d; renderRecord(); loadEvents(); break;
+      }
+    }
+  }
+});
 
 // Part B: server-first draft hydration. The synchronous loadState() above painted the LS cache;
 // the server copy (key 'screener_draft') wins over it unless the user has already typed.
@@ -625,30 +1268,27 @@ compute();
         const state = r.value;
         primeEntity(state.entity);
         FIELDS.forEach(f => { const el = document.getElementById(f); if (el && state[f] !== undefined) el.value = state[f]; });
+        DRAFT_DEAL = (typeof state._deal_id === 'string' && UUID_RE.test(state._deal_id)) ? state._deal_id : null;
       }
     }
     HYDRATED = true;
     var sub = document.getElementById('hdr-sub');
-    if (sub) sub.textContent = 'Auto-underwrite against Capital Rules · ' +
+    if (sub) sub.textContent = 'Checks a deal against your Capital Rules · ' +
       ((window.flApi && flApi.authed && flApi.authed()) ? 'Draft saved to your account' : 'Draft saved on this device — sign in to keep it');
     compute();
-    analyzerCarry();
+    var want = requestedDeal();
+    if (want.id) loadDeal(want.id);
+    else {
+      if (want.bad) recMsg("That link doesn't point to a deal. Open one from Your deals instead.");
+      analyzerCarry();
+      // the kept draft is a draft of a saved deal: work on that deal again (the draft's numbers stay on screen,
+      // and any that differ from the saved deal are pointed out), so it is never saved as a second deal
+      if (!DEAL_ID && DRAFT_DEAL) attachDeal(DRAFT_DEAL);
+    }
     loadEntities();
+    loadLiquidity();
+    renderRecord();
   });
-
-// --- Backend sync: PATCH the decision to /api/deals when signed in (else no-op) ---
-var DEAL_ID=null, _decT=null;
-function syncDecision(){
-  if(!(DEAL_ID && window.flDeals && window.flApi && flApi.authed())) return;
-  if(_decT) clearTimeout(_decT);
-  _decT=setTimeout(function(){
-    var cls=((document.getElementById('verdict')||{}).className)||'';
-    var kls=cls.indexOf('green')>=0?'good':(cls.indexOf('yellow')>=0?'marginal':(cls.indexOf('red')>=0?'skip':null));
-    var headline=((document.getElementById('verdict-headline')||{}).textContent)||'';
-    var reasons=((document.getElementById('verdict-reasons')||{}).textContent)||'';
-    flDeals.update(DEAL_ID, {decision:{headline:headline, reasons:reasons, klass:cls}, verdict:kls, stage:'decider'});
-  }, 1200);
-}
 
 // --- Carry-in from the Deal Analyzer: map its published result (fl_deal_analysis_v1) into the Decider's fields ---
 function applyAnalysis(a){
@@ -667,6 +1307,11 @@ function applyAnalysis(a){
   set('opex', a.opexMonthly!=null?Math.round(a.opexMonthly):null);
   set('debt', a.debtMonthly!=null?Math.round(a.debtMonthly):null);
   set('liq-out', a.cashIn!=null?Math.round(a.cashIn):null);
+  // the Decider's own figures, when a deal saved from here carries them
+  set('asking', a.asking!=null?Math.round(a.asking):null);
+  set('reserves', a.reserves!=null?Math.round(a.reserves):null);
+  set('year-built', a.yearBuilt!=null?a.yearBuilt:null);
+  if(a.propType) set('type', a.propType);
   compute();
 }
 function analyzerCarry(){
@@ -674,7 +1319,6 @@ function analyzerCarry(){
   // The Analyzer marks its record not ready while its deal has no price or rent: an empty
   // analysis carries nothing in, and its deal id is not adopted (no decision is patched onto it).
   if(!a || a.ready===false) return;
-  DEAL_ID = a.deal_id || null;
   var bn=document.getElementById('analyzer-carry'), tx=document.getElementById('analyzer-carry-txt');
   if(bn&&tx){
     var parts=[]; if(a.address)parts.push(a.address); if(a.price!=null)parts.push('$'+Math.round(a.price).toLocaleString());
@@ -682,9 +1326,16 @@ function analyzerCarry(){
     tx.textContent=parts.join(' · ')+(m.length?(' — '+m.join(', ')):'');
     bn.style.display='block';
   }
+  // Loading the carry (by the button, or on a first visit) works on the Analyzer's deal: its id is adopted only then,
+  // so a draft of a different deal kept on this page is never saved onto it.
+  function take(){
+    var id=a.deal_id||null;
+    if(typeof attachDeal==='function') attachDeal(id); else DEAL_ID=id;
+    applyAnalysis(a);
+  }
   var btn=document.getElementById('analyzer-carry-load');
-  if(btn) btn.addEventListener('click', function(){ applyAnalysis(a); });
-  if(!__hadSavedDeal) applyAnalysis(a); // first visit (no saved deal anywhere) with a carried analysis -> load it automatically
+  if(btn) btn.addEventListener('click', take);
+  if(!__hadSavedDeal) take(); // first visit (no saved deal anywhere) with a carried analysis -> load it automatically
 }
 </script>
 </body>
