@@ -43,7 +43,8 @@
 /* WATCHLIST SCREEN (W2-01). One read, GET /api/watchlist, drawn grouped: whole portfolio, by company, by
    property, deals. The server bands every entry from the dashboard's own math; nothing here re-derives a line
    or reads a threshold from the browser. Signed out, refused, unreachable and "needs a database update" each say
-   so in plain words, and draw no list. */
+   so in plain words, and draw no list. An answer with no company in view also reads GET /api/me, to say which of
+   "you were given no company" and "there are none yet" fits. */
 (function(){
   'use strict';
   var O = window.flOverview, esc = O.esc, LOADING = false;
@@ -72,10 +73,13 @@
         return;
       }
       showState('');
-      var out = O.renderWatchlist(r.data);
-      $('wl-summary').innerHTML = out.summary;
-      $('wl-groups').innerHTML = out.body;
-      applyViewCfg(viewOps);
+      // no company in view: who is asking decides the words (GET /api/me, read only then)
+      return O.whoFor(r.data).then(function(who){
+        var out = O.renderWatchlist(r.data, who);
+        $('wl-summary').innerHTML = out.summary;
+        $('wl-groups').innerHTML = out.body;
+        applyViewCfg(viewOps);
+      });
     });
   }
   window.__wlLoad = load;   // for the board test

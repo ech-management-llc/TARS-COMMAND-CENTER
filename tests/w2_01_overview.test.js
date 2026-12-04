@@ -4,9 +4,11 @@
 
      1. systemRows / systemOverall (shared/fl-api-overview.js) on canned GET /api/connections/status answers:
         each row's state and words, each row linking to the tile that owns it, stale bank activity, a dead
-        database, a missing database update, a sign-in with no business, the platform account.
+        database, a missing database update, a sign-in with no business, the platform account (its keys
+        read, never "working" blind).
      2. renderCapitalRules on canned GET /api/dashboard/scoped answers: value, line, room and a "what moves
-        this" line per rule; the roll-up word; which lines are in use; nothing reads as a pass it isn't.
+        this" line per rule; the roll-up word; which lines are in use; nothing reads as a pass it isn't;
+        figures next to the line shown finely enough to tell apart; no company in view in its own words.
      3. Both pages in a small DOM with a fake API: signed out asks nothing; a 200 draws; refusals, a missing
         server update and an unreachable server say so; a row's button opens its tile.
    Made-up data only. */
@@ -118,9 +120,34 @@ section('1. SYSTEM rows');
   // the platform account
   const gen = Object.assign({}, nobiz, { mail_sender: { configured: true, sending_on: false }, switches: {}, host: { plaid_env: 'sandbox' } });
   r = byId(O.systemRows(gen, NOW));
-  eq([r.host.state, r.host.open[0]], ['ok', 'system-requirements'], 'platform keys row links to System Requirements');
+  eq([r.host.state, r.host.open[0]], ['unknown', 'system-requirements'], 'a host block naming no key is "can\'t check", and links to System Requirements');
   eq(r.switches.note, 'Every feature switch is on.', 'an empty switch map');
   eq(r.mail.note, 'Set up, but sending is switched off on the server.', 'mail set up, sending off');
+
+  // C-5: the platform keys row reads the keys, never "working" blind
+  const NO_KEYS = { plaid_env: 'sandbox', anthropic_key_set: false, mail_key_set: false, stripe_mode: 'none', stripe_webhook_secret_set: false,
+    twilio_platform_set: false, sms_encryption_key_set: false, sms_signing_key_set: false, google_oauth_set: false, signup_code_set: false,
+    github_app_set: false, security_switches: {} };
+  const genBare = Object.assign({}, nobiz, { mail_sender: { configured: false, sending_on: false }, switches: {}, host: NO_KEYS });
+  const bareRows = O.systemRows(genBare, NOW);
+  r = byId(bareRows);
+  eq(r.host.state, 'attention', 'every key missing: the platform keys need attention');
+  ok(/^Not set on the server: billing key, AI key, email key,/.test(r.host.note) && /GitHub app\./.test(r.host.note) && /Bank links run in test mode\./.test(r.host.note), 'the missing keys are named (' + r.host.note + ')');
+  const bare = O.systemOverall(bareRows);
+  ok(bare.word !== 'Everything checked is working' && /Platform keys/.test(bare.sub), 'missing keys never roll up to "everything checked is working" (' + bare.word + ': ' + bare.sub + ')');
+  const ALL_KEYS = {};
+  Object.keys(NO_KEYS).forEach((k) => { ALL_KEYS[k] = NO_KEYS[k] === false ? true : NO_KEYS[k]; });
+  Object.assign(ALL_KEYS, { stripe_mode: 'live', plaid_env: 'production' });
+  eq([O.hostRow(ALL_KEYS).state, O.hostRow(ALL_KEYS).note], ['ok', 'Every platform key the server checks is set.'], 'every key set: working');
+  const oneOff = Object.assign({}, ALL_KEYS, { github_app_set: false });
+  eq([O.hostRow(oneOff).state, O.hostRow(oneOff).note], ['attention', 'Not set on the server: GitHub app.'], 'one key missing: named');
+  const oddBilling = Object.assign({}, ALL_KEYS, { stripe_mode: 'unknown' });
+  eq(O.hostRow(oddBilling).state, 'attention', 'a billing key of an unknown kind needs attention');
+  ok(/not a kind the server recognises/.test(O.hostRow(oddBilling).note), 'and says so');
+  ok(/Billing runs in test mode\./.test(O.hostRow(Object.assign({}, ALL_KEYS, { stripe_mode: 'test' })).note), 'test billing is said');
+  eq(O.hostRow({}).state, 'unknown', 'an empty host block: can\'t check');
+  const hostHtml = O.renderSystem(genBare, NOW).list;
+  ok(hostHtml.indexOf('sk_') < 0 && /data-row="host" data-state="attention"/.test(hostHtml), 'the row is drawn as needing attention, with names only');
 
   // nothing checked at all
   eq(O.systemOverall([{ state: 'unknown', name: 'x' }]).word, "Can't tell yet", 'nothing checked: can\'t tell, never "working"');
@@ -188,6 +215,38 @@ function cardText(html, rule) {
   const evil = '<img src=x onerror="alert(1)">';
   const ev = O.renderCapitalRules(Object.assign({}, DASH, { capital_rule_settings: { source: 'default', detail: evil, coverage_note: evil } }));
   ok(ev.notes.indexOf('<img') < 0 && ev.notes.indexOf('&lt;img') >= 0, 'server sentences are escaped');
+
+  // C-4: next to the line the figures are shown finely enough to tell apart
+  const near = O.renderCapitalRules({ capital_rules: {
+    ltv: { value: 0.6504, threshold: 0.65, status: 'RED', headroom: -0.0004 },
+    dscr: { value: 1.254, threshold: 1.25, status: 'GREEN', headroom: 0.004 },
+    liquidity: { value: 499999.6, threshold: 500000, status: 'YELLOW', headroom: -0.4 },
+    per_door: { value: 299.6, threshold: 300, status: 'RED', headroom: -0.4 } } });
+  const nl = cardText(near.rules, 'ltv'), nd = cardText(near.rules, 'dscr'), nq = cardText(near.rules, 'liquidity'), np = cardText(near.rules, 'per_door');
+  ok(/NOW65\.04%/.test(nl) && /ceiling 65%/.test(nl) && /ROOM0\.04 points over the ceiling/.test(nl), 'LTV a hair over: 65.04%, 0.04 points over (' + nl + ')');
+  ok(/NOW1\.254×/.test(nd) && /0\.004× above the floor/.test(nd), 'DSCR a hair above: three decimals (' + nd + ')');
+  ok(/NOW\$499,999\.60/.test(nq) && /reserve \$500,000\.00/.test(nq) && /\$0\.40 short of the reserve/.test(nq), 'liquidity 40 cents short (' + nq + ')');
+  ok(/NOW\$299\.60 per door a month/.test(np) && /floor \$300\.00 per door a month/.test(np) && /\$0\.40 below the floor/.test(np), 'per door 40 cents below (' + np + ')');
+  [nl, nd, nq, np].forEach((t) => ok(!/ROOM(0 points|\$0 |0\.00×)/.test(t), 'no rule near its line reads a room of zero (' + t + ')'));
+  eq(O.headroomText('ltv', 0), 'right at the ceiling', 'a headroom of exactly 0 is "right at" the line');
+  eq(O.headroomText('per_door', 0), 'right at the floor', 'per door exactly at its floor');
+  eq([O.figure('ltv', 0.56, 0.09), O.figure('per_door', 450, 150), O.headroomText('liquidity', -380000)], ['56%', '$450 per door a month', '$380,000 short of the reserve'], 'away from the line the usual rounding stays');
+
+  // C-6: no company in view is not "missing in Portfolio Facts"
+  const EMPTY = { scope: { global: false, entity_codes: [] }, week_of: '2026-11-27', capital_rules: {
+    ltv: { status: 'UNKNOWN', value: null, threshold: 0.65, headroom: null }, dscr: { status: 'UNKNOWN', value: null, threshold: 1.25, headroom: null },
+    liquidity: { status: 'UNKNOWN', value: null, threshold: 500000, headroom: null }, per_door: { status: 'UNKNOWN', value: null, threshold: 300, headroom: null } },
+    data_freshness: { portfolio_facts: { last_export: null } } };
+  ok(O.noCompanies(EMPTY) && !O.noCompanies(DASH) && !O.noCompanies({ scope: { entity_codes: [], filtered: true } }), 'no company in view is told apart (a filter that leaves none is not it)');
+  const member = O.renderCapitalRules(EMPTY, { role: 'user', is_genesis: false, entity_codes: [] });
+  const mt = textOf(member.head + member.rules + member.notes);
+  ok(mt.indexOf("You don't have access to any companies yet.") >= 0 && mt.indexOf('Ask the owner of this account to give you access.') >= 0, 'a member with no company: the frozen wording (' + mt + ')');
+  ok(!/Portfolio Facts|No figures yet|bank/i.test(mt) && member.rules === '' && member.none === true, 'no per-rule "missing" reasons and no fix buttons');
+  const owner = textOf(O.renderCapitalRules(EMPTY, { role: 'owner', is_genesis: false }).head);
+  ok(/No companies are in view for you yet/.test(owner) && owner.indexOf("You don't have access") < 0, 'an owner with no company: no ask-the-owner words (' + owner + ')');
+  const unread = textOf(O.renderCapitalRules(EMPTY, null).head);
+  ok(/No companies are in view for you yet/.test(unread), 'who is asking unknown: words that claim neither');
+  ok(/on the platform yet/.test(textOf(O.renderCapitalRules(EMPTY, { role: 'genesis', is_genesis: true }).head)), 'the platform account with no company anywhere');
 }
 
 // ── 3. the pages ─────────────────────────────────────────────────────────────────────────
@@ -257,6 +316,24 @@ async function pages() {
   ok(/week ending Nov 27, 2026/.test(p.doc.getElementById('cr-state').textContent), 'Financial Health: the week said');
   p.doc.querySelector('[data-rule="ltv"] [data-open]').click();
   eq(p.posted.filter((x) => x.msg.type === 'tcc:open-layer').map((x) => x.msg.layer), ['portfolio-facts'], 'Financial Health: LTV opens Portfolio Facts');
+
+  // C-6: no company in view -> GET /api/me decides the words; a normal answer never asks it
+  const EMPTY_DASH = { scope: { global: false, entity_codes: [] }, week_of: '2026-11-27', capital_rules: {
+    ltv: { status: 'UNKNOWN' }, dscr: { status: 'UNKNOWN' }, liquidity: { status: 'UNKNOWN' }, per_door: { status: 'UNKNOWN' } } };
+  p = makePage(CR_PAGE, { signedIn: true, api: (m, pth) => (pth === '/api/dashboard/scoped' ? { ok: true, status: 200, data: EMPTY_DASH }
+    : pth === '/api/me' ? { ok: true, status: 200, data: { role: 'user', is_genesis: false, entity_codes: [] } } : { ok: false, status: 404, data: null }) });
+  await settle();
+  eq(p.calls.map((c) => c.method + ' ' + c.path), ['GET /api/dashboard/scoped', 'GET /api/me'], 'Financial Health, no company in view: asks who is asking');
+  const nh = p.doc.getElementById('cr-head').textContent;
+  ok(nh.indexOf("You don't have access to any companies yet.") >= 0 && nh.indexOf('Ask the owner of this account to give you access.') >= 0, 'Financial Health: a member with no company gets the frozen wording');
+  eq(p.doc.querySelectorAll('.cr-rule').length, 0, 'Financial Health: no per-rule cards blaming Portfolio Facts');
+  ok(!/week ending/.test(p.doc.getElementById('cr-state').textContent), 'Financial Health: no week claimed for figures that are not there');
+  p = makePage(CR_PAGE, { signedIn: true, api: (m, pth) => (pth === '/api/dashboard/scoped' ? { ok: true, status: 200, data: EMPTY_DASH } : { ok: false, status: 0, data: null }) });
+  await settle();
+  ok(/No companies are in view for you yet/.test(p.doc.getElementById('cr-head').textContent), 'Financial Health: who is asking unreadable -> words that claim neither');
+  p = makePage(CR_PAGE, { signedIn: true, api: (m, pth) => (pth === '/api/dashboard/scoped' ? { ok: true, status: 200, data: Object.assign({ scope: { global: false, entity_codes: ['RIVERGATE_HOLD'] } }, DASH) } : { ok: false, status: 404, data: null }) });
+  await settle();
+  eq(p.calls.map((c) => c.path), ['/api/dashboard/scoped'], 'Financial Health with companies in view: one read, no /api/me');
 
   p = makePage(CR_PAGE, { signedIn: true, api: () => ({ ok: false, status: 403, data: { detail: "sensitive financials require the 'financials_sensitive' clearance" } }) });
   await settle();

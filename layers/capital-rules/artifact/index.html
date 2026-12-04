@@ -42,7 +42,9 @@
 <script>
 /* FINANCIAL HEALTH SCREEN (W2-01). One read, GET /api/dashboard/scoped: the four capital rules with value,
    line, room and a plain "what moves this" line each, plus which lines are in use (the account's own or the
-   standard ones) and how fresh the figures are. Nothing is computed here; every band is the server's. */
+   standard ones) and how fresh the figures are. Nothing is computed here; every band is the server's. An answer
+   with no company in view also reads GET /api/me, to say which of "you were given no company" and "there are none
+   yet" fits, instead of four "missing in Portfolio Facts" reasons. */
 (function(){
   'use strict';
   var O = window.flOverview, LOADING = false;
@@ -70,12 +72,15 @@
         setState(O.errorWords(r, 'the capital rules'), true);
         return;
       }
-      var out = O.renderCapitalRules(r.data);
-      $('cr-head').innerHTML = out.head;
-      $('cr-rules').innerHTML = out.rules;
-      $('cr-notes').innerHTML = out.notes;
-      setState('Checked with the server just now' + (r.data.week_of ? ' (figures for the week ending ' + O.niceDate(r.data.week_of) + ')' : '') + '.', true);
-      applyViewCfg(viewOps);
+      // no company in view: who is asking decides the words (GET /api/me, read only then)
+      return O.whoFor(r.data).then(function(who){
+        var out = O.renderCapitalRules(r.data, who);
+        $('cr-head').innerHTML = out.head;
+        $('cr-rules').innerHTML = out.rules;
+        $('cr-notes').innerHTML = out.notes;
+        setState('Checked with the server just now' + (r.data.week_of && !out.none ? ' (figures for the week ending ' + O.niceDate(r.data.week_of) + ')' : '') + '.', true);
+        applyViewCfg(viewOps);
+      });
     });
   }
   window.__crLoad = load;   // for the board test

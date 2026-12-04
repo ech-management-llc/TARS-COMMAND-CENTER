@@ -160,6 +160,58 @@ section('2. renderWatchlist');
   const allUnk = O.renderWatchlist({ entries: ['ltv', 'dscr', 'liquidity', 'per_door'].map((r) => ({ kind: 'portfolio_rule', rule: r, status: 'UNKNOWN', value: null, headroom: null })),
     counts: { unknown: 4 }, properties: { available: true, checked: 0 } });
   ok(!/b-green|Within the rule|Nothing to watch/.test(allUnk.summary + allUnk.body), 'all-unknown never shows a pass');
+
+  // C-2: an unmeasured property names no basis it was never measured on
+  const UNK_PROPS = [
+    { kind: 'property', rule: 'ltv', status: 'UNKNOWN', threshold: 0.65, label: 'Property LTV (original loan / current value)', basis: null, missing: ['no_loan'], reason: 'No loan record you can see names this property.' },
+    { kind: 'property', rule: 'ltv', status: 'UNKNOWN', threshold: 0.65, label: 'Property LTV (original loan / current value)', basis: null, missing: ['loan_unreadable'], reason: 'A loan amount on this property could not be read.' },
+    { kind: 'property', rule: 'ltv', status: 'UNKNOWN', threshold: 0.65, label: 'Property LTV (loan balance / current value)', basis: 'current_balance', loan_total: 50000, market_value: null, missing: ['market_value'], reason: 'No current value is on file for this property.' },
+    { kind: 'property', rule: 'ltv', status: 'UNKNOWN', threshold: 0.65, label: 'Property LTV', basis: null, missing: ['no_loan'], reason: 'x' },
+  ];
+  UNK_PROPS.forEach((p, i) => {
+    const t = textOf(O.entryHtml(p));
+    ok(!/Measured as/.test(t), 'unmeasured property ' + i + ' never says "Measured as" (' + t + ')');
+    ok(/Can't measure yet/.test(t) && t.indexOf(p.reason) >= 0, 'unmeasured property ' + i + ' says it can\'t be measured and why');
+  });
+  // C-3, board side: no loan-over-value line beside "no value" — a $0 value is never printed as a measure
+  const zero = textOf(O.entryHtml({ kind: 'property', rule: 'ltv', status: 'UNKNOWN', threshold: 0.65, label: 'Property LTV', basis: null, loan_total: 140000, market_value: 0,
+    missing: ['market_value'], reason: 'The current value on file for this property is $0 or less, so loan-to-value cannot be worked out.' }));
+  ok(!/Loans \$140,000 over a current value of \$0/.test(zero) && !/Measured as/.test(zero), 'a property valued at 0 shows no "Loans over a current value of $0" line (' + zero + ')');
+  ok(/\$0 or less/.test(zero), 'and carries the server reason for the zero value');
+
+  // C-4: a company or property a hair over the line never reads "0 points over"
+  const hair = textOf(O.entryHtml({ kind: 'entity_rule', entity_code: 'RIVERGATE_HOLD', rule: 'ltv', status: 'RED', value: 0.6504, threshold: 0.65, headroom: -0.0004 }));
+  ok(/65\.04% · ceiling 65% · 0\.04 points over the ceiling/.test(hair) && !/\b0 points/.test(hair), 'LTV 0.04 points over is said (' + hair + ')');
+  const hairP = textOf(O.entryHtml({ kind: 'property', rule: 'ltv', status: 'YELLOW', value: 0.65, threshold: 0.65, headroom: 0, label: 'Property LTV (loan balance / current value)',
+    basis: 'current_balance', loan_total: 130000, market_value: 200000, missing: [] }));
+  ok(/65% · ceiling 65% · right at the ceiling/.test(hairP), 'a property exactly at the ceiling is "right at the ceiling" (' + hairP + ')');
+  const door = textOf(O.entryHtml({ kind: 'entity_rule', entity_code: 'RIVERGATE_HOLD', rule: 'per_door', status: 'RED', value: 299.6, threshold: 300, headroom: -0.4 }));
+  ok(/\$299\.60 per door a month · floor \$300\.00 per door a month · \$0\.40 below the floor/.test(door), 'per door 40 cents below is said (' + door + ')');
+
+  // S-1: a member's property figures say they count only the loans she can see
+  const memberAnswer = { entries: [], counts: { red: 0, yellow: 0, unknown: 0, total: 0 },
+    properties: { available: true, checked: 2, within_rules: 2, listed: 0, covers: 'loans_you_can_see' } };
+  const mw = O.renderWatchlist(memberAnswer);
+  ok(/2 properties checked, 2 within the rules, counting only the loans you can see\./.test(textOf(mw.summary)), 'the property line says it counts only the loans she can see (' + textOf(mw.summary) + ')');
+  ok(/No property is outside the rules or unmeasured on the loans you can see\./.test(textOf(mw.body)), 'the empty property group says "on the loans you can see"');
+  ok(!/No property is outside the rules or unmeasured\./.test(textOf(mw.body)), 'and never the unqualified sentence');
+  const ownerW = O.renderWatchlist(Object.assign({}, memberAnswer, { properties: Object.assign({}, memberAnswer.properties, { covers: 'all_loans' }) }));
+  ok(!/loans you can see/.test(textOf(ownerW.summary + ownerW.body)), 'an owner\'s whole-picture answer carries no such words');
+  const memberRow = textOf(O.entryHtml(Object.assign({}, MIXED.entries[1], { covers: 'loans_you_can_see' })));
+  ok(/Counts only the loans you can see\./.test(memberRow), 'a member\'s listed property says its figure counts only the loans she can see');
+  ok(!/Counts only the loans/.test(textOf(O.entryHtml(MIXED.entries[1]))), 'an owner\'s row does not');
+
+  // C-6: no company in view — not "missing in Portfolio Facts"
+  const NONE = { scope: { entity_codes: [] }, week_of: '2026-11-27',
+    entries: ['ltv', 'dscr', 'liquidity', 'per_door'].map((r) => ({ kind: 'portfolio_rule', rule: r, status: 'UNKNOWN', value: null, headroom: null })),
+    properties: { available: true, checked: 0, within_rules: 0, listed: 0, covers: 'all_loans' }, counts: { unknown: 4, total: 4 } };
+  const nw = O.renderWatchlist(NONE, { role: 'owner', is_genesis: false });
+  const nwt = textOf(nw.summary + nw.body);
+  ok(/No companies in view/.test(nwt) && /No companies are in view for you yet/.test(nwt), 'an owner with no company is told so (' + nwt + ')');
+  ok(!/Portfolio Facts|No bank account|WHOLE PORTFOLIO|items to watch/.test(nwt) && !/data-open="portfolio-facts"/.test(nw.body), 'no per-rule "missing" rows or fixes for rules there is nothing to measure for');
+  const nm = textOf(O.renderWatchlist(NONE, { role: 'user', is_genesis: false }).summary);
+  ok(nm.indexOf("You don't have access to any companies yet.") >= 0 && nm.indexOf('Ask the owner of this account to give you access.') >= 0, 'a member: the frozen wording');
+  ok(!/No companies in view/.test(textOf(O.renderWatchlist(MIXED).summary)), 'an answer with companies in view is unchanged');
 }
 
 // ── 3. the page in a small DOM ───────────────────────────────────────────────────────────
@@ -217,6 +269,18 @@ async function page() {
   fix.click();
   eq(p.posted.map((x) => [x.msg.type, x.msg.layer, x.origin]).filter((x) => x[0] === 'tcc:open-layer'),
     [['tcc:open-layer', 'accounts-banking', 'https://board.test']], 'the fix button opens Accounts, posted to the board\'s own origin');
+
+  // a normal answer never asks who is asking
+  eq(p.calls.filter((c) => c.path === '/api/me').length, 0, 'companies in view: no /api/me read');
+  // C-6: no company in view -> GET /api/me picks the words
+  const NONE_ANSWER = { scope: { entity_codes: [] }, entries: [{ kind: 'portfolio_rule', rule: 'ltv', status: 'UNKNOWN', value: null, headroom: null }],
+    properties: { available: true, checked: 0 }, counts: { unknown: 1, total: 1 } };
+  p = makePage({ signedIn: true, api: (m, pth) => (pth === '/api/watchlist' ? { ok: true, status: 200, data: NONE_ANSWER }
+    : pth === '/api/me' ? { ok: true, status: 200, data: { role: 'owner', is_genesis: false, entity_codes: [] } } : { ok: false, status: 404, data: null }) });
+  await settle();
+  eq(p.calls.map((c) => c.method + ' ' + c.path), ['GET /api/watchlist', 'GET /api/me'], 'no company in view: asks who is asking');
+  ok(/No companies are in view for you yet/.test(p.doc.getElementById('wl-summary').textContent), 'an owner with no company is told so on the page');
+  eq(p.doc.querySelectorAll('[data-kind="portfolio_rule"]').length, 0, 'no portfolio rows blaming Portfolio Facts');
 
   // the frozen no-access words
   p = makePage({ signedIn: true, api: () => ({ ok: false, status: 403, data: { detail: 'No entity access granted' } }) });

@@ -12,6 +12,8 @@
      flOverview.watchlist()     GET /api/watchlist
      flOverview.connections()   GET /api/connections/status
      flOverview.dashboard()     GET /api/dashboard/scoped
+     flOverview.me()            GET /api/me — read only when an answer has no company in view
+                                (whoFor), to pick the words for that case
 
    Pure helpers (no DOM; run by tests/watchlist.test.js and tests/w2_01_overview.test.js): esc,
    number formats, plain error words, and the HTML builders for each screen. Every value that
@@ -31,14 +33,32 @@
     });
   }
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
-  function money(v) {
+  // fine = true shows cents: used next to the line, where whole dollars would hide the gap
+  function money(v, fine) {
+    if (fine) {
+      var c = Math.round(Math.abs(v) * 100) / 100;
+      return (v < 0 && c ? '-$' : '$') + c.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
     var n = Math.round(v);
     return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US');
   }
   function trim1(x) { return x.toFixed(1).replace(/\.0$/, ''); }
-  function pct(v) { return trim1(v * 100) + '%'; }
-  function points(v) { var p = trim1(Math.abs(v) * 100); return p + (p === '1' ? ' point' : ' points'); }
-  function times(v) { return (Math.round(v * 100) / 100).toFixed(2) + '×'; }
+  function trim2(x) { return x.toFixed(2).replace(/\.?0+$/, ''); }
+  // fine = true keeps two decimals of a percent (the server keeps four decimals of a ratio)
+  function pct(v, fine) { return (fine ? trim2(v * 100) : trim1(v * 100)) + '%'; }
+  function points(v, fine) { var p = fine ? trim2(Math.abs(v) * 100) : trim1(Math.abs(v) * 100); return p + (p === '1' ? ' point' : ' points'); }
+  function times(v, fine) { return fine ? (Math.round(v * 1000) / 1000).toFixed(3) + '×' : (Math.round(v * 100) / 100).toFixed(2) + '×'; }
+  // Is a figure so close to its line that the usual rounding would hide the gap ("65% · ceiling
+  // 65% · 0 points over")? Then the value and the room are shown finer. Decided by the headroom
+  // the server sent, so a value and its room are always shown at the same precision.
+  function nearLine(rule, h) {
+    if (!isNum(h) || h === 0) return false;
+    var a = Math.abs(h);
+    if (rule === 'ltv') return a < 0.001;
+    if (rule === 'dscr') return a < 0.01;
+    if (rule === 'liquidity' || rule === 'per_door') return a < 1;
+    return false;
+  }
   function niceDate(v) {
     if (!v) return '';
     var s = String(v);
@@ -89,32 +109,41 @@
   function statusOf(s) { return STATUS[s] || STATUS.UNKNOWN; }
   function ruleName(k) { return RULE_NAMES[k] || String(k || 'Rule'); }
 
-  // a measured figure for one rule; null -> an em dash (never a made-up zero)
-  function figure(rule, v) {
+  // a measured figure for one rule; null -> an em dash (never a made-up zero). h (optional) is
+  // the rule's headroom: next to the line the figure is shown finer, like its room.
+  function figure(rule, v, h) {
     if (!isNum(v)) return '—';
-    if (rule === 'ltv') return pct(v);
-    if (rule === 'dscr') return times(v);
-    if (rule === 'liquidity') return money(v);
-    if (rule === 'per_door') return money(v) + ' per door a month';
+    var fine = nearLine(rule, h);
+    if (rule === 'ltv') return pct(v, fine);
+    if (rule === 'dscr') return times(v, fine);
+    if (rule === 'liquidity') return money(v, fine);
+    if (rule === 'per_door') return money(v, fine) + ' per door a month';
     return String(v);
   }
-  function lineText(rule, t) {
+  // the line itself; h (optional) as for figure(), so value, line and room share a precision
+  function lineText(rule, t, h) {
     if (!isNum(t)) return '';
-    if (rule === 'ltv') return 'ceiling ' + pct(t);
-    if (rule === 'dscr') return 'floor ' + times(t);
-    if (rule === 'liquidity') return 'reserve ' + money(t);
-    if (rule === 'per_door') return 'floor ' + money(t) + ' per door a month';
+    var fine = nearLine(rule, h);
+    if (rule === 'ltv') return 'ceiling ' + pct(t, fine);
+    if (rule === 'dscr') return 'floor ' + times(t, fine);
+    if (rule === 'liquidity') return 'reserve ' + money(t, fine);
+    if (rule === 'per_door') return 'floor ' + money(t, fine) + ' per door a month';
     return String(t);
   }
   // headroom keeps the server's sign: LTV positive = room UNDER the ceiling; the others
   // positive = room ABOVE the floor or reserve
+  // A headroom of exactly 0 is "right at" the line (LTV at its ceiling is still within it).
   function headroomText(rule, h) {
     if (!isNum(h)) return '';
-    var up = h >= 0;
-    if (rule === 'ltv') return points(h) + (up ? ' under the ceiling' : ' over the ceiling');
-    if (rule === 'dscr') return times(Math.abs(h)) + (up ? ' above the floor' : ' below the floor');
-    if (rule === 'liquidity') return money(Math.abs(h)) + (up ? ' above the reserve' : ' short of the reserve');
-    if (rule === 'per_door') return money(Math.abs(h)) + (up ? ' above the floor' : ' below the floor');
+    var up = h >= 0, fine = nearLine(rule, h);
+    if (h === 0) {
+      return rule === 'ltv' ? 'right at the ceiling' : rule === 'liquidity' ? 'right at the reserve'
+        : (rule === 'dscr' || rule === 'per_door') ? 'right at the floor' : '';
+    }
+    if (rule === 'ltv') return points(h, fine) + (up ? ' under the ceiling' : ' over the ceiling');
+    if (rule === 'dscr') return times(Math.abs(h), fine) + (up ? ' above the floor' : ' below the floor');
+    if (rule === 'liquidity') return money(Math.abs(h), fine) + (up ? ' above the reserve' : ' short of the reserve');
+    if (rule === 'per_door') return money(Math.abs(h), fine) + (up ? ' above the floor' : ' below the floor');
     return '';
   }
 
@@ -130,6 +159,8 @@
     { kind: 'deal', title: 'DEALS IN PROGRESS' }
   ];
   var GATE_WORDS = { ltv: 'loan-to-value', dscr: 'loan coverage', cap_rate: 'cap rate', price: 'price' };
+  // a member's property figures count only the loans she can see (the server's `covers`)
+  var PARTIAL_LOANS = 'Counts only the loans you can see. A loan on this property filed where you have no access is not included.';
 
   // why a company or portfolio rule can't be measured, and where that gets fixed
   var RULE_UNKNOWN = {
@@ -174,20 +205,24 @@
       return lines;
     }
     var fig = [];
-    if (isNum(e.value)) fig.push(figure(e.rule, e.value));
-    var line = lineText(e.rule, e.threshold);
+    if (isNum(e.value)) fig.push(figure(e.rule, e.value, e.headroom));
+    var line = lineText(e.rule, e.threshold, e.headroom);
     if (line) fig.push(line);
     var room = headroomText(e.rule, e.headroom);
     if (room) fig.push(room);
     if (fig.length) lines.push(fig.join(' · '));
     if (e.kind === 'property') {
-      if (isNum(e.loan_total) && isNum(e.market_value)) {
+      // the loan-over-value line and the basis belong to a MEASURED property only: an unmeasured
+      // one was measured on nothing, and its reason says what is missing
+      var measured = e.status === 'RED' || e.status === 'YELLOW' || e.status === 'GREEN';
+      if (measured && isNum(e.loan_total) && isNum(e.market_value)) {
         lines.push('Loans ' + money(e.loan_total) + ' over a current value of ' + money(e.market_value) +
           (e.basis === 'original_loan' ? ' (' + plural(e.original_count || 0, 'loan') + ' counted at the original amount, which overstates what is owed once payments are made)' : '') + '.');
       }
-      var how = /\(([^)]+)\)\s*$/.exec(String(e.label || ''));
+      var how = measured ? /\(([^)]+)\)\s*$/.exec(String(e.label || '')) : null;
       if (how) lines.push('Measured as ' + how[1] + '.');
       if (e.status === 'UNKNOWN') lines.push(e.reason || 'This property cannot be measured yet.');
+      if (e.covers === 'loans_you_can_see') lines.push(PARTIAL_LOANS);
     } else if (e.status === 'UNKNOWN') {
       var u = RULE_UNKNOWN[e.rule];
       lines.push(u ? (e.kind === 'entity_rule' ? u.why.replace('on file', 'on file for this company') : u.why) : 'This rule cannot be measured yet.');
@@ -232,19 +267,42 @@
     }
     var n = isNum(p.checked) ? p.checked : 0;
     if (!n) return 'No properties are on file, so there are no property checks yet.';
-    return plural(n, 'property', 'properties') + ' checked' + (isNum(p.within_rules) ? ', ' + p.within_rules + ' within the rules' : '') + '.';
+    return plural(n, 'property', 'properties') + ' checked' + (isNum(p.within_rules) ? ', ' + p.within_rules + ' within the rules' : '') +
+      (p.covers === 'loans_you_can_see' ? ', counting only the loans you can see' : '') + '.';
   }
 
-  // the whole watchlist answer -> {summary, body} HTML
-  function renderWatchlist(data) {
+  // ── no company in view ────────────────────────────────────────────────────────────────────
+  // The server answers 200 with every rule UNKNOWN when no company is in view (an owner given no
+  // company, the owner of a new account, a member with the money clearance but no company). Those
+  // rules are not "missing in Portfolio Facts": there is nothing to measure. Which words fit depends
+  // on who is asking (GET /api/me: role), read only in this case; without that answer the words
+  // claim neither.
+  function noCompanies(data) {
+    var s = data && data.scope;
+    return !!(s && Array.isArray(s.entity_codes) && s.entity_codes.length === 0 && !s.filtered);
+  }
+  function noCompaniesText(who) {
+    if (who && who.is_genesis) return 'No companies are on the platform yet, so there are no figures to measure.';
+    if (who && who.role === 'user') return NO_ACCESS + ' ' + ASK_OWNER;
+    return 'No companies are in view for you yet, so there are no figures to measure. Figures show here for the companies you can see.';
+  }
+
+  // the whole watchlist answer -> {summary, body} HTML; who = GET /api/me's answer or null
+  function renderWatchlist(data, who) {
     data = data || {};
-    var entries = Array.isArray(data.entries) ? data.entries : [];
+    var none = noCompanies(data);
+    var entries = (Array.isArray(data.entries) ? data.entries : []).filter(function (e) {
+      // with no company in view the portfolio and company rules are unmeasured for that reason alone
+      return !(none && e && (e.kind === 'portfolio_rule' || e.kind === 'entity_rule'));
+    });
     var groups = groupEntries(entries);
     var counts = data.counts || {};
     var propLine = propertySectionText(data.properties);
     var summary;
     var propsOut = !data.properties || data.properties.available === false;
-    if (!entries.length && propsOut) {
+    if (none) {
+      summary = '<div class="wl-sum"><span class="tag b-gray">No companies in view</span> ' + esc(noCompaniesText(who)) + '</div>';
+    } else if (!entries.length && propsOut) {
       summary = '<div class="wl-sum"><span class="tag b-gray">Partly checked</span> ' +
         esc('Nothing else is on the list, but properties are not included: ' + propLine) + '</div>';
     } else if (!entries.length) {
@@ -258,12 +316,15 @@
     var asOf = data.week_of ? 'Figures for the week ending ' + niceDate(data.week_of) + '. ' : '';
     summary += '<div class="small dim" style="margin-top:6px">' + esc(asOf + propLine) + '</div>';
     var propsChecked = !propsOut && isNum(data.properties.checked) && data.properties.checked > 0;
+    var partial = !propsOut && data.properties.covers === 'loans_you_can_see';
     var body = GROUPS.map(function (g) {
       var list = groups[g.kind];
       var extra = g.kind === 'property' ? '<div class="small dim wl-note">' + esc(propLine) + '</div>' : '';
       if (!list.length && g.kind !== 'property') return '';
-      // an empty property group says "nothing outside the rules" only when properties WERE checked
-      var empty = propsChecked ? '<div class="small muted">No property is outside the rules or unmeasured.</div>' : '';
+      // an empty property group says "nothing outside the rules" only when properties WERE checked,
+      // and for a member only "on the loans you can see"
+      var empty = propsChecked ? '<div class="small muted">' +
+        esc(partial ? 'No property is outside the rules or unmeasured on the loans you can see.' : 'No property is outside the rules or unmeasured.') + '</div>' : '';
       return '<div class="card wl-group" data-group="' + esc(g.kind) + '"><div class="section-label">' + esc(g.title) + '</div>' +
         (list.length ? list.map(entryHtml).join('') : empty) + extra + '</div>';
     }).join('');
@@ -376,10 +437,37 @@
         off ? off + ' of ' + plural(names.length, 'feature') + ' switched off on the server for now.' : 'Every feature switch is on.',
         ['system-requirements', 'System Requirements']));
     }
-    if (s.host) {
-      rows.push(row('host', 'Platform keys', 'ok', 'Shown to the platform account only.', ['system-requirements', 'System Requirements']));
-    }
+    if (s.host) rows.push(hostRow(s.host));
     return rows;
+  }
+
+  // The platform account's key check (GET /api/connections/status `host`: booleans and modes only,
+  // never a value). "Working" only when the server said every key is set; a key it says is missing
+  // needs attention and is named; nothing readable is "can't check". Never counted as working blind.
+  var HOST_KEYS = [
+    ['anthropic_key_set', 'AI key'], ['mail_key_set', 'email key'],
+    ['stripe_webhook_secret_set', 'billing webhook secret'], ['twilio_platform_set', 'texting account'],
+    ['sms_encryption_key_set', 'texting encryption key'], ['sms_signing_key_set', 'texting signing key'],
+    ['google_oauth_set', 'Google sign-in'], ['signup_code_set', 'sign-up code'], ['github_app_set', 'GitHub app']
+  ];
+  function hostRow(h) {
+    var open = ['system-requirements', 'System Requirements'];
+    var missing = [], read = 0;
+    if (h.stripe_mode === 'none') { read++; missing.push('billing key'); }
+    else if (h.stripe_mode === 'live' || h.stripe_mode === 'test' || h.stripe_mode === 'unknown') read++;
+    HOST_KEYS.forEach(function (k) {
+      if (h[k[0]] === true) read++;
+      else if (h[k[0]] === false) { read++; missing.push(k[1]); }
+    });
+    var notes = [];
+    if (h.stripe_mode === 'unknown') notes.push('The billing key is not a kind the server recognises.');
+    if (h.stripe_mode === 'test') notes.push('Billing runs in test mode.');
+    if (h.plaid_env && h.plaid_env !== 'production') notes.push('Bank links run in test mode.');
+    if (!read) return row('host', 'Platform keys', 'unknown', 'The server did not say which platform keys it holds.', open);
+    var bad = missing.length || h.stripe_mode === 'unknown';
+    var lead = missing.length ? 'Not set on the server: ' + missing.join(', ') + '.'
+      : bad ? 'Every other platform key is set.' : 'Every platform key the server checks is set.';
+    return row('host', 'Platform keys', bad ? 'attention' : 'ok', [lead].concat(notes).join(' '), open);
   }
 
   // worst required state wins; optional "off" parts never count against it
@@ -435,8 +523,8 @@
     return '<div class="card cr-rule" data-rule="' + esc(rule) + '" data-status="' + esc(r.status || 'UNKNOWN') + '">' +
       '<div class="cr-top"><span class="tag ' + st.tag + '">' + esc(st.word) + '</span> <b>' + esc(ruleName(rule)) + '</b></div>' +
       '<div class="cr-grid">' +
-        '<div><div class="section-label">NOW</div><div class="cr-v">' + esc(figure(rule, r.value)) + '</div></div>' +
-        '<div><div class="section-label">THE LINE</div><div class="cr-v">' + esc(lineText(rule, r.threshold) || '—') + '</div></div>' +
+        '<div><div class="section-label">NOW</div><div class="cr-v">' + esc(figure(rule, r.value, r.headroom)) + '</div></div>' +
+        '<div><div class="section-label">THE LINE</div><div class="cr-v">' + esc(lineText(rule, r.threshold, r.headroom) || '—') + '</div></div>' +
         '<div><div class="section-label">ROOM</div><div class="cr-v">' + esc(room || '—') + '</div></div>' +
       '</div>' +
       (targetText(rule, r) ? '<div class="small muted">' + esc(targetText(rule, r)) + '</div>' : '') +
@@ -464,8 +552,18 @@
     return out.join(' ');
   }
 
-  function renderCapitalRules(payload) {
+  // payload = GET /api/dashboard/scoped; who = GET /api/me's answer or null (read only when no
+  // company is in view, see noCompanies)
+  function renderCapitalRules(payload, who) {
     payload = payload || {};
+    if (noCompanies(payload)) {
+      // nothing to measure: no per-rule "missing in Portfolio Facts" reasons, no fix buttons
+      return {
+        head: '<div class="rule cr-head" data-none="1"><div class="rn">FINANCIAL HEALTH</div><div class="rv">' + esc('No companies in view') +
+          '</div><div class="rt">' + esc(noCompaniesText(who)) + '</div></div>',
+        rules: '', notes: '', none: true
+      };
+    }
     var cr = payload.capital_rules || {};
     var statuses = RULE_ORDER.map(function (k) { return (cr[k] && cr[k].status) || 'UNKNOWN'; });
     var head;
@@ -495,12 +593,19 @@
     watchlist: function () { return callX('GET', '/api/watchlist'); },
     connections: function () { return callX('GET', '/api/connections/status'); },
     dashboard: function () { return callX('GET', '/api/dashboard/scoped'); },
+    me: function () { return callX('GET', '/api/me'); },
+    // who is asking, read only when no company is in view; null when it could not be read
+    whoFor: function (data) {
+      if (!noCompanies(data)) return Promise.resolve(null);
+      return flOverview.me().then(function (m) { return m && m.ok && m.data ? m.data : null; });
+    },
     NO_ACCESS: NO_ACCESS, ASK_OWNER: ASK_OWNER, RULE_ORDER: RULE_ORDER, STALE_BANK_DAYS: STALE_BANK_DAYS,
     esc: esc, money: money, pct: pct, times: times, niceDate: niceDate, errorWords: errorWords,
     ruleName: ruleName, figure: figure, lineText: lineText, headroomText: headroomText,
     fixesFor: fixesFor, entryTitle: entryTitle, entryLines: entryLines, entryHtml: entryHtml,
     groupEntries: groupEntries, countsText: countsText, propertySectionText: propertySectionText,
-    renderWatchlist: renderWatchlist,
+    noCompanies: noCompanies, noCompaniesText: noCompaniesText,
+    renderWatchlist: renderWatchlist, hostRow: hostRow,
     systemRows: systemRows, systemOverall: systemOverall, renderSystem: renderSystem,
     ruleCard: ruleCard, settingsText: settingsText, freshnessText: freshnessText,
     renderCapitalRules: renderCapitalRules
