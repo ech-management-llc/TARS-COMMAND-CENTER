@@ -58,7 +58,10 @@
     return (n >= 0 ? '+' : '−') + '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
   }
   function pct(v) { var n = num(v); return n === null ? NOT_RECORDED : (Math.round(n * 1000) / 10) + '%'; }
-  var BAND_WORDS = { GREEN: 'at or under your target', YELLOW: 'over your target, under your ceiling', RED: 'over your ceiling', UNKNOWN: 'not known yet' };
+  // The company packet still grades loan-to-value on the standard bands (the server's
+  // THRESHOLDS_NOT_YET_USED_BY lists lender_packet), not the account's own capital-rule
+  // settings, so the words say "standard", never "your".
+  var BAND_WORDS = { GREEN: 'at or under the standard target', YELLOW: 'over the standard target, under the standard ceiling', RED: 'over the standard ceiling', UNKNOWN: 'not known yet' };
   function ltvWords(ltv) {
     if (!ltv || ltv.status === 'UNKNOWN' || num(ltv.value) === null) return 'not known yet';
     return pct(ltv.value) + ' (' + (BAND_WORDS[ltv.status] || String(ltv.status || '').toLowerCase()) + ')';
@@ -154,6 +157,22 @@
     return 'Not recorded yet: ' + list(list_) + '. Those figures stay blank rather than guessed.';
   }
 
+  // The property file also hands back company loans that name no property (records made before
+  // loans could be tied to one). They are not shown as secured by this property: they get their
+  // own heading, so a lender never reads another house's mortgage as this one's.
+  function loansSections(loans) {
+    var mine = [], unnamed = [];
+    (loans || []).forEach(function (l) { (l && l.property_id ? mine : unnamed).push(l); });
+    var html = '<div class="section-label" style="margin-top:12px">LOANS ON THIS PROPERTY</div>' +
+      '<div data-loans-on-property>' + loansBlock(mine, 'No loans recorded for this property.') + '</div>';
+    if (unnamed.length) {
+      html += '<div class="section-label" style="margin-top:12px">COMPANY LOANS WITH NO PROPERTY NAMED</div>' +
+        '<div data-loans-unnamed><div class="small muted">These loans belong to the company but name no property, ' +
+        'so they may not be secured by this property.</div>' + loansBlock(unnamed, '') + '</div>';
+    }
+    return html;
+  }
+
   function propertyHtml(p) {
     p = p || {};
     var pr = p.property || {}, rehab = p.rehab || {}, rents = p.rents || {}, sc = p.scenarios || {};
@@ -197,13 +216,38 @@
       '<div class="section-label" style="margin-top:12px">RENT · DOORS</div>' +
       (units ? '<table class="lp-table"><tr><th>DOOR</th><th>STATUS</th><th>ASKING RENT</th><th>LEASE RENT</th></tr>' + units + '</table>' : '') +
       (rents.note ? '<div class="small muted">' + esc(rents.note) + '</div>' : '') +
-      '<div class="section-label" style="margin-top:12px">LOANS ON THIS PROPERTY</div>' + loansBlock(p.loans, 'No loans recorded for this property.') +
+      loansSections(p.loans) +
       '</div>';
   }
 
   var util = { esc: esc, num: num, money: money, signed: signed, pct: pct, ltvWords: ltvWords, list: list, refusal: refusal,
     totalsSentence: totalsSentence, planBlock: planBlock, companyHtml: companyHtml, propertyHtml: propertyHtml,
-    unknownSentence: unknownSentence, NOT_RECORDED: NOT_RECORDED };
+    unknownSentence: unknownSentence, loansSections: loansSections, NOT_RECORDED: NOT_RECORDED };
+
+  /* ── settings saves ──
+     The settings bar saves the refinance bands with flTileState.put and tells the page at once,
+     without waiting for the save. The property packet reads the saved bands on the server, so it
+     waits for any save of this tile's settings still on its way before asking (otherwise it could
+     show the old bands as the saved ones). */
+  var SETTINGS_KEY = 'tile_settings::lender-packet';
+  var pendingSave = null;
+  function watchSettingsSaves() {
+    var ts = window.flTileState;
+    if (!ts || typeof ts.put !== 'function' || ts.put.lpWatched) return;
+    var orig = ts.put;
+    var wrapped = function (key) {
+      var r = orig.apply(ts, arguments);
+      if (key === SETTINGS_KEY) {
+        var done = Promise.resolve(r).then(function () {}, function () {});
+        pendingSave = done;
+        done.then(function () { if (pendingSave === done) pendingSave = null; });
+      }
+      return r;
+    };
+    wrapped.lpWatched = true;
+    ts.put = wrapped;
+  }
+  function settingsSaved() { return pendingSave || Promise.resolve(); }
 
   /* ── the page ── */
 
@@ -214,6 +258,7 @@
     function authed() { return !!(window.flApi && window.flApi.authed && window.flApi.authed()); }
     var state = { view: 'company', entity: '', property: '', seq: 0 };
     var owner = typeof opts.owner === 'function' ? opts.owner : function () { return null; };
+    watchSettingsSaves();
 
     function say(html) { var out = $('lp-out'); if (out) out.innerHTML = html; }
     function sayRefusal(res, which) { say('<div class="card lp-refusal" data-refusal="' + esc(res && res.status) + '"><div class="small">' + esc(refusal(res, which, authed())) + '</div>' +
@@ -226,7 +271,7 @@
       var p;
       if (state.view === 'property') {
         if (!state.property) { say('<div class="small muted" data-pick-property>Pick a property to build its face sheet.</div>'); return Promise.resolve(); }
-        p = api.property(state.property, owner());
+        p = settingsSaved().then(function () { return api.property(state.property, owner()); });
       } else {
         p = api.company(state.entity || null);
       }
@@ -284,7 +329,9 @@
       try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: t.getAttribute('data-flopen') }, '*'); } catch (err) {}
     });
 
-    var ready = loadPickers().then(function () { return setView('company'); });
+    // the first packet loads at once, beside the pickers: chaining it on them would make it wait,
+    // and would undo a tab the person picked while the pickers were still answering
+    var ready = Promise.all([loadPickers(), setView(state.view)]);
     return { ready: ready, reload: load, setView: setView, state: state };
   }
 

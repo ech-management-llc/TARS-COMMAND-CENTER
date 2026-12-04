@@ -103,9 +103,10 @@ const PROPERTY = {
     eq(U.money(true), 'not recorded', 'true is not a number');
     eq(U.signed(-5000), '−$5,000', 'a loan short of all-in reads with a minus');
     eq(U.signed(10000), '+$10,000', 'a loan over all-in reads with a plus');
-    eq(U.ltvWords({ value: 0.5625, status: 'YELLOW' }), '56.3% (over your target, under your ceiling)', 'a yellow LTV in words');
+    eq(U.ltvWords({ value: 0.5625, status: 'YELLOW' }), '56.3% (over the standard target, under the standard ceiling)', 'a yellow LTV in words');
+    eq(U.ltvWords({ value: 0.7, status: 'RED' }), '70% (over the standard ceiling)', 'a red LTV names the standard ceiling, never "your" ceiling');
     eq(U.ltvWords({ value: null, status: 'UNKNOWN' }), 'not known yet', 'an unknown LTV is not known, never 0%');
-    eq(U.ltvWords({ value: 0, status: 'GREEN' }), '0% (at or under your target)', 'a debt-free company is a real 0%');
+    eq(U.ltvWords({ value: 0, status: 'GREEN' }), '0% (at or under the standard target)', 'a debt-free company is a real 0%');
     eq(U.totalsSentence(COMPANY.totals), 'Totals cover 1 company: RIVERGATE. Left out because a figure is missing: RIVERGATE2.', 'totals name who is in and who is left out');
     eq(U.totalsSentence({ entities_included: [], entities_excluded_unknown: ['A', 'B', 'C'] }),
       'No company has both a value and a loan balance recorded, so there are no totals yet. Left out because a figure is missing: A, B and C.', 'no totals when no company is complete');
@@ -152,10 +153,11 @@ const PROPERTY = {
     win.parent = { postMessage: (msg) => posted.push(msg) };
     doc._window = target;
     win.flApi = { authed: () => opts.authed !== false, authExpired: () => false, callX: (m, p) => Promise.resolve(answer(m, p)) };
+    if (opts.tileState) win.flTileState = opts.tileState;
     const ctx = vm.createContext(win);
     vm.runInContext(SRC, ctx, { filename: 'fl-lender-packet.js' });
     const ctrl = win.flLenderPacket.mount({ document: doc, owner: () => opts.owner || null });
-    await ctrl.ready; await settle();
+    if (opts.wait !== false) { await ctrl.ready; await settle(); }
     return { doc, win, ctrl, calls, posted, printed: () => printed, $: (id) => doc.getElementById(id) };
   }
   const change = async (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
@@ -167,7 +169,7 @@ const PROPERTY = {
     ok(!!out.querySelector('[data-view="company"]'), 'the company view draws first');
     eq(pg.calls.filter((c) => /lender-packet/.test(c[1])).map((c) => c[1]), ['/api/lender-packet'], 'it reads the whole-account packet');
     eq(text(out.querySelector('[data-total="value"]')), '$400,000', 'total value from the server totals');
-    eq(text(out.querySelector('[data-total="ltv"]')), '50% (at or under your target)', 'total loan-to-value in words');
+    eq(text(out.querySelector('[data-total="ltv"]')), '50% (at or under the standard target)', 'total loan-to-value in words');
     ok(/Left out because a figure is missing: RIVERGATE2/.test(text(out.querySelector('[data-totals-line]'))), 'the totals line names the left-out company');
     ok(/not recorded/.test(text(out)) && !/\$0\b/.test(text(out)), 'missing company figures say not recorded, never $0');
     ok(/Rivergate Bank/.test(text(out)) && /\$150,000/.test(text(out)), 'the loans are listed with lender and balance');
@@ -261,6 +263,59 @@ const PROPERTY = {
     release(); await settle();
     ok(/COMPANY · RIVERGATE2/.test(text(pg.$('lp-out'))) || /ALL YOUR COMPANIES/.test(text(pg.$('lp-out'))), 'the older answer does not replace the newer choice');
     ok(!/COMPANY · RIVERGATE\b(?!2)/.test(text(pg.$('lp-out'))), 'the stale company packet is dropped');
+  }
+
+  {
+    // review C-1: a company loan that names no property is not listed as secured by this property
+    const pg = await makePage({ api: (m, p) => (/^\/api\/lender-packet\/property\//.test(p)
+      ? { ok: true, status: 200, data: Object.assign({}, PROPERTY, { loans: [
+        { id: 'l1', label: 'First mortgage', entity_code: 'RIVERGATE', property_id: 'p1', details: { lender: 'Rivergate Bank', current_balance: 150000 }, notes: null },
+        { id: 'l2', label: 'Old company note', entity_code: 'RIVERGATE', property_id: null, details: { lender: 'Other Bank', current_balance: 90000 }, notes: null },
+      ] }) } : null) });
+    await click(pg.$('lp-tab-property'));
+    await change(pg.$('lp-property'), 'p1');
+    const sheet = pg.$('lp-out').querySelector('[data-view="property"]');
+    const onProp = text(sheet.querySelector('[data-loans-on-property]'));
+    const unnamed = text(sheet.querySelector('[data-loans-unnamed]'));
+    ok(/First mortgage/.test(onProp) && !/Old company note/.test(onProp), 'only the loan naming this property is under LOANS ON THIS PROPERTY');
+    ok(/Old company note/.test(unnamed) && /may not be secured by this property/.test(unnamed), 'a company loan with no property named gets its own heading and says so');
+    ok(/COMPANY LOANS WITH NO PROPERTY NAMED/.test(text(sheet)), 'the separate heading shows');
+    const U = load().util;
+    ok(!/NO PROPERTY NAMED/.test(U.loansSections([{ id: 'l1', label: 'A', property_id: 'p1', details: {} }])), 'no unnamed loans, no extra heading');
+  }
+
+  {
+    // review C-4: picking "By property" while the pickers are still answering is kept
+    let release;
+    const slow = new Promise((r) => { release = r; });
+    const pg = await makePage({ wait: false, api: (m, p) => (p === '/api/properties' ? slow.then(() => ({ ok: true, status: 200, data: [{ id: 'p1', address: '12 Rivergate Way' }] })) : null) });
+    await settle();
+    ok(!!pg.$('lp-out').querySelector('[data-view="company"]'), 'the company packet draws without waiting for the pickers');
+    await click(pg.$('lp-tab-property'));
+    release(); await pg.ctrl.ready; await settle();
+    eq(pg.ctrl.state.view, 'property', 'the view stays on By property after the pickers answer');
+    eq(pg.$('lp-pick-property').style.display, '', 'the property picker stays shown');
+    ok(!!pg.$('lp-out').querySelector('[data-pick-property]'), 'the screen still asks for a property');
+  }
+
+  {
+    // review S-2: a settings save still on its way holds the property packet until it lands
+    let releasePut;
+    const putSlow = new Promise((r) => { releasePut = r; });
+    const puts = [];
+    const tileState = { put: (k, st) => { puts.push(k); return k === 'tile_settings::lender-packet' ? putSlow.then(() => ({ ok: true, status: 200 })) : Promise.resolve({ ok: true, status: 200 }); } };
+    const pg = await makePage({ tileState });
+    await click(pg.$('lp-tab-property'));
+    await change(pg.$('lp-property'), 'p1');
+    const before = pg.calls.filter((c) => /lender-packet\/property/.test(c[1])).length;
+    pg.win.flTileState.put('tile_settings::lender-packet', { owners: {} });   // what the settings bar does on save
+    pg.ctrl.reload(); await settle();
+    eq(pg.calls.filter((c) => /lender-packet\/property/.test(c[1])).length, before, 'no packet read while the save is on its way');
+    releasePut(); await settle();
+    eq(pg.calls.filter((c) => /lender-packet\/property/.test(c[1])).length, before + 1, 'the packet is read once the save has landed');
+    eq(puts, ['tile_settings::lender-packet'], 'the save itself still goes through');
+    pg.win.flTileState.put('other-key', {}); pg.ctrl.reload(); await settle();
+    eq(pg.calls.filter((c) => /lender-packet\/property/.test(c[1])).length, before + 2, 'a save of another key does not hold the packet');
   }
 
   section('4. the page source');
