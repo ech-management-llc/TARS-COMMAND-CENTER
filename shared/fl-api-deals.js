@@ -129,12 +129,14 @@
       if (none('noi')) return 'Needs the rent, vacancy and operating costs saved on the deal.';
       return 'Needs the monthly debt payment saved on the deal.';
     }
+    // The buy-box lines come from the DEAL's own buy box (saved with it), not from the buy box set in the Deal Finder
+    // today: a screen that can put the person's buy box on the deal offers that beside this line.
     if (key === 'cap_rate') {
-      if (none('min_cap')) return 'Set a minimum cap rate in your buy box (Deal Finder).';
+      if (none('min_cap')) return 'This deal has no minimum cap rate in its buy box.';
       return 'Needs the price, rent, vacancy and operating costs saved on the deal.';
     }
     if (key === 'price') {
-      if (none('max_price')) return 'Set a top price in your buy box (Deal Finder).';
+      if (none('max_price')) return 'This deal has no top price in its buy box.';
       return 'Needs a purchase price saved on the deal.';
     }
     return 'Not enough numbers saved yet.';
@@ -264,6 +266,13 @@
     }
     if (st === 401) return 'Your session ended. Sign in again, then try once more.';
     if (st === 403) {
+      // a company change refused by the server's both-sides move rule (the person did add the deal)
+      if (/moving a record out of an entity requires edit access/i.test(detail)) {
+        return "You need edit access on the deal's current company to move the deal out of it. Ask the account owner for it.";
+      }
+      if (/moving a record to an entity requires edit access/i.test(detail)) {
+        return 'You need edit access on that company to move the deal there. Ask the account owner for it.';
+      }
       if (verb === 'promote' && /edit access/i.test(detail)) {
         return "You can see this company but not add properties to it. Ask the account owner for edit access.";
       }

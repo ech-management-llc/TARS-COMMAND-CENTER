@@ -30,6 +30,8 @@ const DEALS_SRC = read('shared/fl-api-deals.js');
 const LIST_SRC = read('shared/fl-deals-list.js');
 const FINDER = read('layers/deal-finder/artifact/index.html');
 const DECIDER = read('layers/deal-screener/artifact/index.html');
+const ANALYZER = read('layers/deal-analyzer/artifact/index.html');
+const FINDER_MARK = 'function savePipe', DECIDER_MARK = 'function analyzerCarry', ANALYZER_MARK = 'Deal Analyzer engine';
 
 let passed = 0, failed = 0;
 function ok(cond, msg) { if (cond) { passed++; } else { failed++; console.log('  FAIL: ' + msg); } }
@@ -198,6 +200,10 @@ async function main() {
     eq(M({ status: 403, data: { detail: 'creating records requires edit access (view is read-only)' } }, 'create'),
       "You can see this company's records but not add to them. Ask the account owner for edit access.", '403 on create');
     eq(M({ status: 403 }, 'drop'), 'Only the person who added this deal can change it.', '403 on a change');
+    eq(M({ status: 403, data: { detail: 'moving a record to an entity requires edit access there' } }, 'save'),
+      'You need edit access on that company to move the deal there. Ask the account owner for it.', '403 on a company move names the company access');
+    eq(M({ status: 403, data: { detail: 'moving a record out of an entity requires edit access there' } }, 'save'),
+      "You need edit access on the deal's current company to move the deal out of it. Ask the account owner for it.", '403 on a move out names that company');
     eq(M({ status: 403, data: { detail: "only the deal's creator or an admin can promote it" } }, 'promote'),
       'Only the person who added this deal can add it to your properties.', '403 on promote');
     ok(/not add properties/.test(M({ status: 403, data: { detail: 'creating records requires edit access (view is read-only)' } }, 'promote')),
@@ -230,7 +236,7 @@ async function main() {
     eq(rec.verdictWords, 'Borderline', 'record verdict words');
     eq(rec.gates.map(g => g.key + ':' + g.valueText + ':' + g.cls), ['ltv:53%:yellow', 'dscr:1.62×:yellow', 'cap_rate:—:gray', 'price:$150,000:green'],
       'gate values formatted per gate; an UNKNOWN gate shows no figure');
-    eq(rec.gates[2].why, 'Set a minimum cap rate in your buy box (Deal Finder).', 'UNKNOWN says what is missing (the buy box line)');
+    eq(rec.gates[2].why, 'This deal has no minimum cap rate in its buy box.', 'UNKNOWN says what is missing (the deal\'s own buy box line)');
     eq(U.readRecord(underwriteAnswer({ inputs: { noi: null, loan_amount: 1 } })).gates[1].why, '', 'a scored gate carries no "why"');
     eq(U.readRecord({ nope: 1 }), null, 'an answer without gates reads as no record');
     const words = U.bandsWords(underwriteAnswer().bands, { dscrRedBelow: 1.4 });
@@ -262,12 +268,9 @@ async function main() {
       deal({ id: 'd', stage: 'won' }), deal({ id: 'e', stage: 'dead' }), deal({ id: 'f', stage: 'dead' })];
     eq(U.counts(list), { open: 3, finder: 1, analyzer: 1, decider: 1, won: 1, dead: 2, all: 6 }, 'counts per chip');
     eq(U.filter(list, 'open').map(d => d.id), ['a', 'b', 'c'], 'In progress = found, analyzing, deciding');
-    eq(list.map(U.openTarget), ['deal-analyzer', 'deal-analyzer', 'deal-screener', 'deal-screener', 'deal-screener', 'deal-screener'], 'which tile opens a deal');
-    const p = U.pipelineFor(deal({ stage: 'finder', analysis: { rentMonthly: 1500, units: 2, beds: true, sqft: '' }, buy_box: { target: 160000, cap: 8, price: 150000 } }), Date.parse('2026-12-03T10:00:00Z'));
-    eq(p, { deal_id: D1, address: '12 Rivergate Way', price: 150000, source: 'manual', rent: 1500, units: 2, beds: null, baths: null, sqft: null,
-      entity_code: 'RG1', buybox: { target: 160000, cap: 8 }, at: '2026-12-03T10:00:00.000Z', opened: true },
-      'the Analyzer carry: price from the buy box when the analysis has none, the box without the price, blanks and booleans are null');
-    eq(U.pipelineFor(deal({ analysis: { price: 140000 } })).price, 140000, 'the analysis price wins over the buy box');
+    eq(list.map(U.openTarget), ['deal-screener', 'deal-screener', 'deal-screener', 'deal-screener', 'deal-screener', 'deal-screener'],
+      'every saved deal opens in the Decider (the Analyzer cannot load a deal by id until W2-07)');
+    ok(!('pipelineFor' in U), 'there is no Analyzer carry for a saved deal');
 
     const now = Date.parse('2026-12-03T10:00:00Z');
     w.ls.set('fl_deal_open_v1', JSON.stringify({ deal_id: D1, layer: 'deal-analyzer', at: '2026-12-03T09:58:00Z' }));
@@ -355,11 +358,9 @@ async function main() {
   {
     const w = await mountCard({ 'GET /api/deals': { status: 200, body: LIST } });
     w.host.querySelector('[data-dl-open="' + D1 + '"]').click();
-    const pipe = JSON.parse(w.ls.get('fl_deal_pipeline_v1'));
-    eq([pipe.deal_id, pipe.price, pipe.opened], [D1, 150000, true], 'Open on a found deal carries it to the Analyzer');
-    eq(JSON.parse(w.ls.get('fl_deal_open_v1')).layer, 'deal-analyzer', 'and leaves the open request for the Analyzer');
-    eq(w.posted, [{ type: 'tcc:open-layer', layer: 'deal-analyzer' }], 'and asks the board for the Analyzer');
-    w.ls.delete('fl_deal_pipeline_v1');
+    ok(!w.ls.has('fl_deal_pipeline_v1'), 'Open on a found deal writes no Analyzer carry');
+    eq(JSON.parse(w.ls.get('fl_deal_open_v1')), { deal_id: D1, layer: 'deal-screener', at: JSON.parse(w.ls.get('fl_deal_open_v1')).at }, 'it leaves the open request for the Decider');
+    eq(w.posted, [{ type: 'tcc:open-layer', layer: 'deal-screener' }], 'and asks the board for the Decider');
     w.host.querySelector('[data-dl-open="' + D2 + '"]').click();
     eq(w.posted[1], { type: 'tcc:open-layer', layer: 'deal-screener' }, 'a deal being decided opens in the Decider');
     eq([JSON.parse(w.ls.get('fl_deal_open_v1')).deal_id, w.ls.has('fl_deal_pipeline_v1')], [D2, false], 'with its own open request and no Analyzer carry');
@@ -390,7 +391,7 @@ async function main() {
     let lists = 0;
     const routes = { '/api/entities': ENTS, 'GET /api/deals': () => { lists++; return { status: 200, body: [] }; },
       'POST /api/deals': b => ({ status: 201, body: Object.assign({ id: NEW }, b) }) };
-    const w = await openPage(FINDER, 'function sendToAnalyzer', routes);
+    const w = await openPage(FINDER, FINDER_MARK, routes);
     eq(Array.from(w.$('dm-entity').querySelectorAll('option')).map(o => o.value), ['', 'RG1'], 'companies from the API (inactive skipped), after "no company"');
     ok(/No deals yet\. Enter a property by hand above/.test(w.$('df-deals').textContent), 'the Your deals card is mounted');
     const before = w.calls.length;
@@ -419,15 +420,16 @@ async function main() {
     eq(b.analysis, { address: '12 Rivergate Way', source: 'manual', entered_in: 'finder', price: 150000, rentMonthly: 1500, units: 2, beds: 3, baths: 2, sqft: 1400 },
       'the extra fields ride on the deal under the Analyzer\'s key names');
     const pipe = JSON.parse(w.ls.get('fl_deal_pipeline_v1'));
-    eq([pipe.deal_id, pipe.rent, pipe.units, pipe.entity_code], [NEW, 1500, 2, 'RG1'], 'the Analyzer carry names the saved deal and the extra fields');
-    eq(w.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-analyzer' }], 'then the Analyzer opens');
-    ok(/Saved to your deals/.test(w.$('dm-status').textContent), 'and the card says it was saved');
+    eq([pipe.deal_id, pipe.rent, pipe.units, pipe.entity_code], [undefined, 1500, 2, 'RG1'], 'the Analyzer carry has the extra fields and names no saved deal');
+    eq(JSON.parse(w.ls.get('fl_deal_open_v1')).deal_id, NEW, 'the saved deal is left for the Decider to open');
+    eq(w.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-screener' }], 'then the Decider opens it');
+    ok(/^Saved to your deals\. Opening it in the Deal Decider/.test(w.$('dm-status').textContent), 'and the card says so: ' + w.$('dm-status').textContent);
     eq(lists, 2, 'and Your deals reloads');
   }
   {
     const routes = { '/api/entities': ENTS, 'GET /api/deals': { status: 200, body: [] },
       'POST /api/deals': { status: 403, body: { detail: 'creating records requires edit access (view is read-only)' } } };
-    const w = await openPage(FINDER, 'function sendToAnalyzer', routes);
+    const w = await openPage(FINDER, FINDER_MARK, routes);
     w.$('dm-addr').value = '40 Elm Bend'; w.$('dm-price').value = '99000';
     w.$('dm-go').click();
     await settle();
@@ -441,7 +443,7 @@ async function main() {
   }
   {
     const routes = { 'POST /api/deals': { status: 422, body: { detail: 'address is too long' } }, 'GET /api/deals': { status: 200, body: [] }, '/api/entities': ENTS };
-    const w = await openPage(FINDER, 'function sendToAnalyzer', routes);
+    const w = await openPage(FINDER, FINDER_MARK, routes);
     w.$('dm-addr').value = 'x'; w.$('dm-go').click();
     await settle();
     ok(/Not saved to your account\. Address is too long\./.test(w.$('dm-status').textContent), 'the server\'s own words for a 422');
@@ -452,7 +454,7 @@ async function main() {
     eq([last.address, 'entity_code' in last, 'rentMonthly' in last.analysis], [null, false, false], 'blank boxes are left out, never sent as zero');
   }
   {
-    const w = await openPage(FINDER, 'function sendToAnalyzer', {}, { signedOut: true });
+    const w = await openPage(FINDER, FINDER_MARK, {}, { signedOut: true });
     w.$('df-manual-toggle').click();
     w.$('dm-addr').value = '12 Rivergate Way';
     w.$('dm-go').click();
@@ -464,14 +466,14 @@ async function main() {
     ok(/Sign in to put the deal under one of your companies/.test(w.$('dm-entity-note').textContent), 'the company picker says why it is empty');
   }
   {
-    const w = await openPage(FINDER, 'function sendToAnalyzer', { '/api/entities': { status: 403, body: { detail: 'No entity access granted' } }, 'GET /api/deals': { status: 200, body: [] } });
+    const w = await openPage(FINDER, FINDER_MARK, { '/api/entities': { status: 403, body: { detail: 'No entity access granted' } }, 'GET /api/deals': { status: 200, body: [] } });
     eq(w.$('dm-entity-note').textContent, "You don't have access to any companies yet.", 'a 403 on companies uses the frozen words');
   }
 
   // ── 5. Deal Decider ───────────────────────────────────────────────
   section('5. Deal Decider');
-  function deciderRoutes(over) {
-    let row = deal(), bump = 0;
+  function deciderRoutes(over, rowOver) {
+    let row = deal(rowOver), bump = 0;
     const r = {
       '/api/entities': ENTS,
       'GET /api/deals': () => ({ status: 200, body: [row] }),
@@ -489,14 +491,14 @@ async function main() {
   }
   {
     const routes = deciderRoutes();
-    const w = await openPage(DECIDER, 'function analyzerCarry', routes, { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
     eq(callsTo(w, /^GET \/api\/deals\/1111/).map(c => c.path).sort(),
       ['/api/deals/' + D1, '/api/deals/' + D1 + '/events?limit=25', '/api/deals/' + D1 + '/underwrite'].sort(), '?deal= reads the deal, its verdict and its history');
     eq([w.$('title').value, w.$('purchase').value, w.$('rents').value, w.$('market-value').value, w.$('entity').value],
       ['12 Rivergate Way', '150000', '1500', '190000', 'RG1'], 'the form holds the deal\'s own numbers and company');
     ok(/^Saved in Your deals · Deciding · RG1/.test(w.$('rec-status').textContent), 'the record names the stage and company: ' + w.$('rec-status').textContent);
     ok(/Saved verdict: Borderline/.test(w.$('rec-verdict').textContent), 'the server verdict is the record');
-    ok(/Set a minimum cap rate in your buy box/.test(w.$('rec-verdict').querySelector('[data-gate="cap_rate"]').textContent), 'an UNKNOWN gate says what is missing');
+    ok(/This deal has no minimum cap rate in its buy box/.test(w.$('rec-verdict').querySelector('[data-gate="cap_rate"]').textContent), 'an UNKNOWN gate says what is missing');
     ok(/stricter on DSCR/.test(w.$('rec-bands').textContent) && /standard thresholds/.test(w.$('rec-bands').textContent), 'the band difference and the coverage note are said plainly');
     ok(/Moved from Found to Analyzing/.test(w.$('rec-events').textContent) && /Changed the numbers, company/.test(w.$('rec-events').textContent), 'the history in plain words');
     eq(w.urls.pop(), '/layers/x/artifact/index.html?deal=' + D1, 'the address bar keeps ?deal=');
@@ -558,7 +560,7 @@ async function main() {
   }
   {
     const routes = deciderRoutes({ ['POST /api/deals/' + D1 + '/promote']: { status: 409, body: { detail: 'this deal already promoted to property ' + PROP + ' — a deal promotes exactly once' } } });
-    const w = await openPage(DECIDER, 'function analyzerCarry', routes, { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
     w.$('rec-won').click();
     await settle();
     w.$('rec-promote').click();
@@ -567,7 +569,7 @@ async function main() {
   }
   {
     const routes = deciderRoutes();
-    const w = await openPage(DECIDER, 'function analyzerCarry', routes, { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
     w.$('rec-pass-reason').value = 'Roof too far gone';
     w.$('rec-pass').click();
     await settle();
@@ -581,7 +583,7 @@ async function main() {
   }
   {
     const routes = deciderRoutes({ ['PATCH /api/deals/' + D1]: { status: 403, body: { detail: "only the deal's creator or an admin can edit it" } } });
-    const w = await openPage(DECIDER, 'function analyzerCarry', routes, { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
     w.$('rec-won').click();
     await settle();
     eq(w.$('rec-msg').textContent, 'Nothing was changed. Only the person who added this deal can change it.', 'a refused decision is plain words');
@@ -589,7 +591,7 @@ async function main() {
   }
   {
     // Drop in Your deals on the deal open here: the page takes the newer row and stops offering the decisions
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { search: '?deal=' + D1 });
     w.$('deals-host').querySelector('[data-dl-drop="' + D1 + '"]').click();
     await settle();
     eq(callsTo(w, /^PATCH /).map(c => c.body), [{ stage: 'dead' }], 'the card drops the deal');
@@ -600,12 +602,12 @@ async function main() {
     eq(callsTo(w, /^PATCH /).length, 1, 'and the preview does not rewrite the dropped deal');
   }
   {
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { search: '?deal=abc' });
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { search: '?deal=abc' });
     eq(callsTo(w, /\/api\/deals\/abc/).length, 0, 'a link that is not a deal id asks nothing');
     ok(/That link doesn't point to a deal/.test(w.$('rec-msg').textContent), 'and says so');
   }
   {
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes({ ['GET /api/deals/' + D1]: { status: 404, body: { detail: 'deal not found' } } }), { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ ['GET /api/deals/' + D1]: { status: 404, body: { detail: 'deal not found' } } }), { search: '?deal=' + D1 });
     ok(/That deal isn't in your account/.test(w.$('rec-msg').textContent), 'a deal out of reach: plain words');
     ok(/^Not saved as a deal yet/.test(w.$('rec-status').textContent), 'and the page is not tied to it');
   }
@@ -616,7 +618,7 @@ async function main() {
       'POST /api/deals': b => { created = b; return { status: 201, body: Object.assign(deal(), b, { id: D1 }) }; },
       '/api/dashboard/scoped': { status: 403, body: { detail: 'financials_sensitive required' } },
     });
-    const w = await openPage(DECIDER, 'function analyzerCarry', routes);
+    const w = await openPage(DECIDER, DECIDER_MARK, routes);
     ok(/^Not saved as a deal yet/.test(w.$('rec-status').textContent) && visible(w.$('rec-save-row')), 'no deal yet: Save as a deal is offered');
     ok(w.$('rec-save').disabled, 'and waits for an address');
     ok(/don't have access to company finances/.test(w.$('liq-note').textContent), 'a 403 on the dashboard says why the cash is not shown');
@@ -638,7 +640,7 @@ async function main() {
     eq(w.urls.pop(), '/layers/x/artifact/index.html?deal=' + D1, 'the address bar names the new deal');
   }
   {
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes({ 'POST /api/deals': { status: 404, body: { detail: 'A record this refers to was not found.' } } }));
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ 'POST /api/deals': { status: 404, body: { detail: 'A record this refers to was not found.' } } }));
     type(w.$('title'), '40 Elm Bend');
     w.$('rec-save').click();
     await settle();
@@ -646,41 +648,41 @@ async function main() {
   }
   {
     // another tile asked for this deal (the Finder's Your deals card)
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { storage: [['fl_deal_open_v1', { deal_id: D1, layer: 'deal-screener', at: new Date().toISOString() }]] });
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { storage: [['fl_deal_open_v1', { deal_id: D1, layer: 'deal-screener', at: new Date().toISOString() }]] });
     eq(w.$('title').value, '12 Rivergate Way', 'an open request from another tile opens the deal');
     ok(!w.ls.has('fl_deal_open_v1'), 'and is used once');
   }
   {
     // the Analyzer's carry: ready -> the deal is worked on, with the carried numbers; not ready -> nothing
     const carry = { ready: true, deal_id: D1, address: '12 Rivergate Way', price: 155000, rentMonthly: 1525, vacPct: 5, opexMonthly: 410, debtMonthly: 610 };
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { storage: [['fl_deal_analysis_v1', carry]] });
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { storage: [['fl_deal_analysis_v1', carry]] });
     eq(w.$('purchase').value, '155000', 'the carried numbers fill the form');
     ok(callsTo(w, /^GET \/api\/deals\/1111[^/]*$/).length === 1 && /^Saved in Your deals/.test(w.$('rec-status').textContent), 'and its deal is read and worked on');
     ok(visible(w.$('rec-diff')), 'numbers carried from the Analyzer that differ from the saved deal are pointed out');
-    const w2 = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { storage: [['fl_deal_analysis_v1', { ready: false, deal_id: D1 }]] });
+    const w2 = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { storage: [['fl_deal_analysis_v1', { ready: false, deal_id: D1 }]] });
     eq(callsTo(w2, /^GET \/api\/deals\/1111/).length, 0, 'a not-ready carry ties the page to no deal');
   }
   {
     // the browser draft remembers the saved deal it belongs to, so a later visit never saves it as a second deal
-    const w = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { search: '?deal=' + D1 });
     eq(JSON.parse(w.ls.get('ech-deal-screener-v1'))._deal_id, D1, 'the draft keeps the id of the deal on screen');
     const draft = { title: '12 Rivergate Way', purchase: '150000', rents: '1700', vacancy: '5', opex: '400', debt: '600', _deal_id: D1 };
-    const w2 = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes(), { storage: [['ech-deal-screener-v1', draft]] });
+    const w2 = await openPage(DECIDER, DECIDER_MARK, deciderRoutes(), { storage: [['ech-deal-screener-v1', draft]] });
     ok(callsTo(w2, /^GET \/api\/deals\/1111[^/]*$/).length === 1 && /^Saved in Your deals/.test(w2.$('rec-status').textContent),
       'a later visit works on that deal again');
     eq(w2.$('rents').value, '1700', 'with the draft\'s own numbers on screen');
     ok(visible(w2.$('rec-diff')) && /rent/.test(w2.$('rec-diff-txt').textContent) && !visible(w2.$('rec-save-row')),
       'the unsaved change is pointed out, and there is no "Save as a deal" to make a second one');
-    const gone = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes({ ['GET /api/deals/' + D1]: { status: 404, body: { detail: 'deal not found' } } }),
+    const gone = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ ['GET /api/deals/' + D1]: { status: 404, body: { detail: 'deal not found' } } }),
       { storage: [['ech-deal-screener-v1', draft]] });
     ok(/not tied to a deal now/.test(gone.$('rec-msg').textContent) && visible(gone.$('rec-save-row')), 'a deal that is gone unties the draft, in plain words');
-    const down = await openPage(DECIDER, 'function analyzerCarry', deciderRoutes({ ['GET /api/deals/' + D1]: { status: 500, body: {} } }),
+    const down = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ ['GET /api/deals/' + D1]: { status: 500, body: {} } }),
       { storage: [['ech-deal-screener-v1', draft]] });
     ok(/^The saved deal could not be loaded/.test(down.$('rec-status').textContent) && !visible(down.$('rec-save-row')),
       'no answer keeps the draft tied to its deal (no duplicate save offered) and says so');
   }
   {
-    const w = await openPage(DECIDER, 'function analyzerCarry', {}, { signedOut: true, search: '?deal=' + D1 });
+    const w = await openPage(DECIDER, DECIDER_MARK, {}, { signedOut: true, search: '?deal=' + D1 });
     eq(w.calls.length, 0, 'signed out: nothing is asked');
     ok(/Sign in to open this deal/.test(w.$('rec-msg').textContent) && /^Sign in to save this deal/.test(w.$('rec-status').textContent), 'and the record says to sign in');
     ok(/Sign in to fill this from your linked accounts/.test(w.$('liq-note').textContent), 'the cash note says so too');
@@ -688,9 +690,193 @@ async function main() {
   }
   {
     const routes = deciderRoutes({ '/api/dashboard/scoped': dashboard({ value: null, threshold: 500000, status: 'UNKNOWN' }) });
-    const w = await openPage(DECIDER, 'function analyzerCarry', routes);
+    const w = await openPage(DECIDER, DECIDER_MARK, routes);
     ok(/bank balances aren't connected yet/.test(w.$('liq-note').textContent), 'no bank balances: said plainly');
     eq(w.$('liq-current').value, '', 'and nothing is filled in');
+  }
+
+  // ── 7. Review round 1: what the reviewers broke, kept broken-proof ──
+  section('7. Saved deals stay their own (review round 1)');
+  const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+  const ENTS2 = { status: 200, body: [{ code: 'RG1', name: 'Rivergate Holdings' }, { code: 'RG2', name: 'Rivergate Two' }] };
+  // the Deal Analyzer's leftover figures from the last property someone worked on there
+  const STALE = { price: 99000, rent: 2600, units: 2, downPct: 20, rate: 7, term: 30, vac: 5, address: '9 Old Lane', source: 'mls', schema: 2 };
+  const storageOf = w => Array.from(w.ls.entries());
+  {
+    // Open on a found deal in the Finder's Your deals: never handed to the Analyzer, which cannot load a deal by id yet
+    // (W2-07) and would save its leftover figures onto it
+    const found = deal({ id: D1, stage: 'finder', analysis: { address: '12 Rivergate Way', price: 150000, rentMonthly: 1500 }, verdict: null, decision: null });
+    const routes = deciderRoutes({ 'GET /api/deals': () => ({ status: 200, body: [found] }) }, found);
+    const f = await openPage(FINDER, FINDER_MARK, routes, { storage: [['fl_analyzer_assumptions_v1', STALE]] });
+    f.$('df-deals').querySelector('[data-dl-open="' + D1 + '"]').click();
+    eq(f.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-screener' }], 'Open on a found deal opens it in the Decider');
+    ok(!f.ls.has('fl_deal_pipeline_v1'), 'and leaves the Analyzer no carry that names it');
+    const after = storageOf(f);
+    const a = await openPage(ANALYZER, ANALYZER_MARK, routes, { storage: after });
+    await wait(40);
+    eq(callsTo(a, /^PATCH /).map(c => c.path), [], 'the Analyzer opened next sends nothing onto the saved deal');
+    const d = await openPage(DECIDER, DECIDER_MARK, routes, { storage: after });
+    eq([d.$('title').value, d.$('purchase').value, d.$('rents').value], ['12 Rivergate Way', '150000', '1500'], 'the Decider opens the deal with its own numbers');
+    ok(!visible(d.$('rec-diff')), 'a deal with no vacancy or units saved is not called different before anyone types: ' + d.$('rec-diff-txt').textContent);
+    await wait(40);
+    eq(callsTo(d, /^PATCH /).length, 0, 'and opening it changes nothing on it');
+    // the numbers the deal is missing are added when the person saves numbers, the ones it has are kept
+    type(d.$('opex'), '400'); type(d.$('debt'), '600');
+    ok(/operating costs, debt payment\.$/.test(d.$('rec-diff-txt').textContent), 'only what was typed is called different: ' + d.$('rec-diff-txt').textContent);
+    d.$('rec-push').click();
+    await settle();
+    const push = callsTo(d, /^PATCH /).find(c => c.body.analysis) || { body: { analysis: {} } };
+    eq([push.body.analysis.price, push.body.analysis.rentMonthly, push.body.analysis.vacPct, push.body.analysis.units, push.body.analysis.opexMonthly, push.body.analysis.debtMonthly, push.body.analysis.dscr],
+      [150000, 1500, 5, 1, 400, 600, 1.71], 'Save these numbers fills in what the deal had no figure for (vacancy, units), with the figures that follow');
+  }
+  {
+    // a deal just saved in the Finder opens in the Decider; the Analyzer never rewrites it with another deal's figures
+    let made = null;
+    const routes = deciderRoutes({ 'POST /api/deals': b => { made = Object.assign(deal(), b, { id: NEW, decision: null, verdict: null }); return { status: 201, body: made }; },
+      'GET /api/deals': () => ({ status: 200, body: made ? [made] : [] }) });
+    const f = await openPage(FINDER, FINDER_MARK, routes, { storage: [['fl_analyzer_assumptions_v1', STALE]] });
+    f.$('dm-addr').value = '40 Elm Bend'; f.$('dm-price').value = '99000'; f.$('dm-rent').value = '1500';
+    f.$('dm-go').click();
+    await settle();
+    ok(!('deal_id' in JSON.parse(f.ls.get('fl_deal_pipeline_v1'))), 'the Analyzer carry names no saved deal');
+    eq(JSON.parse(f.ls.get('fl_deal_open_v1') || '{}').deal_id, NEW, 'the saved deal is left for the Decider to open');
+    const a = await openPage(ANALYZER, ANALYZER_MARK, routes, { storage: storageOf(f) });
+    await wait(40);
+    eq(callsTo(a, /^PATCH /).map(c => c.path), [], 'the Analyzer opened next does not overwrite the rent the person typed');
+  }
+  {
+    // a kept draft re-attached to its deal shows the deal's own company; a notes save never moves the deal
+    const draft = { title: '12 Rivergate Way', entity: 'RG1', purchase: '150000', rents: '1500', vacancy: '5', opex: '400', debt: '600', _deal_id: D1 };
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ '/api/entities': ENTS2 }, { entity_code: 'RG2' }), { storage: [['ech-deal-screener-v1', draft]] });
+    ok(/· RG2/.test(w.$('rec-status').textContent), 'the deal is under RG2 now: ' + w.$('rec-status').textContent);
+    eq(w.$('entity').value, 'RG2', 'and the picker says so, not the draft\'s RG1');
+    type(w.$('notes'), 'Called the seller');
+    await wait(40);
+    const p = callsTo(w, /^PATCH /);
+    eq(p.map(c => 'entity_code' in c.body), [false], 'a notes save leaves the company alone');
+  }
+  {
+    // the Analyzer's carry loaded over a draft of another deal: the carried deal keeps its own company
+    const draft = { title: 'Old typed deal', entity: 'RG2', purchase: '80000' };
+    const carry = { ready: true, deal_id: D1, address: '12 Rivergate Way', price: 155000, rentMonthly: 1525, vacPct: 5, opexMonthly: 410, debtMonthly: 610 };
+    const w = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ '/api/entities': ENTS2 }), { storage: [['ech-deal-screener-v1', draft], ['fl_deal_analysis_v1', carry]] });
+    w.$('analyzer-carry-load').click();
+    await settle();
+    eq([w.$('entity').value, /· RG1/.test(w.$('rec-status').textContent)], ['RG1', true], 'Load into the Decider shows the carried deal\'s own company');
+    type(w.$('notes'), 'Numbers from the Analyzer');
+    await wait(40);
+    const p = callsTo(w, /^PATCH /);
+    eq(p.map(c => 'entity_code' in c.body), [false], 'and the next save never moves it to the draft\'s company');
+  }
+  {
+    // picking a company is what moves a deal; a refused move says why, puts the picker back and lets the notes through
+    const routes = deciderRoutes({ '/api/entities': ENTS2 });
+    const okPatch = routes['PATCH /api/deals/' + D1];
+    routes['PATCH /api/deals/' + D1] = b => ('entity_code' in b ? { status: 403, body: { detail: 'moving a record to an entity requires edit access there' } } : okPatch(b));
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
+    pick(w.$('entity'), 'RG2');
+    await wait(40);
+    ok(/edit access on that company/.test(w.$('rec-msg').textContent) && !/Only the person who added/.test(w.$('rec-msg').textContent),
+      'a refused company change says the person needs edit access there: ' + w.$('rec-msg').textContent);
+    eq(w.$('entity').value, 'RG1', 'and the picker goes back to the deal\'s own company');
+    type(w.$('notes'), 'still saving notes');
+    await wait(40);
+    const bodies = callsTo(w, /^PATCH /).map(c => c.body);
+    eq(bodies.map(b => b.entity_code || null), ['RG2'].concat(bodies.slice(1).map(() => null)), 'the move was asked once, never again');
+    eq(routes.row().decision.notes, 'still saving notes', 'and the notes are saved on the deal');
+    const w2 = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ '/api/entities': ENTS2 }), { search: '?deal=' + D1 });
+    pick(w2.$('entity'), 'RG2');
+    await wait(40);
+    eq(callsTo(w2, /^PATCH /).map(c => c.body.entity_code), ['RG2'], 'a company the person picks is saved');
+  }
+  {
+    // a deal saved from the Decider carries the person's buy box, so the price and cap-rate checks can be scored
+    let created = null;
+    const routes = deciderRoutes({ 'POST /api/deals': b => { created = b; return { status: 201, body: Object.assign(deal(), b, { id: D1 }) }; } });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { storage: [['fl_buybox_v1', { target: 160000, cap: 8, where: 'Rivergate' }]] });
+    type(w.$('title'), '40 Elm Bend'); type(w.$('purchase'), '120000');
+    w.$('rec-save').click();
+    await settle();
+    eq(created.buy_box, { target: 160000, cap: 8, where: 'Rivergate', price: 120000 }, 'the create sends the saved buy box with the price');
+  }
+  {
+    // a deal with no buy box: the record says what is missing and offers the person's own buy box
+    const noBox = underwriteAnswer({
+      verdict: 'marginal',
+      gates: Object.assign({}, underwriteAnswer().gates, {
+        price: { value: 150000, threshold: null, status: 'UNKNOWN', headroom: null, label: 'Price vs buy box' },
+        cap_rate: { value: 0.082, threshold: null, status: 'UNKNOWN', headroom: null, label: 'Cap rate vs buy box' } }),
+      inputs: Object.assign({}, underwriteAnswer().inputs, { max_price: null, min_cap: null }) });
+    const routes = deciderRoutes({ ['GET /api/deals/' + D1 + '/underwrite']: { status: 200, body: noBox } }, { buy_box: null });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1, storage: [['fl_buybox_v1', { target: 160000, cap: 8 }]] });
+    eq(w.$('rec-verdict').querySelector('[data-gate="price"]').querySelector('.gate-why').textContent, 'This deal has no top price in its buy box.', 'an UNKNOWN price check says what the deal is missing');
+    ok(visible(w.$('rec-box')) && /top price \$160,000/.test(w.$('rec-box-txt').textContent) && /minimum cap rate 8%/.test(w.$('rec-box-txt').textContent),
+      'and offers the person\'s own buy box: ' + w.$('rec-box-txt').textContent);
+    const reads = callsTo(w, /\/underwrite$/).length;
+    w.$('rec-box-use').click();
+    await settle();
+    eq(callsTo(w, /^PATCH /).map(c => c.body), [{ buy_box: { target: 160000, cap: 8 } }], 'Use my buy box saves it on the deal');
+    ok(callsTo(w, /\/underwrite$/).length > reads, 'and the saved verdict is read again');
+    const bare = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ ['GET /api/deals/' + D1 + '/underwrite']: { status: 200, body: noBox } }, { buy_box: null }), { search: '?deal=' + D1 });
+    ok(visible(bare.$('rec-box')) && !visible(bare.$('rec-box-use')) && /Deal Finder/.test(bare.$('rec-box-txt').textContent),
+      'no buy box saved anywhere: it says where to set one, and offers nothing it cannot do');
+  }
+  {
+    // Save these numbers changes only what changed: an untouched figure keeps its exact saved value
+    const routes = deciderRoutes({}, { analysis: Object.assign({}, deal().analysis, { opexMonthly: 433.33, debtMonthly: 598.65 }) });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
+    ok(!visible(w.$('rec-diff')), 'figures shown rounded to the dollar are not differences');
+    type(w.$('rents'), '1650');
+    w.$('rec-push').click();
+    await settle();
+    const a = (callsTo(w, /^PATCH /).find(c => c.body.analysis) || { body: { analysis: {} } }).body.analysis;
+    eq([a.rentMonthly, a.opexMonthly, a.debtMonthly, a.beds], [1650, 433.33, 598.65, 3], 'only the rent is rewritten; the operating costs and debt payment keep their saved cents');
+  }
+  {
+    // notes typed just before opening another deal are saved, not dropped
+    const d2 = deal({ id: D2, address: '40 Elm Bend', decision: null });
+    const routes = deciderRoutes();
+    routes['GET /api/deals'] = () => ({ status: 200, body: [routes.row(), d2] });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
+    type(w.$('notes'), 'Seller will carry a note');
+    w.$('deals-host').querySelector('[data-dl-open="' + D2 + '"]').click();
+    await wait(40);
+    eq(callsTo(w, /^PATCH /).map(c => [c.path, c.body.decision && c.body.decision.notes]), [['/api/deals/' + D1, 'Seller will carry a note']],
+      'the notes go to the deal they were typed on');
+    eq(w.$('title').value, '40 Elm Bend', 'and the other deal opens');
+  }
+  {
+    // the cash figure: a prefilled one is not kept in the draft; the headroom check uses the figure on screen
+    const routes = deciderRoutes({ '/api/dashboard/scoped': dashboard({ value: 400000, threshold: 500000, status: 'RED' }, { liquidity_reserve: 500000 }) });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes);
+    eq(w.$('liq-current').value, '400000', 'Current Liquidity is filled from the dashboard');
+    eq(JSON.parse(w.ls.get('ech-deal-screener-v1'))['liq-current'], '', 'and the filled-in figure is not kept in the draft (the next visit reads it fresh)');
+    type(w.$('liq-current'), '900000'); type(w.$('down'), '50000');
+    eq(JSON.parse(w.ls.get('ech-deal-screener-v1'))['liq-current'], '900000', 'a figure the person typed is kept');
+    eq([w.$('gc-headroom').className, w.$('gc-liq').className], ['gate green', 'gate green'], 'both cash checks use the figure the person typed: ' + w.$('gate-headroom-status').textContent);
+  }
+  {
+    // nothing that depends on the cash figure is written onto the deal (members without finance access can read it)
+    const routes = deciderRoutes({}, { decision: { legacy_note: 'kept', headline: '⚠ CAUTION', reasons: 'Below target on: Liquidity.', klass: 'verdict yellow' } });
+    const w = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
+    eq(w.$('liq-current').value, '820000', 'the cash figure is filled in from the dashboard');
+    type(w.$('liq-out'), '300000');
+    type(w.$('notes'), 'Tight on cash');
+    await wait(40);
+    w.$('rec-won').click();
+    await settle();
+    const bodies = callsTo(w, /^PATCH /).map(c => c.body);
+    ok(bodies.length >= 2, 'a notes save and the decision were sent');
+    ok(bodies.every(b => !/Liquidity|Headroom/.test(JSON.stringify(b))), 'no body names the cash checks: ' + JSON.stringify(bodies.map(b => b.decision)));
+    ok(bodies.every(b => !b.decision || !('headline' in b.decision || 'reasons' in b.decision || 'klass' in b.decision)),
+      'the preview verdict is never written, and an older copy on the deal is dropped');
+    eq([bodies[0].decision.notes, bodies[0].decision.legacy_note], ['Tight on cash', 'kept'], 'the person\'s notes and the deal\'s own notes are kept');
+    let created = null;
+    const c = await openPage(DECIDER, DECIDER_MARK, deciderRoutes({ 'POST /api/deals': b => { created = b; return { status: 201, body: Object.assign(deal(), b, { id: D1 }) }; } }));
+    type(c.$('title'), '40 Elm Bend'); type(c.$('liq-out'), '300000');
+    c.$('rec-save').click();
+    await settle();
+    eq(created.decision, { notes: '' }, 'a new deal carries only the notes');
   }
 
   // ── 6. The pages themselves ───────────────────────────────────────

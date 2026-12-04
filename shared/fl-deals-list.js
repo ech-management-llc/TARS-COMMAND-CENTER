@@ -5,9 +5,8 @@
      var list = FLDealsList.mount({
        host: '#deals-host',            // a selector or an element
        onOpen: function (deal) {},     // optional: what Open does on this page (the Decider opens the deal in place).
-                                       //   Left out: open by stage (util.openTarget). Found and Analyzing go to the
-                                       //   Deal Analyzer with the deal carried; Deciding, Buying and Dropped go to the
-                                       //   Deal Decider.
+                                       //   Left out: open by stage (util.openTarget). Every saved deal opens in the
+                                       //   Deal Decider for now (see openTarget).
        onChange: function (deals) {},  // optional: after every load
        emptyText: '...'                // optional: the words when the account has no deals yet
      });
@@ -19,18 +18,19 @@
    inline handlers.
 
    Opening carries the deal across tiles in this person's browser only:
-     fl_deal_pipeline_v1  the Finder -> Analyzer carry the Analyzer already reads ({deal_id, address, price, ...})
      fl_deal_open_v1      {deal_id, layer, at}: "open this deal" for the tile it names; takeOpen(layer) reads it once
                           and only for ten minutes
    On its own (no board around the tile), Open goes straight to the other tile's page with ?deal=<id>.
+   A saved deal is never handed to the Deal Analyzer through its Finder carry (fl_deal_pipeline_v1): the Analyzer
+   cannot load a deal by its id yet, so it would save its own leftover figures from the last property worked on
+   there onto the deal (W2-07 gives it "open by id"; openTarget is the one line to change then).
 
-   FLDealsList.util holds the pure parts the node tests run: CHIPS, filter, counts, openTarget, pipelineFor. */
+   FLDealsList.util holds the pure parts the node tests run: CHIPS, filter, counts, openTarget. */
 (function () {
   'use strict';
   if (window.FLDealsList) return;
 
   var OPEN_KEY = 'fl_deal_open_v1';
-  var PIPE_KEY = 'fl_deal_pipeline_v1';
   var OPEN_MAX_AGE_MS = 10 * 60 * 1000;
   var CHIPS = [
     ['open', 'In progress'], ['finder', 'Found'], ['analyzer', 'Analyzing'], ['decider', 'Deciding'],
@@ -64,31 +64,12 @@
     CHIPS.forEach(function (ch) { c[ch[0]] = filter(list, ch[0]).length; });
     return c;
   }
-  // Which tile opens a deal: the Analyzer while it is still being found or analyzed, the Decider after that.
+  // Which tile opens a saved deal: the Deal Decider, at every stage. It reads the deal by its id and changes nothing
+  // until the person does. The Deal Analyzer cannot load a deal by id yet (W2-07): opened on a saved deal, it saves
+  // its leftover figures from the last property worked on there onto that deal. When it can, found and analyzing
+  // deals can open there again (this function is the one place to change).
   function openTarget(deal) {
-    var st = deal && deal.stage;
-    return (!st || st === 'finder' || st === 'analyzer') ? 'deal-analyzer' : 'deal-screener';
-  }
-  function num(v) {
-    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
-    var n = Number(v);
-    return isFinite(n) ? n : null;
-  }
-  // The Finder -> Analyzer carry for a saved deal (the same keys the Finder writes for a new one).
-  function pipelineFor(deal, now) {
-    var a = (deal && deal.analysis && typeof deal.analysis === 'object') ? deal.analysis : {};
-    var bb = (deal && deal.buy_box && typeof deal.buy_box === 'object') ? deal.buy_box : {};
-    var box = {};
-    Object.keys(bb).forEach(function (k) { if (k !== 'price') box[k] = bb[k]; });
-    var price = num(a.price);
-    if (price === null) price = num(bb.price);
-    return {
-      deal_id: deal && deal.id != null ? String(deal.id) : null,
-      address: (deal && deal.address) || '', price: price, source: (deal && deal.source) || '',
-      rent: num(a.rentMonthly), units: num(a.units), beds: num(a.beds), baths: num(a.baths), sqft: num(a.sqft),
-      entity_code: (deal && deal.entity_code) || null, buybox: box,
-      at: (now ? new Date(now) : new Date()).toISOString(), opened: true
-    };
+    return 'deal-screener';
   }
 
   /* ── this person's browser copy ──────────────────────────────── */
@@ -111,10 +92,6 @@
       else localStorage.removeItem(key);
     } catch (e) {}
   }
-  function savePipe(pipe) {
-    if (window.FLState && FLState.save) { FLState.save('deal_pipeline', PIPE_KEY, pipe); if (FLState.flush) FLState.flush(); }
-    else { try { localStorage.setItem(PIPE_KEY, JSON.stringify(pipe)); } catch (e) {} }
-  }
 
   // "Open this deal" left for `layer` by another tile: read once (it is removed), and only while it is fresh.
   function takeOpen(layer, now) {
@@ -126,19 +103,16 @@
     return (typeof r.deal_id === 'string' && r.deal_id) ? r.deal_id : null;
   }
 
-  // The default Open: carry the deal, then ask the board for the tile (or go to its page when there is no board).
+  // The default Open: leave "open this deal" for the tile, then ask the board for it (or go to its page when there is
+  // no board). Answers the tile it opened.
   function openByStage(deal) {
     if (!deal || deal.id == null) return null;
     var target = openTarget(deal);
-    if (target === 'deal-analyzer') savePipe(pipelineFor(deal));
     setLocal(OPEN_KEY, { deal_id: String(deal.id), layer: target, at: new Date().toISOString() });
     var framed = false;
     try { framed = !!(window.parent && window.parent !== window); } catch (e) { framed = true; }
     if (framed) {
-      try {
-        if (target === 'deal-analyzer') window.parent.postMessage({ type: 'tcc:open-layer', layer: 'deal-analyzer' }, '*');
-        else window.parent.postMessage({ type: 'tcc:open-layer', layer: 'deal-screener' }, '*');
-      } catch (e) {}
+      try { window.parent.postMessage({ type: 'tcc:open-layer', layer: target }, '*'); } catch (e) {}
     } else {
       try { window.location.href = '../../' + target + '/artifact/index.html?deal=' + encodeURIComponent(String(deal.id)); } catch (e) {}
     }
@@ -331,6 +305,6 @@
     openByStage: openByStage,
     takeOpen: takeOpen,
     OPEN_KEY: OPEN_KEY,
-    util: { CHIPS: CHIPS, filter: filter, counts: counts, openTarget: openTarget, pipelineFor: pipelineFor }
+    util: { CHIPS: CHIPS, filter: filter, counts: counts, openTarget: openTarget }
   };
 })();

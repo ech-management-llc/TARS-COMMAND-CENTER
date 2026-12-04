@@ -166,6 +166,10 @@
     </div>
     <div id="rec-verdict"></div>
     <div class="rec-note" id="rec-bands"></div>
+    <div class="rec-diff" id="rec-box" style="display:none">
+      <span id="rec-box-txt"></span>
+      <button type="button" class="btn-act main" id="rec-box-use">Use my buy box on this deal</button>
+    </div>
     <div class="rec-diff" id="rec-diff" style="display:none">
       <span id="rec-diff-txt"></span>
       <button type="button" class="btn-act main" id="rec-push">Save these numbers to the deal</button>
@@ -324,6 +328,9 @@ var OPEN_STAGES = ['finder', 'analyzer', 'decider'];
 var BUSY = false, LAST_SENT = '', RSEQ = 0, ESEQ = 0, _decT = null, DEALS_CARD = null;
 var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var DRAFT_DEAL = null; // the saved deal the kept draft belongs to (its _deal_id), re-attached on the next visit
+var ENTITY_TOUCHED = false; // the person picked a company for the deal on screen: only then is the company sent
+var LIQ_PREFILL = null;     // the cash figure this page filled in from the dashboard (never kept in the draft)
+var BUYBOX_KEY = 'fl_buybox_v1', BUYBOX = null; // the person's own buy box (set in the Deal Finder)
 
 // Preview thresholds: the account's own capital-rule lines when the dashboard sends them (W2-17), else the
 // standard ones. DSCR is the Decider's acquisition target (TD-099), not a capital-rule line.
@@ -548,7 +555,8 @@ function compute() {
   var hEl = document.getElementById('gc-headroom');
   var hVal = document.getElementById('gate-headroom');
   var hStatus = document.getElementById('gate-headroom-status');
-  var portfolio = portfolioLiq();
+  // the cash figure on screen (filled in from the dashboard, or the person's own) is the one both cash checks use
+  var portfolio = liqCurrent > 0 ? liqCurrent : portfolioLiq();
   if (cashIn <= 0) {
     hEl.className = 'gate gray'; hVal.textContent = '—'; hStatus.textContent = 'awaiting input';
     gates.push({ name: 'Headroom', state: 'gray' });
@@ -641,7 +649,7 @@ function loadLiquidity() {
     Object.keys(T).forEach(function (k) { if (typeof th[k] === 'number' && isFinite(th[k])) T[k] = th[k]; });
     var el = byId('liq-current');
     if (LIQ.state === 'known' && el && String(el.value == null ? '' : el.value).trim() === '') {
-      el.value = String(Math.round(LIQ.value)); LIQ.prefilled = true;
+      el.value = LIQ_PREFILL = String(Math.round(LIQ.value)); LIQ.prefilled = true;
     }
     liqNote();
     compute();
@@ -652,6 +660,8 @@ function loadLiquidity() {
 function saveState() {
   const state = {};
   FIELDS.forEach(f => { const el = document.getElementById(f); if (el) state[f] = el.value; });
+  // a cash figure filled in from the dashboard is read fresh on the next visit, never kept as if it had been typed
+  if (LIQ_PREFILL !== null && state['liq-current'] === LIQ_PREFILL) state['liq-current'] = '';
   state._deal_id = DEAL_ID || null;   // the saved deal this draft belongs to (W2-06): re-opened with it, never saved twice
   state._saved = new Date().toISOString();
   // Part B: LS immediately + debounced server PUT when signed in (FLState); LS-only until the
@@ -692,7 +702,7 @@ function resetAll() {
   try { if (window.FLState && FLState.removeLocal) FLState.removeLocal(STORAGE_KEY); else localStorage.removeItem(STORAGE_KEY); } catch(e) {}   // this person's copy (TD-264)
   detachDeal();
   DIRTY = false;
-  if (LIQ && LIQ.state === 'known') { byId('liq-current').value = String(Math.round(LIQ.value)); LIQ.prefilled = true; liqNote(); }
+  if (LIQ && LIQ.state === 'known') { byId('liq-current').value = LIQ_PREFILL = String(Math.round(LIQ.value)); LIQ.prefilled = true; liqNote(); }
   compute();
   recMsg('');
 }
@@ -802,8 +812,9 @@ function round2(n) { return Math.round(n * 100) / 100; }
 // The numbers typed here, under the Deal Analyzer's own key names (the shape the server underwrite reads), plus the
 // figures that follow from them (percents for cap / ltv / cash-on-cash, as the Analyzer saves them). A blank box is
 // null, never a made-up zero.
-function analysisFromFields() {
-  var a = {
+function analysisFromFields() { return withDerived(inputsFromFields()); }
+function inputsFromFields() {
+  return {
     address: (byId('title').value || '').trim() || null,
     price: fieldVal('purchase'), value: fieldVal('market-value'), closing: fieldVal('closing'),
     rehab: fieldVal('rehab'), reserves: fieldVal('reserves'), units: fieldVal('units'),
@@ -811,19 +822,24 @@ function analysisFromFields() {
     debtMonthly: fieldVal('debt'), down: fieldVal('down'), loan: fieldVal('loan'), cashIn: fieldVal('liq-out'),
     asking: fieldVal('asking'), yearBuilt: fieldVal('year-built'), propType: byId('type').value || null
   };
-  var noi = (a.rentMonthly > 0 && a.vacPct !== null && a.opexMonthly !== null)
-    ? a.rentMonthly * 12 * (1 - a.vacPct / 100) - a.opexMonthly * 12 : null;
-  var ads = a.debtMonthly !== null ? a.debtMonthly * 12 : null;
-  var units = Math.max(a.units || 1, 1);
+}
+// The figures that follow from an analysis's own numbers (set on `a`, which is answered).
+function withDerived(a) {
+  var n = function (k) { return numOrNull(a[k]); };
+  var rent = n('rentMonthly'), vac = n('vacPct'), opex = n('opexMonthly'), debt = n('debtMonthly');
+  var noi = (rent > 0 && vac !== null && opex !== null) ? rent * 12 * (1 - vac / 100) - opex * 12 : null;
+  var ads = debt !== null ? debt * 12 : null;
+  var units = Math.max(n('units') || 1, 1);
   var cfYr = (noi !== null && ads !== null) ? noi - ads : null;
   a.cfMo = cfYr !== null ? round2(cfYr / 12) : null;
   a.perDoor = cfYr !== null ? round2(cfYr / 12 / units) : null;
   a.dscr = (noi !== null && ads > 0) ? round2(noi / ads) : null;
-  var allIn = a.price > 0 ? a.price + Math.max(a.rehab || 0, 0) + Math.max(a.closing || 0, 0) : null;
+  var price = n('price'), value = n('value'), loan = n('loan'), cashIn = n('cashIn');
+  var allIn = price > 0 ? price + Math.max(n('rehab') || 0, 0) + Math.max(n('closing') || 0, 0) : null;
   a.cap = (noi !== null && allIn) ? round2(noi / allIn * 100) : null;
-  var basis = a.value > 0 ? a.value : (a.price > 0 ? a.price : null);
-  a.ltv = (a.loan !== null && basis) ? round2(a.loan / basis * 100) : null;
-  a.coc = (cfYr !== null && a.cashIn > 0) ? round2(cfYr / a.cashIn * 100) : null;
+  var basis = value > 0 ? value : (price > 0 ? price : null);
+  a.ltv = (loan !== null && basis) ? round2(loan / basis * 100) : null;
+  a.coc = (cfYr !== null && cashIn > 0) ? round2(cfYr / cashIn * 100) : null;
   return a;
 }
 
@@ -836,33 +852,48 @@ function numOrNull(v) {
   if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
   var n = Number(v); return isFinite(n) ? n : null;
 }
+// The values clearFields() puts in a box the deal has no figure for: shown, but not something the person changed.
+var START_VALUES = { vacPct: 5, units: 1 };
+function differs(key, freshV, savedV) {
+  var a = numOrNull(freshV), b = numOrNull(savedV);
+  if (a === null && b === null) return false;
+  if (b === null && START_VALUES[key] !== undefined && a === START_VALUES[key]) return false;
+  if (a === null || b === null) return true;
+  return Math.abs(a - b) > ((key === 'vacPct' || key === 'units') ? 0.001 : 0.5);
+}
 function diffAnalysis(fresh, saved) {
   saved = (saved && typeof saved === 'object') ? saved : {};
-  return DIFF_KEYS.filter(function (k) {
-    var a = numOrNull(fresh[k[0]]), b = numOrNull(saved[k[0]]);
-    if (a === null && b === null) return false;
-    if (a === null || b === null) return true;
-    return Math.abs(a - b) > ((k[0] === 'vacPct' || k[0] === 'units') ? 0.001 : 0.5);
-  }).map(function (k) { return k[1]; });
+  return DIFF_KEYS.filter(function (k) { return differs(k[0], fresh[k[0]], saved[k[0]]); })
+    .map(function (k) { return k[1]; });
 }
+// Every number Save these numbers can write (the compared ones plus the Decider's own extra figures).
+var INPUT_KEYS = DIFF_KEYS.map(function (k) { return k[0]; }).concat(['reserves', 'cashIn', 'asking', 'yearBuilt']);
 
-// The preview's verdict, kept on the deal's decision notes (the server keeps the verdict that counts: the record).
-function previewDecision() {
-  return {
-    headline: (byId('verdict-headline') || {}).textContent || '',
-    reasons: (byId('verdict-reasons') || {}).textContent || '',
-    klass: (byId('verdict') || {}).className || '',
-    notes: (byId('notes') || {}).value || ''
-  };
+// What this page writes into the deal's decision: the person's notes, nothing more. The preview's verdict is never
+// written: its cash checks use the dashboard's cash figure, which members without finance access must not learn from
+// the deal (anyone granted the deal's company reads its decision). The verdict that counts is the server's: the record.
+function notesDecision() { return { notes: (byId('notes') || {}).value || '' }; }
+// The deal's own decision notes, kept on every save (a later save must never wipe what the server recorded, e.g.
+// promoted_property_id), without a preview verdict an earlier build wrote there.
+var PREVIEW_KEYS = ['headline', 'reasons', 'klass'];
+function savedDecision() {
+  var d = (DEAL && DEAL.decision && typeof DEAL.decision === 'object') ? DEAL.decision : {}, out = {};
+  Object.keys(d).forEach(function (k) { if (PREVIEW_KEYS.indexOf(k) < 0) out[k] = d[k]; });
+  return out;
 }
-// What the debounced save sends for a deal still being decided. The deal's own decision notes are kept (a later save
-// must never wipe what the server recorded, e.g. promoted_property_id): the preview is merged over them.
+// What the debounced save sends for a deal still being decided: the notes, the stage, and a company only when the
+// person picked one here (a company left on the picker by a draft or a carry never moves the deal).
 function syncBody() {
-  var body = { decision: Object.assign({}, (DEAL && DEAL.decision) || {}, previewDecision()) };
+  var body = { decision: Object.assign(savedDecision(), notesDecision()) };
   if (DEAL && DEAL.stage !== 'decider' && OPEN_STAGES.indexOf(DEAL.stage) >= 0) body.stage = 'decider';
   var ent = (byId('entity') || {}).value;
-  if (ent && DEAL && ent !== DEAL.entity_code) body.entity_code = ent;
+  if (ENTITY_TOUCHED && ent && DEAL && ent !== DEAL.entity_code) body.entity_code = ent;
   return body;
+}
+// The company picker shows `code` (or no company).
+function setPicker(code) {
+  var sel = byId('entity'); if (!sel) return;
+  if (code) { primeEntity(code); sel.value = String(code); } else sel.value = '';
 }
 // Debounced save of the decision notes, the stage and the company to the deal. Only after the person has changed
 // something here, only while the deal is still being decided (a bought or dropped deal is not rewritten by the
@@ -874,20 +905,46 @@ function syncDecision(){
   _decT=setTimeout(function(){
     _decT=null;
     if(!DEAL || BUSY || OPEN_STAGES.indexOf(DEAL.stage) < 0) return;
-    var body=syncBody(), key=JSON.stringify(body), id=DEAL_ID;
-    if(key===LAST_SENT) return;
-    LAST_SENT=key;
-    flDeals.updateX(id, body).then(function(r){
-      if(id!==DEAL_ID) return;
-      if(r && r.ok && r.data){
-        DEAL=r.data; renderRecord(); loadEvents();
-        if((body.stage || body.entity_code) && DEALS_CARD) DEALS_CARD.reload();
-      } else {
-        LAST_SENT='';
-        recMsg('Your changes to the deal were not saved. '+flDeals.message(r,'save'));
-      }
-    });
+    sendSync();
   }, 1200);
+}
+// A save still waiting for the deal on screen goes now instead of being dropped when another deal is opened here.
+// Answers the body sent, or null.
+function flushSync(){
+  if(!_decT) return null;
+  clearTimeout(_decT); _decT=null;
+  if(!(DEAL_ID && DEAL && !BUSY && OPEN_STAGES.indexOf(DEAL.stage) >= 0 && signedIn() && window.flDeals && flDeals.updateX)) return null;
+  return sendSync();
+}
+// Send syncBody() for the deal on screen, unless it is what was sent last. Answers the body sent, or null.
+function sendSync(){
+  var body=syncBody(), key=JSON.stringify(body), id=DEAL_ID, prev=LAST_SENT;
+  if(key===LAST_SENT) return null;
+  LAST_SENT=key;
+  flDeals.updateX(id, body).then(function(r){
+    if(id!==DEAL_ID){
+      // another deal was opened meanwhile: speak up only if the save for the earlier one did not land
+      if(r && r.ok){ if(DEALS_CARD) DEALS_CARD.reload(); }
+      else recMsg('Your notes on the deal you had open before were not saved. '+flDeals.message(r,'save'));
+      return;
+    }
+    if(r && r.ok && r.data){
+      DEAL=r.data; renderRecord(); loadEvents();
+      if((body.stage || body.entity_code) && DEALS_CARD) DEALS_CARD.reload();
+      return;
+    }
+    if('entity_code' in body && r && (r.status===403 || r.status===404)){
+      // the company change was refused: the picker goes back to the deal's own company and the rest (the notes, the
+      // stage) is sent again without it, so one refused move never blocks the saves after it
+      LAST_SENT=prev; ENTITY_TOUCHED=false; setPicker(DEAL ? DEAL.entity_code : null);
+      recMsg('The company was not changed. '+flDeals.message(r,'save'));
+      compute();
+      return;
+    }
+    LAST_SENT='';
+    recMsg('Your changes to the deal were not saved. '+flDeals.message(r,'save'));
+  });
+  return body;
 }
 
 function setUrlDeal(id) {
@@ -904,6 +961,7 @@ function adoptDeal(row, fill) {
   if (_decT) { clearTimeout(_decT); _decT = null; }
   DEAL = row; DEAL_ID = String(row.id); RECORD = null; RECORD_ERR = ''; EVENTS = null; EVENTS_ERR = ''; DEAL_ERR = '';
   if (fill) { fillFromDeal(row); DIRTY = false; }
+  setPicker(row.entity_code); ENTITY_TOUCHED = false;   // the deal's own company, whatever a draft or a carry left there
   setUrlDeal(DEAL_ID);
   if (DEALS_CARD) DEALS_CARD.setCurrent(DEAL_ID);
   compute();
@@ -1030,6 +1088,73 @@ function renderDiff() {
   box.style.display = '';
 }
 
+// The person's own buy box (set in the Deal Finder): read from the account at boot, else this person's browser copy.
+function currentBuyBox() {
+  if (BUYBOX && typeof BUYBOX === 'object') return BUYBOX;
+  try {
+    var b = (window.FLState && FLState.local) ? FLState.local(BUYBOX_KEY) : JSON.parse(localStorage.getItem(BUYBOX_KEY) || 'null');
+    return (b && typeof b === 'object') ? b : null;
+  } catch (e) { return null; }
+}
+function loadBuyBox() {
+  if (!(window.FLState && FLState.load)) return;
+  Promise.resolve(FLState.load('buybox', BUYBOX_KEY)).then(function (r) {
+    if (r && r.value && typeof r.value === 'object') { BUYBOX = r.value; renderRecord(); }
+  }, function () {});
+}
+// A buy box's top price and minimum cap rate (%), read the way the server underwrite reads a deal's buy box.
+function boxLines(b) {
+  b = (b && typeof b === 'object') ? b : {};
+  var top = numOrNull(b.max); if (!(top > 0)) top = numOrNull(b.target);
+  var cap = numOrNull(b.cap);
+  return { top: top > 0 ? top : null, cap: cap > 0 ? cap : null };
+}
+// The price and cap-rate checks need a top price and a minimum cap rate in the DEAL's buy box. A deal saved without
+// them is told so here, and can take the person's own buy box: nothing else ever writes a buy box onto a saved deal.
+function renderBuyBox() {
+  var box = byId('rec-box'); if (!box) return;
+  var inp = (RECORD && RECORD.inputs) || null;
+  var open = !!DEAL && OPEN_STAGES.indexOf(DEAL.stage) >= 0;
+  var needTop = !!inp && inp.max_price == null, needCap = !!inp && inp.min_cap == null;
+  if (!(open && signedIn() && (needTop || needCap))) { box.style.display = 'none'; return; }
+  var mine = boxLines(currentBuyBox());
+  var lines = [];
+  if (needTop && mine.top !== null) lines.push('top price ' + fmtMoney(mine.top));
+  if (needCap && mine.cap !== null) lines.push('minimum cap rate ' + mine.cap + '%');
+  var t = 'The ' + (needTop && needCap ? 'price and cap-rate checks need a top price and a minimum cap rate'
+    : needTop ? 'price check needs a top price' : 'cap-rate check needs a minimum cap rate') + " in this deal's buy box.";
+  t += lines.length ? ' Your buy box has ' + lines.join(' and ') + '.'
+    : ' Set ' + (needTop && needCap ? 'them' : 'it') + ' in your buy box in the Deal Finder, then use it here.';
+  byId('rec-box-txt').textContent = t;
+  show('rec-box-use', lines.length > 0);
+  box.style.display = '';
+}
+// Put the person's buy box on the deal (PATCH buy_box). The deal's own listing price stays as it was.
+function applyBuyBox() {
+  var mine = currentBuyBox();
+  if (!(DEAL_ID && DEAL) || BUSY || !mine) return Promise.resolve();
+  var prior = (DEAL.buy_box && typeof DEAL.buy_box === 'object') ? DEAL.buy_box : {};
+  var next = Object.assign({}, prior, mine);
+  delete next.price;
+  if (numOrNull(prior.price) !== null) next.price = prior.price;
+  var id = DEAL_ID;
+  BUSY = true; renderRecord(); recMsg('Saving your buy box on the deal…');
+  return flDeals.updateX(id, { buy_box: next }).then(function (r) {
+    BUSY = false;
+    if (id !== DEAL_ID) return;
+    if (r && r.ok && r.data) {
+      DEAL = r.data;
+      recMsg('Your buy box is saved on the deal. The saved verdict below uses it.');
+      refreshRecord();
+      if (DEALS_CARD) DEALS_CARD.reload();
+    } else {
+      recMsg('The buy box was not saved. ' + flDeals.message(r, 'save'));
+    }
+    renderRecord();
+    syncDecision();   // notes typed while this was saving go now (the debounced save skips while a save is out)
+  });
+}
+
 var VERDICT_CLASS = { good: 'green', marginal: 'yellow', skip: 'red' };
 function renderRecord() {
   var st = byId('rec-status'); if (!st) return;
@@ -1063,6 +1188,7 @@ function renderRecord() {
   }
   byId('rec-verdict').innerHTML = vh;
   byId('rec-bands').textContent = (DEAL && RECORD) ? recordNote() : '';
+  renderBuyBox();
   renderDiff();
 
   show('rec-decide', authed && open);
@@ -1082,7 +1208,7 @@ function renderRecord() {
   show('rec-undo', authed && stage === 'won' && !promoted);
   show('rec-open-prop', authed && stage === 'won' && promoted);
   show('rec-reopen', authed && stage === 'dead');
-  ['rec-won', 'rec-pass', 'rec-promote', 'rec-undo', 'rec-reopen', 'rec-push'].forEach(function (id) {
+  ['rec-won', 'rec-pass', 'rec-promote', 'rec-undo', 'rec-reopen', 'rec-push', 'rec-box-use'].forEach(function (id) {
     var b = byId(id); if (b) b.disabled = BUSY;
   });
   renderEvents();
@@ -1096,8 +1222,10 @@ function createDeal() {
   if (BUSY || DEAL_ID) return Promise.resolve();
   if (!(window.flDeals && flDeals.createX)) { recMsg('This page is missing a part and cannot save. Reload the page.'); return Promise.resolve(); }
   var a = analysisFromFields(); a.entered_in = 'decider';
-  var body = { address: title, source: 'decider', stage: 'decider', analysis: a, decision: previewDecision() };
+  var body = { address: title, source: 'decider', stage: 'decider', analysis: a, decision: notesDecision() };
   var ent = byId('entity').value; if (ent) body.entity_code = ent;
+  // the person's buy box (with the price, as the Finder saves it), so the price and cap-rate checks can be scored
+  var bb = currentBuyBox(); if (bb) body.buy_box = Object.assign({}, bb, { price: a.price });
   BUSY = true; renderRecord(); recMsg('Saving to your deals…');
   return flDeals.createX(body).then(function (r) {
     BUSY = false;
@@ -1112,11 +1240,21 @@ function createDeal() {
   });
 }
 
-// Save the numbers typed here onto the deal (merged over what the deal holds), so the saved verdict uses them.
+// Save the numbers typed here onto the deal, so the saved verdict uses them. Only a number the person changed is
+// written, and any the deal has no figure for yet; every other saved number keeps its exact value (the boxes show
+// money rounded to the dollar, so rewriting them would shift the saved verdict). The figures that follow are worked
+// out again from the result.
 function pushNumbers() {
   if (!(DEAL_ID && DEAL) || BUSY) return Promise.resolve();
   var prior = (DEAL.analysis && typeof DEAL.analysis === 'object') ? DEAL.analysis : {};
-  var body = { analysis: Object.assign({}, prior, analysisFromFields(), { at: new Date().toISOString(), edited_in: 'decider' }) };
+  var fresh = inputsFromFields(), next = Object.assign({}, prior);
+  INPUT_KEYS.forEach(function (k) {
+    var take = numOrNull(prior[k]) === null ? numOrNull(fresh[k]) !== null : differs(k, fresh[k], prior[k]);
+    if (take) next[k] = fresh[k];
+  });
+  if (fresh.propType && fresh.propType !== prior.propType) next.propType = fresh.propType;
+  if (fresh.address && fresh.address !== prior.address) next.address = fresh.address;
+  var body = { analysis: Object.assign(withDerived(next), { at: new Date().toISOString(), edited_in: 'decider' }) };
   var t = (byId('title').value || '').trim();
   if (t && t !== (DEAL.address || '')) body.address = t;
   var id = DEAL_ID;
@@ -1170,7 +1308,7 @@ function decide(kind) {
   }
   if (!window.confirm(ask)) return Promise.resolve();
   if (_decT) { clearTimeout(_decT); _decT = null; }
-  body.decision = Object.assign({}, DEAL.decision || {}, previewDecision(), extra);
+  body.decision = Object.assign(savedDecision(), notesDecision(), extra);
   var id = DEAL_ID;
   BUSY = true; renderRecord(); recMsg('Saving…');
   return flDeals.updateX(id, body).then(function (r) {
@@ -1215,7 +1353,7 @@ function promote() {
 // Wire up
 loadState();
 var __hadSavedDeal=false; try{ __hadSavedDeal=(window.FLState&&FLState.local) ? FLState.local(STORAGE_KEY)!=null : !!localStorage.getItem(STORAGE_KEY); }catch(e){} // capture BEFORE compute() saves (this person's copy, TD-264)
-function onEdit(){ DIRTY=true; compute(); }
+function onEdit(e){ if(e && e.target && e.target.id==='entity') ENTITY_TOUCHED=true; DIRTY=true; compute(); }
 FIELDS.forEach(f => { const el = document.getElementById(f); if (el) el.addEventListener('input', onEdit); el && el.addEventListener('change', onEdit); });
 byId('btn-export').addEventListener('click', exportMarkdown);
 byId('btn-reset').addEventListener('click', resetAll);
@@ -1225,6 +1363,7 @@ byId('carry-open-analyzer').addEventListener('click', function () { flOpen('deal
 byId('verdict-next').addEventListener('click', function () { flOpen('legal'); });
 byId('rec-save').addEventListener('click', function () { createDeal(); });
 byId('rec-push').addEventListener('click', function () { pushNumbers(); });
+byId('rec-box-use').addEventListener('click', function () { applyBuyBox(); });
 byId('rec-won').addEventListener('click', function () { decide('won'); });
 byId('rec-pass').addEventListener('click', function () { decide('pass'); });
 byId('rec-undo').addEventListener('click', function () { decide('reopen'); });
@@ -1242,6 +1381,11 @@ if (window.FLDealsList) DEALS_CARD = FLDealsList.mount({
         !window.confirm('Open this deal? What you typed here is not saved as a deal and will be replaced.')) return;
     if (DIRTY && DEAL && String(deal.id) !== DEAL_ID && diffAnalysis(analysisFromFields(), DEAL.analysis).length &&
         !window.confirm('Open this deal? The numbers you changed here are not saved on the deal you have open.')) return;
+    // notes (or a company) typed a moment ago are still waiting to be saved: they go to their own deal now
+    var sent = flushSync();
+    if (sent && String(deal.id) === DEAL_ID) {
+      deal = Object.assign({}, deal, { decision: sent.decision }, sent.entity_code ? { entity_code: sent.entity_code } : {});
+    }
     adoptDeal(deal, true);
     recMsg('');
   },
@@ -1287,6 +1431,7 @@ if (window.FLDealsList) DEALS_CARD = FLDealsList.mount({
     }
     loadEntities();
     loadLiquidity();
+    loadBuyBox();
     renderRecord();
   });
 

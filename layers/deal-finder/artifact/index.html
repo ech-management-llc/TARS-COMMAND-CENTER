@@ -31,7 +31,7 @@
   <div class="art-head">🔭 Deal Finder</div>
 
   <div class="preview-banner">
-    <b>The start of every deal.</b> Set your buy box below, then enter a property by hand and go straight to the numbers. Each property you enter is saved to <b>Your deals</b> and flows into the <b>Analyzer</b>, then the <b>Decider</b>.
+    <b>The start of every deal.</b> Set your buy box below, then enter a property by hand and go straight to the numbers. Each property you enter is saved to <b>Your deals</b> and opens in the <b>Decider</b>, which checks it against your Capital Rules. The <b>Analyzer</b> is there to work the numbers on a property you have not saved.
     <div class="wire-note" style="margin-top:8px">Listing search (Scout, your Market &amp; Deals employee) is not connected yet. Nothing is searched and no listings are made up until a listing source is connected.</div>
   </div>
 
@@ -144,7 +144,7 @@
       </div>
     </div>
     <div class="df-actions">
-      <button class="df-btn primary" id="dm-go" type="button">Save and open the Deal Analyzer →</button>
+      <button class="df-btn primary" id="dm-go" type="button">Save to Your deals and open it →</button>
       <button class="df-btn ghost df-hide" id="dm-go-anyway" type="button">Open the Deal Analyzer without saving</button>
     </div>
     <div class="df-status" id="dm-status" role="status"></div>
@@ -156,7 +156,7 @@
   <div class="card" data-view-section="candidates">
     <div class="section-label" style="margin:0 0 8px">CANDIDATES</div>
     <div id="df-candidates-empty" style="font-size:13px;line-height:1.5">No candidates yet. Connect a listing source or enter one by hand.</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property by hand</b> above to send a property to the Deal Analyzer.</div>
+    <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property by hand</b> above to start a deal.</div>
   </div>
 
   <!-- YOUR DEALS — the account's saved deals (shared/fl-deals-list.js) -->
@@ -280,10 +280,13 @@
     return f;
   }
 
-  // Hand a property + the buy box to the Analyzer. Signed in: the deal is saved to the account first
-  // (POST /api/deals) and the screen says whether it was; a refusal is shown in plain words and nothing opens
-  // until the person chooses to go on without saving. Signed out: the carry stays on this device.
-  function sendToAnalyzer(entry){
+  // Start a deal from a property + the buy box. Signed in: the deal is saved to the account (POST /api/deals), the
+  // screen says whether it was, and a saved deal opens where Your deals opens it (the Deal Decider, by its id). A
+  // refusal is shown in plain words and nothing opens until the person chooses to go on without saving. Signed out:
+  // the property goes to the Deal Analyzer on this device only.
+  // The Analyzer carry (fl_deal_pipeline_v1) never names a saved deal: the Analyzer cannot load a deal by its id yet
+  // (W2-07), so it would save its leftover figures from the last property worked on there over what was typed here.
+  function startDeal(entry){
     var pipe={ address:entry.address||'', price:entry.price, source:entry.source||'manual',
       rent:entry.rent, units:entry.units, beds:entry.beds, baths:entry.baths, sqft:entry.sqft,
       entity_code:entry.entity_code||null, buybox:readBuyBox(), at:new Date().toISOString() };
@@ -303,10 +306,10 @@
     return flDeals.createX(body).then(function(r){
       go.disabled=false;
       if(r && r.ok && r.data && r.data.id){
-        pipe.deal_id=r.data.id; savePipe(pipe);
-        status('Saved to your deals. Opening the Deal Analyzer…', 'ok');
         if(DEALS) DEALS.reload();
-        flOpen('deal-analyzer');
+        var where=(window.FLDealsList && FLDealsList.openByStage) ? FLDealsList.openByStage(r.data) : null;
+        status(where==='deal-screener' ? 'Saved to your deals. Opening it in the Deal Decider…'
+          : 'Saved to your deals. Open it from Your deals below.', 'ok');
         return r.data;
       }
       PENDING=pipe;
@@ -335,7 +338,7 @@
   $('dm-go').addEventListener('click', function(){
     var addr=$('dm-addr').value.trim(), price=num($('dm-price').value);
     if(!addr && price==null){ status('Enter the address or the price first.'); $('dm-addr').focus(); return; }
-    sendToAnalyzer({ address:addr, price:price, source:$('dm-src').value.trim()||'manual',
+    startDeal({ address:addr, price:price, source:$('dm-src').value.trim()||'manual',
       rent:num($('dm-rent').value), units:num($('dm-units').value), beds:num($('dm-beds').value),
       baths:num($('dm-baths').value), sqft:num($('dm-sqft').value), entity_code:$('dm-entity').value||null });
   });
