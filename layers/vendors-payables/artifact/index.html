@@ -5,73 +5,429 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Vendors &amp; Payables — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .pv-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .pv-field{display:flex;flex-direction:column}.pv-field.full{grid-column:1/-1}
+  .pv-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .pv-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a;box-sizing:border-box}
+  .pv-in:focus{outline:none;border-color:#6366f1}
+  .pv-in:disabled{background:#f1f5f9;color:#64748b}
+  .pv-filters{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+  .pv-filters .pv-in{width:auto;min-width:130px;padding:6px 8px;font-size:12px}
+  .pv-btn{background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .pv-btn:disabled{opacity:.6;cursor:default}
+  .pv-btn.ghost{background:transparent;color:var(--mut,#94a3b8);border:1.5px solid var(--line,#334155)}
+  .pv-act{background:transparent;border:1.5px solid var(--line,#334155);color:inherit;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;margin:1px}
+  .pv-act.danger{border-color:#fca5a5;color:#dc2626}
+  .pv-msg{font-size:12px;margin-top:8px;min-height:16px}
+  .pv-note{font-size:11.5px;color:var(--mut,#94a3b8);margin-top:6px}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .pv-sub{font-size:11px;color:var(--mut,#94a3b8)}
+  @media (max-width:560px){.pv-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🧾 Vendors &amp; Payables</div>
 
   <div class="preview-banner">
-    <b>PREVIEW — sample payables.</b> Each bill links to the account it's paid from through the one accounts model (Plaid account id → entity map), so liabilities roll up per entity and feed the cash-flow + Capital-Rules view. Real balances + account identities arrive at Plaid production — until then amounts are illustrative and accounts read an honest sandbox state.
+    <b>Your bills — real.</b> Every row is read from your account. <b>Marking a bill paid only records
+    that it was paid</b> (the date, and the account you say it came from). Nothing on this screen pays a
+    vendor or moves money.
   </div>
 
-  <div class="ruleg">
-    <div class="rule ry"><div class="rn">TOTAL DUE</div><div class="rv" style="color:var(--yellow)">$6,980</div><div class="rt">8 open bills</div></div>
-    <div class="rule ry"><div class="rn">DUE ≤7 DAYS</div><div class="rv" style="color:var(--yellow)">$2,600</div><div class="rt">3 bills</div></div>
-    <div class="rule rr"><div class="rn">OVERDUE</div><div class="rv">$1,200</div><div class="rt">1 bill</div></div>
-    <div class="rule rg"><div class="rn">LINKED ACCTS</div><div class="rv">5</div><div class="rt">entity → account</div></div>
+  <div class="card" id="pv-auth" style="display:none"></div>
+
+  <div id="pv-live" style="display:none">
+    <div class="ruleg" id="pv-kpis"></div>
+    <div class="pv-note" id="pv-kpi-note"></div>
+
+    <div class="card">
+      <div class="section-label">BILLS</div>
+      <div class="pv-filters">
+        <select class="pv-in" id="pv-f-status" aria-label="Show bills">
+          <option value="unpaid" selected>Unpaid</option><option value="paid">Paid</option>
+          <option value="void">Void</option><option value="all">All bills</option>
+        </select>
+        <select class="pv-in" id="pv-f-due" aria-label="Due">
+          <option value="" selected>Any due date</option><option value="overdue">Overdue</option>
+          <option value="due-soon">Due in the next 7 days</option><option value="no-date">No due date</option>
+        </select>
+        <select class="pv-in" id="pv-f-entity" aria-label="Company"><option value="" selected>All companies</option></select>
+        <select class="pv-in" id="pv-f-vendor" aria-label="Vendor"><option value="" selected>All vendors</option></select>
+        <input class="pv-in" id="pv-f-q" type="search" placeholder="Search bills" aria-label="Search bills">
+      </div>
+      <div id="pv-loading" class="small muted" style="padding:6px 2px">Loading…</div>
+      <table><thead><tr><th>BILL</th><th>COMPANY</th><th>DUE</th><th>AMOUNT</th><th>STATUS</th><th>PAID FROM</th><th></th></tr></thead>
+        <tbody id="pv-rows"></tbody>
+      </table>
+      <div class="pv-msg" id="pv-msg" aria-live="polite"></div>
+    </div>
+
+    <div class="card" id="pv-pay" style="display:none">
+      <div class="section-label">RECORD A BILL AS PAID</div>
+      <div class="small" id="pv-pay-what"></div>
+      <div class="pv-grid">
+        <div class="pv-field"><span class="pv-lab">Date it was paid *</span><input class="pv-in" id="pv-pay-date" type="date"></div>
+        <div class="pv-field"><span class="pv-lab">Paid from</span><select class="pv-in" id="pv-pay-account"><option value="">— not recorded —</option></select></div>
+      </div>
+      <div class="pv-note" id="pv-pay-note">This only records that the bill was paid. It does not pay anyone.</div>
+      <button type="button" class="pv-btn" id="pv-pay-save">Record as paid</button>
+      <button type="button" class="pv-btn ghost" id="pv-pay-cancel">Cancel</button>
+      <div class="pv-msg" id="pv-pay-msg" aria-live="polite"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-label" id="pv-form-title">ADD A BILL</div>
+      <div class="pv-grid">
+        <div class="pv-field full"><span class="pv-lab">What the bill is for *</span><input class="pv-in" id="pv-item" placeholder="e.g. Gutter repair — unit 2"></div>
+        <div class="pv-field"><span class="pv-lab">Amount ($)</span><input class="pv-in" id="pv-amount" inputmode="decimal" placeholder="leave blank if not known yet"></div>
+        <div class="pv-field"><span class="pv-lab">Due date</span><input class="pv-in" id="pv-due" type="date"></div>
+        <div class="pv-field"><span class="pv-lab">Company</span><select class="pv-in" id="pv-entity"><option value="">— not assigned to a company —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Property</span><select class="pv-in" id="pv-property"><option value="">— no property —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Vendor</span><select class="pv-in" id="pv-vendor"><option value="">— no vendor —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Work order</span><select class="pv-in" id="pv-wo"><option value="">— no work order —</option></select></div>
+        <div class="pv-field full"><span class="pv-lab">Notes</span><input class="pv-in" id="pv-notes" placeholder="invoice number, terms (optional)"></div>
+      </div>
+      <div class="pv-note" id="pv-pick-note"></div>
+      <button type="button" class="pv-btn" id="pv-save">Save bill</button>
+      <button type="button" class="pv-btn ghost" id="pv-cancel" style="display:none">Cancel edit</button>
+      <div class="pv-msg" id="pv-form-msg" aria-live="polite"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-label">WHERE BILLS COME FROM</div>
+      <div class="small muted">Vendors live in <button class="xref" type="button" data-open="vendors-professionals">Vendors &amp; Professionals</button>; a finished job in <button class="xref" type="button" data-open="maintenance">Maintenance</button> can carry its bill here. Unpaid bills with a due date appear on the <button class="xref" type="button" data-open="calendar">Calendar</button> until they are paid or voided. Bank accounts are kept in <button class="xref" type="button" data-open="accounts-banking">Accounts &amp; Banking</button>.</div>
+    </div>
   </div>
 
-  <div class="card flush">
-    <table>
-      <tr><th>VENDOR</th><th>LINKED ACCOUNT</th><th>DUE</th><th>AMOUNT</th><th>STATUS</th></tr>
-      <tr><td>Lone Star Plumbing <button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance — WO-1038 created this bill">WO-1038</button></td><td>ECH MGMT · Altra ··4471</td><td>Jun 4</td><td>$1,200</td><td><span class="tag b-red">overdue</span></td></tr>
-      <tr><td>TXU Energy</td><td>ECH Mabank · Altra ··2210</td><td>Jun 11</td><td>$640</td><td><span class="tag b-yellow">due</span></td></tr>
-      <tr><td>City of Athens (water)</td><td>ECH Athens · Altra ··3056</td><td>Jun 12</td><td>$310</td><td><span class="tag b-yellow">due</span></td></tr>
-      <tr><td>GreenScape Lawn</td><td>ECH MGMT · Altra ··4471</td><td>Jun 13</td><td>$450</td><td><span class="tag b-yellow">due</span></td></tr>
-      <tr><td>State Farm (insurance)</td><td>4E Dev · Altra ··1180</td><td>Jun 20</td><td>$1,720</td><td><span class="tag b-gray">scheduled</span></td></tr>
-      <tr><td>Home Depot (materials) <button class="xref" type="button" onclick="flOpen('build-renovate')" title="Open Build &amp; Renovate — reno project created this bill">Build &amp; Renovate</button></td><td>ECH MGMT · Altra ··4471</td><td>Jun 25</td><td>$980</td><td><span class="tag b-gray">scheduled</span></td></tr>
-      <tr><td>Bug-Out Pest</td><td>ECH Malakoff · Altra ··5093</td><td>Jun 28</td><td>$180</td><td><span class="tag b-gray">scheduled</span></td></tr>
-      <tr><td>Hayes CPA</td><td>ECH MGMT · Altra ··4471</td><td>Jul 1</td><td>$1,500</td><td><span class="tag b-gray">scheduled</span></td></tr>
-    </table>
-  </div>
-
-  <div class="card">
-    <div class="section-label">ACCOUNTS CONTRACT</div>
-    <div class="small muted">Every payable references an account by its Plaid account id; the entity shown is resolved through the account-to-entity map (4E / ECH Mabank / ECH Athens / ECH Malakoff / ECH MGMT). This is the same single accounts model the <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financial Dashboard — liabilities side">Financial Dashboard</button>, Capital Rules, Rent Roll, and Lender Packet all read — no tile invents its own.</div>
-    <div class="wire-note">Account numbers shown are masked sample placeholders. Real linkage + real dollars go live at Plaid production (currently sandbox → honest $0).</div>
-  </div>
-
-  <div class="wire-note" style="text-align:center">Invoices auto-intake from vendor-tagged emails in the Inbox layer and attach to an account + due date. Invoices file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>. Sample data.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's bills (<code>/api/payables</code>). Mark paid is a record only; no money moves.</div>
 </div>
 
-<script>
-  // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  // Tap-to-contact for any payee we actually have contact data for (single-source from STUB_CONNECTIONS — vendors
-  // not in the roster, e.g. utilities, get no link rather than a fabricated one).
-  (function(){
-    function telD(p){ var x=String(p==null?'':p).replace(/[^0-9]/g,''); if(!x) return ''; if(x.length===10) x='1'+x; return '+'+x; }
-    fetch('../../../data/STUB_CONNECTIONS.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(d){
-      if(!d) return;
-      var map={}; (d.maintenance_personnel||[]).concat(d.team||[]).forEach(function(m){ if(m.name) map[m.name.toLowerCase()]={phone:m.phone,email:m.email}; });
-      document.querySelectorAll('table tr').forEach(function(tr){
-        var td=tr.querySelector('td'); if(!td) return;
-        var name=(td.textContent||'').trim().toLowerCase();
-        Object.keys(map).forEach(function(k){
-          if(name.indexOf(k)!==0) return;
-          var c=map[k], frag='', t=telD(c.phone);
-          if(t) frag+=' <a href="sms:'+t+'" title="Text '+k+'" style="text-decoration:none">💬</a>';
-          if(c.email) frag+=' <a href="mailto:'+c.email+'" title="Email '+k+'" style="text-decoration:none">✉️</a>';
-          if(frag) td.insertAdjacentHTML('beforeend', frag);
-        });
-      });
-    }).catch(function(){});
-  })();
-</script>
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
+<script src="../../../shared/fl-api-payables.js?v=20261128a"></script>
 <script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script>
+  /* VENDORS_PAYABLES_TILE — the live bills screen (W2-20). Every value drawn into the page goes through
+     esc(); actions are data attributes read by one delegated listener (no data in inline handlers). */
+  (function(){
+    'use strict';
+    var P = window.flPayables;
+    var S = { bills: [], summary: null, summaryStatus: null, visible: null, vendors: [], vendorNames: {},
+              accounts: [], accountById: {}, accountsStatus: null, wos: [], woById: {}, props: [], propById: {},
+              entities: [], entitiesStatus: null, editing: null, opened: null, amountLocked: false,
+              paying: null, payOpened: '', today: P ? P.isoDay(new Date()) : '' };
+
+    function $(id){ return document.getElementById(id); }
+    function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+    function say(id, text, cls){ var el=$(id); if(!el) return; el.className='pv-msg'+(cls?' '+cls:''); el.textContent=text||''; }
+    function authed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+    function val(id){ var el=$(id); return el ? String(el.value==null?'':el.value) : ''; }
+    function setVal(id, v){ var el=$(id); if(el) el.value = v==null ? '' : String(v); }
+    // A picker cannot list a record this person cannot see (or a list that failed to load). When the
+    // bill points at one, keep it as a "current" choice so the form shows the truth and leaves it be.
+    function dropKept(id){ var el=$(id); if(!el) return; Array.prototype.slice.call(el.querySelectorAll('option[data-kept]')).forEach(function(o){ o.remove(); }); }
+    function keepCurrent(id, v){
+      var el=$(id); if(!el) return;
+      dropKept(id);
+      var want = v==null ? '' : String(v);
+      if(!want) return;
+      var opts=el.querySelectorAll('option');
+      for(var i=0;i<opts.length;i++){ if(opts[i].getAttribute('value')===want) return; }
+      var o=document.createElement('option');
+      o.setAttribute('value', want); o.setAttribute('data-kept', '1');
+      o.textContent='(current — not in your list)';
+      el.appendChild(o);
+    }
+    function findBill(id){ for(var i=0;i<S.bills.length;i++){ if(String(S.bills[i].id)===String(id)) return S.bills[i]; } return null; }
+    function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+
+    function showAuth(){
+      var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
+      $('pv-live').style.display='none';
+      var box=$('pv-auth'); box.style.display='block';
+      box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
+        '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to see your bills.':'<b>Sign in to the Command Center</b> to see and manage your bills.')+'</div>';
+    }
+
+    // ── the four totals ──────────────────────────────────────────────────────────────────────
+    function kpi(cls, name, value, sub){
+      return '<div class="rule '+cls+'"><div class="rn">'+esc(name)+'</div><div class="rv" style="font-size:16px">'+esc(value)+'</div><div class="rt">'+esc(sub)+'</div></div>';
+    }
+    function bills(n){ return n===1 ? '1 bill' : (n||0)+' bills'; }
+    function renderKpis(){
+      var s=S.summary, note='';
+      if(!s){
+        var why = S.summaryStatus===404 ? 'Totals arrive with the next server update.'
+          : S.summaryStatus===503 ? 'Totals need a database update that has not been applied yet.'
+          : 'Totals could not be loaded just now.';
+        $('pv-kpis').innerHTML = kpi('', 'UNPAID', 'not available', why) + kpi('', 'DUE ≤7 DAYS', 'not available', '') +
+          kpi('', 'OVERDUE', 'not available', '') + kpi('', 'NO AMOUNT YET', 'not available', '');
+        $('pv-kpi-note').textContent = why;
+        return;
+      }
+      var v=s.amounts_visible;
+      var unknown = v===false ? 'withheld' : String(s.unknown_amount_count==null?0:s.unknown_amount_count);
+      $('pv-kpis').innerHTML =
+        kpi(s.unpaid.count?'ry':'rg', 'UNPAID', P.bucketText(s.unpaid, v), bills(s.unpaid.count)) +
+        kpi(s.due_soon.count?'ry':'rg', 'DUE ≤'+s.due_soon_days+' DAYS', P.bucketText(s.due_soon, v), bills(s.due_soon.count)) +
+        kpi(s.overdue.count?'rr':'rg', 'OVERDUE', P.bucketText(s.overdue, v), bills(s.overdue.count)) +
+        kpi(unknown!=='0'?'ry':'rg', 'NO AMOUNT YET', unknown, v===false?'hidden at your access level':'unpaid bills without an amount');
+      if(v===false) note = s.withheld_reason || 'Amounts are hidden at your access level.';
+      else if(s.no_due_date) note = bills(s.no_due_date)+' unpaid with no due date (counted in Unpaid, not in the due windows).';
+      $('pv-kpi-note').textContent = note;
+    }
+
+    // ── the bill list ────────────────────────────────────────────────────────────────────────
+    var STATE_WORDS = { 'overdue':'overdue', 'due-soon':'due soon', 'upcoming':'upcoming', 'no-date':'no due date', 'paid':'paid', 'void':'void' };
+    var STATE_TAG = { 'overdue':'b-red', 'due-soon':'b-yellow', 'upcoming':'b-gray', 'no-date':'b-gray', 'paid':'b-green', 'void':'b-gray' };
+    function statusTag(r){ var st=P.dueState(r, S.today); return '<span class="tag '+STATE_TAG[st]+'">'+esc(STATE_WORDS[st])+'</span>'; }
+    function paidFromCell(r){
+      var acct=P.paidFromOf(r);
+      if(!acct) return r.status==='paid' ? '<span class="pv-sub">not recorded</span>' : '—';
+      var rec=S.accountById[acct];
+      return rec ? esc(P.accountLabel(rec)) : '<span class="pv-sub">an account you cannot see</span>';
+    }
+    function actionsFor(r){
+      var id=esc(r.id), out=[];
+      function b(act, label, danger){ out.push('<button type="button" class="pv-act'+(danger?' danger':'')+'" data-act="'+act+'" data-id="'+id+'">'+esc(label)+'</button>'); }
+      if(r.status!=='void') b('edit','Edit');
+      if(r.status==='unpaid') b('pay','Mark paid');
+      if(r.status==='paid' || r.status==='void') b('reopen','Reopen');
+      if(r.status!=='void') b('void','Void');
+      b('delete','Delete',true);
+      return out.join('');
+    }
+    function billCell(r){
+      var out='<div style="font-weight:700">'+esc(r.item||'(no description)')+'</div>';
+      var bits=[];
+      if(r.vendor_id) bits.push(esc(S.vendorNames[r.vendor_id] || 'a vendor you cannot see'));
+      if(r.property_id){ var p=S.propById[r.property_id]; bits.push(esc(p ? (p.address||'property') : 'a property')); }
+      if(bits.length) out+='<div class="pv-sub">'+bits.join(' · ')+'</div>';
+      if(r.work_order_id){
+        var w=S.woById[r.work_order_id];
+        out+='<button class="xref" type="button" data-open="maintenance">'+esc(w ? ('Work order: '+((w.details&&w.details.summary)||'open it')) : 'Work order')+'</button>';
+      }
+      return out;
+    }
+    function filters(){ return { status: val('pv-f-status'), due: val('pv-f-due'), entity: val('pv-f-entity'), vendor: val('pv-f-vendor'), q: val('pv-f-q') }; }
+    function renderRows(){
+      $('pv-loading').style.display='none';
+      var rows=P.filterRows(S.bills, filters(), S.today, S.vendorNames);
+      if(!S.bills.length){ $('pv-rows').innerHTML='<tr><td colspan="7" class="small muted" style="padding:8px 2px">No bills yet. Add one below.</td></tr>'; return; }
+      if(!rows.length){ $('pv-rows').innerHTML='<tr><td colspan="7" class="small muted" style="padding:8px 2px">No bills match these filters.</td></tr>'; return; }
+      $('pv-rows').innerHTML=rows.map(function(r){
+        return '<tr data-row="'+esc(r.id)+'"><td>'+billCell(r)+'</td>'+
+          '<td>'+(r.entity_code?esc(r.entity_code):'<span class="pv-sub">none</span>')+'</td>'+
+          '<td>'+(r.due_date?esc(String(r.due_date).slice(0,10)):'—')+'</td>'+
+          '<td>'+esc(P.amountText(r.amount, S.visible))+'</td>'+
+          '<td>'+statusTag(r)+'</td>'+
+          '<td>'+paidFromCell(r)+'</td>'+
+          '<td>'+actionsFor(r)+'</td></tr>';
+      }).join('');
+    }
+
+    // ── pickers ──────────────────────────────────────────────────────────────────────────────
+    function options(first, items, valueOf, labelOf){
+      return '<option value="">'+esc(first)+'</option>'+items.map(function(it){ return '<option value="'+esc(valueOf(it))+'">'+esc(labelOf(it))+'</option>'; }).join('');
+    }
+    function fillPickers(){
+      var ents=S.entities.slice();
+      $('pv-entity').innerHTML=options('— not assigned to a company —', ents, function(e){return e.code;}, function(e){return (e.name||e.code)+' ('+e.code+')';});
+      $('pv-f-entity').innerHTML=options('All companies', ents, function(e){return e.code;}, function(e){return e.name||e.code;})+'<option value="(none)">Not assigned to a company</option>';
+      $('pv-property').innerHTML=options('— no property —', S.props, function(p){return p.id;}, function(p){return p.address||'property';});
+      $('pv-vendor').innerHTML=options('— no vendor —', S.vendors, function(v){return v.id;}, function(v){return v.label||'vendor';});
+      $('pv-f-vendor').innerHTML=options('All vendors', S.vendors, function(v){return v.id;}, function(v){return v.label||'vendor';});
+      $('pv-wo').innerHTML=options('— no work order —', S.wos, function(w){return w.id;}, function(w){ return ((w.details&&w.details.summary)||'Work order')+(w.status?' ('+w.status+')':''); });
+      $('pv-pay-account').innerHTML=options('— not recorded —', S.accounts, function(a){return a.id;}, function(a){return P.accountLabel(a);});
+      var notes=[];
+      if(S.entitiesStatus===403) notes.push("You don't have access to any companies yet. Ask the owner of this account to give you access.");
+      if(!S.vendors.length) notes.push('No vendors to pick yet: add them in Vendors & Professionals.');
+      $('pv-pick-note').textContent=notes.join(' ');
+      $('pv-pay-note').textContent='This only records that the bill was paid. It does not pay anyone.'+
+        (S.accounts.length ? '' : (S.accountsStatus===403 || S.accountsStatus===404 ? ' Bank accounts are hidden at your access level.' : ' No bank accounts on file yet: add one in Accounts & Banking.'));
+    }
+
+    // ── add / edit ───────────────────────────────────────────────────────────────────────────
+    var FORM = { item:'pv-item', amount:'pv-amount', due_date:'pv-due', entity_code:'pv-entity', property_id:'pv-property', vendor_id:'pv-vendor', work_order_id:'pv-wo', notes:'pv-notes' };
+    function readForm(){ var f={}; Object.keys(FORM).forEach(function(k){ f[k]=val(FORM[k]); }); return f; }
+    var PICKERS = ['entity_code','property_id','vendor_id','work_order_id'];
+    function resetForm(){
+      S.editing=null; S.opened=null; S.amountLocked=false;
+      PICKERS.forEach(function(k){ dropKept(FORM[k]); });
+      Object.keys(FORM).forEach(function(k){ setVal(FORM[k], ''); });
+      var amt=$('pv-amount'); amt.disabled=false; amt.setAttribute('placeholder','leave blank if not known yet');
+      $('pv-form-title').textContent='ADD A BILL'; $('pv-save').textContent='Save bill'; $('pv-cancel').style.display='none';
+    }
+    function openEdit(id){
+      var r=findBill(id); if(!r) return;
+      S.editing=r;
+      PICKERS.forEach(function(k){ keepCurrent(FORM[k], r[k]); });
+      Object.keys(FORM).forEach(function(k){ setVal(FORM[k], k==='due_date' && r[k] ? String(r[k]).slice(0,10) : r[k]); });
+      // what the form reads now is the baseline: only fields changed from it are sent (C-1)
+      S.opened=readForm();
+      var amt=$('pv-amount');
+      // The server sends an amount only to someone cleared to see it. So a figure on the row means
+      // the person may edit it, whether or not the totals loaded; a blank is "withheld" only when the
+      // totals said so, and "cannot tell" when they did not load.
+      S.amountLocked = S.visible===false || (S.visible!==true && r.amount==null);
+      if(S.visible===false){
+        amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','withheld — only someone with financial access can change it');
+      } else if(S.amountLocked){
+        amt.value=''; amt.disabled=true; amt.setAttribute('placeholder','the totals could not be loaded — reload to edit the amount');
+      } else { amt.disabled=false; amt.value = r.amount==null ? '' : String(r.amount); }
+      $('pv-form-title').textContent='EDIT BILL'; $('pv-save').textContent='Save changes'; $('pv-cancel').style.display='';
+      say('pv-form-msg','Editing "'+(r.item||'bill')+'".');
+    }
+    function saveForm(){
+      if(!authed()){ say('pv-form-msg','Please sign in first.','err'); return; }
+      var form=readForm();
+      if(S.editing && S.amountLocked) form.keepAmount=true;
+      var built=P.buildBill(form, S.editing, S.opened);
+      if(!built.ok){ say('pv-form-msg', built.error, 'err'); return; }
+      var editing=S.editing, btn=$('pv-save'); btn.disabled=true; say('pv-form-msg','Saving…');
+      var call = editing ? P.update(editing.id, built.body) : P.create(built.body);
+      call.then(function(r){
+        btn.disabled=false;
+        if(!r || !r.ok){ say('pv-form-msg', P.problemText(r, editing?'change this bill':'add this bill'), 'err'); return; }
+        upsert(r.data);
+        resetForm();
+        say('pv-form-msg', editing ? 'Saved.' : 'Bill added.', 'ok');
+        refreshSummary();
+      });
+    }
+    function upsert(row){
+      if(!row || !row.id) return;
+      var done=false;
+      for(var i=0;i<S.bills.length;i++){ if(String(S.bills[i].id)===String(row.id)){ S.bills[i]=row; done=true; break; } }
+      if(!done) S.bills.unshift(row);
+      renderRows();
+    }
+
+    // ── mark paid / void / reopen / delete ───────────────────────────────────────────────────
+    function openPay(id){
+      var r=findBill(id); if(!r) return;
+      S.paying=r;
+      $('pv-pay').style.display='';
+      $('pv-pay-what').textContent='"'+(r.item||'bill')+'" — '+P.amountText(r.amount, S.visible)+'.';
+      setVal('pv-pay-date', S.today);
+      keepCurrent('pv-pay-account', P.paidFromOf(r));
+      setVal('pv-pay-account', P.paidFromOf(r)||'');
+      S.payOpened=val('pv-pay-account');
+      say('pv-pay-msg','');
+    }
+    function closePay(){ S.paying=null; S.payOpened=''; dropKept('pv-pay-account'); $('pv-pay').style.display='none'; }
+    function savePay(){
+      var r=S.paying; if(!r) return;
+      var built=P.markPaidPatch(r, val('pv-pay-date'), val('pv-pay-account'), S.payOpened);
+      if(!built.ok){ say('pv-pay-msg', built.error, 'err'); return; }
+      var btn=$('pv-pay-save'); btn.disabled=true; say('pv-pay-msg','Saving…');
+      P.update(r.id, built.body).then(function(res){
+        btn.disabled=false;
+        if(!res || !res.ok){ say('pv-pay-msg', P.problemText(res, 'record this bill as paid'), 'err'); return; }
+        upsert(res.data); closePay();
+        say('pv-msg','Recorded as paid. No money was moved.','ok');
+        refreshSummary();
+      });
+    }
+    function setStatus(id, patch, doing, done){
+      var r=findBill(id); if(!r) return;
+      P.update(id, patch).then(function(res){
+        if(!res || !res.ok){ say('pv-msg', P.problemText(res, doing), 'err'); return; }
+        upsert(res.data); say('pv-msg', done, 'ok'); refreshSummary();
+      });
+    }
+    function voidBill(id){
+      var r=findBill(id); if(!r) return;
+      if(!window.confirm('Void "'+(r.item||'this bill')+'"? It stays on record but is no longer owed.')) return;
+      setStatus(id, P.voidPatch(), 'void this bill', 'Bill voided.');
+    }
+    function reopen(id){ setStatus(id, P.reopenPatch(findBill(id)), 'reopen this bill', 'Bill reopened as unpaid.'); }
+    function del(id){
+      var r=findBill(id); if(!r) return;
+      if(!window.confirm('Delete "'+(r.item||'this bill')+'"? This removes it from your account.')) return;
+      P.del(id).then(function(res){
+        if(!res || !res.ok){ say('pv-msg', P.problemText(res, 'delete this bill'), 'err'); return; }
+        S.bills=S.bills.filter(function(b){ return String(b.id)!==String(id); });
+        if(S.editing && String(S.editing.id)===String(id)) resetForm();
+        renderRows(); say('pv-msg','Bill deleted.','ok'); refreshSummary();
+      });
+    }
+
+    document.addEventListener('click', function(ev){
+      var t=ev.target; if(!t || !t.closest) return;
+      var open=t.closest('[data-open]');
+      if(open){ ev.preventDefault(); flOpen(open.getAttribute('data-open')); return; }
+      var b=t.closest('[data-act]'); if(!b) return;
+      ev.preventDefault();
+      var id=b.getAttribute('data-id'), act=b.getAttribute('data-act');
+      if(act==='edit') openEdit(id);
+      else if(act==='pay') openPay(id);
+      else if(act==='void') voidBill(id);
+      else if(act==='reopen') reopen(id);
+      else if(act==='delete') del(id);
+    });
+    ['pv-f-status','pv-f-due','pv-f-entity','pv-f-vendor'].forEach(function(id){ var el=$(id); if(el) el.addEventListener('change', renderRows); });
+    var q=$('pv-f-q'); if(q) q.addEventListener('input', renderRows);
+
+    // ── loading ──────────────────────────────────────────────────────────────────────────────
+    function refreshSummary(){
+      // the same day the rows' due tags use (the browser's), not the server's clock (C-4)
+      return P.summary({ as_of: S.today }).then(function(r){
+        S.summaryStatus = r ? r.status : 0;
+        S.summary = r && r.ok ? r.data : null;
+        S.visible = S.summary ? !!S.summary.amounts_visible : null;
+        renderKpis(); renderRows();
+      });
+    }
+    function data(r){ return r && r.ok && Array.isArray(r.data) ? r.data : []; }
+    function start(){
+      $('pv-save').addEventListener('click', saveForm);
+      $('pv-cancel').addEventListener('click', function(){ resetForm(); say('pv-form-msg',''); });
+      $('pv-pay-save').addEventListener('click', savePay);
+      $('pv-pay-cancel').addEventListener('click', closePay);
+      if(!P){ $('pv-live').style.display=''; $('pv-loading').textContent='This screen could not load its helper. Reload to retry.'; return; }
+      if(!authed()){ showAuth(); return; }
+      $('pv-auth').style.display='none'; $('pv-live').style.display='';
+      var api=window.flApi;
+      Promise.all([
+        P.list(),
+        P.summary({ as_of: S.today }),
+        window.flRecords ? flRecords.listX('vendor') : Promise.resolve(null),
+        window.flRecords ? flRecords.listX('bank_account') : Promise.resolve(null),
+        api.callX('GET','/api/work-orders'),
+        api.callX('GET','/api/properties'),
+        window.flEntities ? flEntities.listX() : Promise.resolve(null)
+      ]).then(function(out){
+        var list=out[0];
+        if(!list || !list.ok){
+          if(!authed()){ showAuth(); return; }
+          $('pv-loading').style.display='none';
+          $('pv-rows').innerHTML='<tr><td colspan="7" class="small err">'+esc(P.problemText(list, 'load your bills'))+'</td></tr>';
+          return;
+        }
+        S.bills=list.data||[];
+        S.summaryStatus = out[1] ? out[1].status : 0;
+        S.summary = out[1] && out[1].ok ? out[1].data : null;
+        S.visible = S.summary ? !!S.summary.amounts_visible : null;
+        S.vendors=data(out[2]); S.vendors.forEach(function(v){ S.vendorNames[v.id]=v.label||'vendor'; });
+        S.accountsStatus = out[3] ? out[3].status : 0;
+        S.accounts=data(out[3]); S.accounts.forEach(function(a){ S.accountById[a.id]=a; });
+        S.wos=data(out[4]); S.wos.forEach(function(w){ S.woById[w.id]=w; });
+        S.props=data(out[5]); S.props.forEach(function(p){ S.propById[p.id]=p; });
+        S.entitiesStatus = out[6] ? out[6].status : 0;
+        S.entities=data(out[6]).filter(function(e){ return e && e.code && e.active!==false; });
+        fillPickers(); renderKpis(); renderRows();
+      }, function(){
+        $('pv-loading').style.display='none';
+        $('pv-rows').innerHTML='<tr><td colspan="7" class="small err">Could not load your bills — reload to retry.</td></tr>';
+      });
+    }
+    start();
+  })();
+</script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
-<script>FLSettings.mount({tileId:'vendors-payables'});</script>
+<script>try{ FLSettings.mount({tileId:'vendors-payables'}); }catch(e){}</script>
 </body>
 </html>

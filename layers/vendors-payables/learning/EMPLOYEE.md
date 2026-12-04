@@ -22,7 +22,7 @@ The payables ledger + vendor list.
 - **property-file** — bills per property
 
 ## Approval gate
-Payment actions are owner-gated.
+Marking a bill paid only records it (the date, and the bank account the owner names); nothing on this layer moves money. Any real payment action would be owner-gated and switched off by default.
 
 ## Education (what I'm grounded in)
 - Match invoice -> account -> entity
