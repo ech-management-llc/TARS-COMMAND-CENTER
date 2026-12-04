@@ -18,8 +18,10 @@
   .sr-badge{font-weight:800;border-radius:5px;padding:1px 7px;white-space:nowrap}
   .sr-who-host{background:#1e293b;color:#93c5fd;border:1px solid #334155}
   .sr-who-you{background:#0d1f16;color:#34d399;border:1px solid #1c4d3e}
+  .sr-act{cursor:pointer}
   .sr-req{color:var(--dim,#8a8a93)}
   .sr-src{font-size:10px;color:#64748b;margin-top:3px}
+  .sr-msg{color:#dc2626;font-weight:700}
   .sr-callout{margin-top:16px;border:1px solid var(--yellowln,#caa53a);background:rgba(202,165,58,.08);border-radius:10px;padding:12px 14px;font-size:12.5px;line-height:1.6}
   .sr-legend{font-size:11px;color:var(--dim,#8a8a93);margin-top:6px}
 </style>
@@ -28,150 +30,349 @@
 <div class="art-wrap">
   <div class="art-head">🧩 System Requirements &amp; Connections</div>
   <div class="preview-banner">
-    <b>Everything the system needs to run and stay accurate — so nobody spins this up thinking it's plug-and-play.</b>
-    <div class="sr-note" style="margin-top:6px">A regular user only connects <b>their own</b> business accounts (bank, documents, optional texts) — by clicking, never by code. The platform plumbing is the <b>host's</b> job, done once.</div>
-    <div class="sr-legend">Status: ✅ connected/live · 🟡 partial/sandbox · ⛔ not connected yet · ⚪ optional &nbsp;•&nbsp; <span id="sr-mode">checking live status…</span></div>
+    <b>What your account needs connected to work fully, and whether each one is connected right now.</b>
+    <div class="sr-note" style="margin-top:6px">You only connect <b>your own</b> business accounts (bank, documents, and optional ones like Google or texting), by clicking, never by code. The platform side is run for you.</div>
+    <div class="sr-legend">✅ connected · 🟡 partly connected or test mode · ⛔ not connected yet · ⚪ optional · ❔ we can't check this yet &nbsp;•&nbsp; <span id="sr-mode">checking…</span></div>
   </div>
   <div id="sr-body"></div>
   <div class="sr-callout">
-    <b>⏳ External dates / gates (outside anyone's control)</b>
-    <div style="margin-top:5px">• <b>Plaid production</b> — real money stays in sandbox until <b>Nov 19, 2026</b>.</div>
-    <div>• <b>A2P 10DLC</b> — only if texting is turned on; carrier registration takes days-to-weeks.</div>
+    <b>⏳ Things that take time outside the app</b>
+    <div style="margin-top:5px">• <b>Texting (A2P 10DLC)</b> — only if you turn on Text-TARS: US carriers register your texting number first, which takes days to weeks.</div>
+    <div>• <b>Bank</b> — the bank row above says whether your bank link uses real accounts or test mode.</div>
   </div>
-  <div class="sr-callout" style="border-color:var(--purpleln,#5b4b8a);background:rgba(139,127,240,.08)">
-    <b>Model:</b> Foundation Layer is <b>hosted</b> — ECH runs one platform; users sign up and click-connect their own bank/documents. No code, no Fly/Supabase for them. The platform column below (Host) is stood up once and stays with the host.
-  </div>
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>FL_SYSTEM_REQUIREMENTS_MANIFEST.md</code>. Live checks run where the app can see status; everything else shows the manifest's stated status (labeled). No secrets are shown here.</div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
 <script>
+/* System Requirements tile (W2-30). Every status comes from the server: GET /api/connections/status (W1-11)
+   for the caller's own account, and its genesis-only "host" block for the platform rows, which nobody else
+   sees. When that route is not deployed yet (404), the older per-route reads stand in, all status-carrying
+   (callX), so a refusal, an empty answer and a down server each read differently; a sign-in with no business
+   (the platform account included) skips those reads entirely (TD-159), told apart by /api/me or, when that is
+   missing too, by the team roster's answer. A row the app cannot check says
+   so: "we can't check this yet", never a written-in status. */
 (function(){
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  var ICON = { live:'✅', partial:'🟡', off:'⛔', optional:'⚪' };
-  // Baseline from the manifest; `check` keys get a best-effort live override below.
-  var TIERS = [
-    { tier:'Must-have — the system won’t run without these', items:[
-      { nm:'Supabase', fr:'Database + every login for the app', who:'Host', req:'required', status:'live', check:'supabase' },
-      { nm:'Fly.io', fr:'Hosting — runs the app + the AI advisor', who:'Host', req:'required', status:'live' },
-      { nm:'Domain + DNS', fr:'Web addresses for the app / API', who:'Host', req:'required', status:'live', check:'domain' },
-      { nm:'Anthropic API (Claude)', fr:'Powers TARS, the AI advisor', who:'Host', req:'required', status:'live' },
-      { nm:'GitHub', fr:'Where the code lives / deploys from', who:'Host', req:'required', status:'live' },
-      { nm:'Your bank (Plaid)', fr:'Real balances + transactions = financial truth', who:'You', req:'required', status:'partial', note:'sandbox — live money Nov 19', check:'plaid' },
-      { nm:'Your documents', fr:'Formation docs, tax returns, insurance, etc.', who:'You', req:'required', status:'off', check:'documents' }
-    ]},
-    { tier:'Full-function — needed for the whole product to work', items:[
-      { nm:'Email sender (Postmark or similar)', fr:'Sends login links, alerts, reports to users', who:'Host', req:'required', status:'off' },
-      { nm:'Market data feeds', fr:'Reventure · US Census · DealCheck · FRED — market/deal numbers', who:'Host', req:'required', status:'partial', note:'mixed / stub today' },
-      { nm:'Your rent data (RentRedi)', fr:'Rent roll, who’s paid / late', who:'You', req:'if you use RentRedi', status:'partial', note:'CSV import today' },
-      { nm:'Your email + calendar (Google)', fr:'Live Inbox tile · Google events on the Calendar · Daily Brief Email section (read-only scopes)', who:'You', req:'optional', status:'off', check:'google', action:'google' },
-      { nm:'Google Workspace (manager@)', fr:'Identity that gates the host tools', who:'Host', req:'required', status:'live' }
-    ]},
-    { tier:'Add-ons — optional', items:[
-      { nm:'Your phone (Twilio)', fr:'If you want TARS by text', who:'You', req:'optional', status:'optional', check:'twilio' },
-      { nm:'Password manager', fr:'Safe storage for the host’s keys/logins', who:'Host', req:'required', status:'partial', note:'host-owned' }
-    ]}
-  ];
+  'use strict';
+  var GOOGLE_CONSENT_ORIGIN = 'https://accounts.google.com';
+  var ICON = { live:'✅', partial:'🟡', off:'⛔', optional:'⚪', unknown:'❔' };
+  var LABEL = { live:'connected', partial:'partly connected or test mode', off:'not connected yet', optional:'optional', unknown:"we can't check this yet" };
+  var STATUS = null, ME = null, SIGNED_IN = false, LEGACY = false, READ_ERR = '';
+  var WHO = null;   // older reads only: 'genesis' | 'nobiz' | 'owner' | 'member' | 'unknown' (see whoFromRoster)
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function authed(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+  function api(method, path, body){
+    if(!(window.flApi && flApi.callX)) return Promise.resolve({ok:false,status:0,data:null});
+    return Promise.resolve(flApi.callX(method, path, body)).catch(function(){ return {ok:false,status:0,data:null}; });
+  }
+  function flOpen(id){
+    try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){}
+  }
+  function ending(masked){ var m = /(\d{4})$/.exec(String(masked||'')); return m ? m[1] : ''; }
+  function plural(n, one, many){ return n+' '+(n===1?one:(many||one+'s')); }
+  function safeConsentUrl(u){
+    try{ return new URL(String(u)).origin === GOOGLE_CONSENT_ORIGIN ? String(u) : null; }catch(e){ return null; }
+  }
+  function isOwner(){
+    if(ME && ME.ok && ME.data) return ME.data.role === 'owner';
+    if(LEGACY && WHO) return WHO === 'owner';
+    var s = STATUS || {};
+    return !!((s.plaid && s.plaid.visible===true) || (s.team && s.team.visible===true));
+  }
+  function isGenesis(){
+    if(STATUS && STATUS.host) return true;                       // the server sends this block to genesis only
+    return !!(ME && ME.ok && ME.data && ME.data.is_genesis===true);
+  }
+
+  // A section's trouble, if any: null = no business on this sign-in; available:false = missing update / read failure.
+  function trouble(sec){
+    if(sec===null || sec===undefined) return 'not linked to a business account';
+    if(sec.available===false && sec.state==='owner_only') return 'only the account owner can check this here';
+    if(sec.available===false) return sec.state==='needs_update' ? 'needs a database update that has not been applied yet' : 'could not be read just now';
+    return '';
+  }
+  function verdict(sec, fn){
+    if(!SIGNED_IN) return { status:'unknown', note:'sign in to check', checked:false };
+    if(READ_ERR) return { status:'unknown', note:READ_ERR, checked:false };
+    var t = trouble(sec);
+    if(t) return { status:'unknown', note:t, checked:false };
+    var v = fn(sec); v.checked = v.checked !== false; return v;
+  }
+
+  // ── your rows: what this account connects ──
+  function youRows(s){
+    s = s || {};
+    return [
+      { nm:'Your bank (Plaid)', fr:'Real balances and transactions: the financial truth', who:'You', req:'required',
+        link:{ id:'accounts-banking', label:'Connect in Accounts & Banking' },
+        v: verdict(s.plaid, function(p){
+          if(!p.visible) return { status:'unknown', note:'only the account owner can see bank connections', checked:false };
+          var items = Array.isArray(p.items) ? p.items : [];
+          if(!items.length) return { status:'off', note:'no bank connected yet' };
+          var accts = 0, review = 0;
+          items.forEach(function(it){ accts += it.accounts||0; review += it.needs_review||0; });
+          var note = plural(items.length,'bank')+' connected, '+plural(accts,'account');
+          if(review) note += ' · '+review+' still need a company assigned';
+          if(p.env==='production') return { status:'live', note:note };
+          if(p.env) return { status:'partial', note:note+' · test mode: no real money' };
+          return { status:'partial', note:note+' · we can\'t tell yet whether this is test mode' };
+        }) },
+      { nm:'Your documents', fr:'Formation papers, tax returns, insurance and the like', who:'You', req:'required',
+        link:{ id:'document-navigator', label:'Upload in Document Navigator' },
+        v: verdict(s.documents, function(d){
+          var n = d.count||0;
+          return n ? { status:'live', note:plural(n,'document')+' on file' }
+                   : { status:'partial', note:'storage is ready — nothing uploaded yet' };
+        }) },
+      { nm:'Your rent data (RentRedi)', fr:'Rent roll: who has paid and who is late', who:'You', req:'if you use RentRedi',
+        v: { status:'unknown', note: SIGNED_IN ? 'we can\'t check this from here yet' : 'sign in to check', checked:false } },
+      { nm:'Your email and calendar (Google)', fr:'Your mail in the Inbox, Google events on the Calendar, and the email part of the daily brief (read-only)', who:'You', req:'optional',
+        action:'google', link:{ id:'connections', label:'Manage in Connections' },
+        v: verdict(s.google, function(g){
+          return g.connected ? { status:'live', note:g.google_email ? 'connected as '+g.google_email : 'connected', google:true }
+                             : { status:'off', note:'not connected', google:false };
+        }) },
+      { nm:'Your phone line (Text-TARS)', fr:'Text TARS from your phone. An add-on', who:'You', req:'optional',
+        link:{ id:'connections', label:'Set up in Connections' },
+        v: verdict(s.text_tars, function(t){
+          if(!t.entitled) return { status:'optional', note:'not on your plan (optional add-on)' };
+          if(!t.configured) return { status:'partial', note:'turned on — the texting number is not set up yet' };
+          var e = ending(t.inbound_number_masked);
+          return { status:'live', note:e ? 'texting number ending in '+e : 'texting number set up' };
+        }) }
+    ];
+  }
+
+  // ── platform rows: only for the platform account (genesis), from the server's own key check ──
+  function known(b){ return b===true || b===false; }
+  function keyRow(nm, fr, flag, onNote, offNote){
+    return { nm:nm, fr:fr, who:'Host', req:'required',
+      v: known(flag) ? { status: flag ? 'live' : 'off', note: flag ? onNote : offNote, checked:true }
+                     : { status:'unknown', note:'we can\'t check this yet', checked:false } };
+  }
+  function cantCheck(nm, fr, note){
+    return { nm:nm, fr:fr, who:'Host', req:'required', v:{ status:'unknown', note:note||'we can\'t check this from here', checked:false } };
+  }
+  function hostRows(s){
+    var h = (s && s.host) || {}, db = s && s.db, ag = s && s.agent, mail = s && s.mail_sender;
+    var rows = [];
+    rows.push({ nm:'Database and sign-in (Supabase)', fr:'Every record and every login', who:'Host', req:'required',
+      v: db && known(db.ok) ? { status: db.ok ? 'live' : 'off', note: db.ok ? 'answered just now' : 'did not answer', checked:true }
+                            : { status:'unknown', note:'we can\'t check this yet', checked:false } });
+    rows.push({ nm:'Hosting (Fly.io)', fr:'Runs the app and the AI assistant', who:'Host', req:'required',
+      v: LEGACY ? { status:'unknown', note:'we can\'t check this yet', checked:false }
+                : { status:'live', note:'the server answered just now', checked:true } });
+    rows.push({ nm:'Domain and web addresses', fr:'Addresses for the app and the server', who:'Host', req:'required',
+      v: location.hostname==='tcc.echmanagement.services' ? { status:'live', note:'this page loaded from it', checked:true }
+                                                         : { status:'unknown', note:'we can\'t check this from here', checked:false } });
+    rows.push(keyRow('AI service key (Anthropic)', 'Powers TARS and the AI employees', h.anthropic_key_set, 'key is set on the server', 'no key on the server'));
+    rows.push({ nm:'AI assistant service', fr:'The service the AI employees run in', who:'Host', req:'required',
+      v: !ag ? { status:'unknown', note:'we can\'t check this yet', checked:false }
+        : !ag.checked ? { status:'unknown', note:'the check is switched off on the server', checked:false }
+        : { status: ag.reachable ? 'live' : 'off', note: ag.reachable ? 'answered just now' : 'did not answer', checked:true } });
+    rows.push({ nm:'Email sender (Postmark)', fr:'Sends sign-in links, alerts and reports', who:'Host', req:'required',
+      v: !known(h.mail_key_set) ? { status:'unknown', note:'we can\'t check this yet', checked:false }
+        : !h.mail_key_set ? { status:'off', note:'no key on the server', checked:true }
+        : (mail && mail.sending_on) ? { status:'live', note:'key set, sending is on', checked:true }
+        : { status:'partial', note:'key set, sending is switched off', checked:true } });
+    rows.push({ nm:'Payments (Stripe)', fr:'Plans and add-on billing', who:'Host', req:'required',
+      v: h.stripe_mode==='live' ? { status:'live', note:'live mode', checked:true }
+        : h.stripe_mode==='test' ? { status:'partial', note:'test mode: no real charges', checked:true }
+        : h.stripe_mode==='none' ? { status:'off', note:'no key on the server', checked:true }
+        : { status:'unknown', note:'we can\'t check this yet', checked:false } });
+    rows.push({ nm:'Bank platform (Plaid)', fr:'The service customers link their banks through', who:'Host', req:'required',
+      v: h.plaid_env==='production' ? { status:'live', note:'real bank accounts', checked:true }
+        : h.plaid_env ? { status:'partial', note:'test mode ('+h.plaid_env+'): no real money', checked:true }
+        : { status:'unknown', note:'we can\'t check this yet', checked:false } });
+    rows.push(keyRow('Google sign-in for customers', 'Lets customers connect their Google accounts', h.google_oauth_set, 'set up on the server', 'not set up on the server'));
+    var smsKeys = known(h.sms_encryption_key_set) && known(h.sms_signing_key_set);
+    rows.push({ nm:'Texting platform (Twilio)', fr:'Text-TARS for customers who add it', who:'Host', req:'optional',
+      v: !smsKeys ? { status:'unknown', note:'we can\'t check this yet', checked:false }
+        : (h.sms_encryption_key_set && h.sms_signing_key_set) ? { status:'live', note:'texting keys are set on the server', checked:true }
+        : (h.sms_encryption_key_set || h.sms_signing_key_set) ? { status:'partial', note:'only some texting keys are set', checked:true }
+        : { status:'off', note:'no texting keys on the server', checked:true } });
+    rows.push(cantCheck('GitHub', 'Where the code lives and deploys from'));
+    rows.push(cantCheck('Market data feeds', 'Market and deal numbers shown to everyone'));
+    rows.push(cantCheck('Google Workspace (host identity)', 'Gates the host tools'));
+    rows.push(cantCheck('Password manager', 'Keeps the host\'s keys and logins', 'kept by the host'));
+    return rows;
+  }
 
   function row(it){
+    var v = it.v || { status:'unknown', note:'' };
     var whoCls = it.who==='You' ? 'sr-who-you' : 'sr-who-host';
-    var srcTag = it._checked ? 'checked live' : 'per manifest';
+    var src = v.checked ? 'we checked just now' : 'we can\'t check this yet';
     var action = '';
-    if (it.action==='google' && window.flApi && flApi.authed && flApi.authed()){
-      action = it._gconnected
-        ? '<button type="button" class="sr-badge sr-who-host" style="cursor:pointer;border:1px solid #64748b" data-gact="disconnect">Disconnect</button>'
-        : '<button type="button" class="sr-badge sr-who-you" style="cursor:pointer" data-gact="connect">Connect Google</button>';
+    if(it.action==='google' && SIGNED_IN && isOwner() && (v.google===true || v.google===false)){
+      action = v.google
+        ? '<button type="button" class="sr-badge sr-who-host sr-act" data-gact="disconnect">Disconnect</button>'
+        : '<button type="button" class="sr-badge sr-who-you sr-act" data-gact="connect">Connect Google</button>';
     }
-    return '<div class="sr-row"><div class="sr-st" title="'+esc(it.status)+'">'+(ICON[it.status]||'•')+'</div>'+
+    var link = '';
+    if(it.link && SIGNED_IN && (v.status==='off' || v.status==='partial' || v.status==='optional' || it.action==='google'))
+      link = ' · <button type="button" class="xref" data-open="'+esc(it.link.id)+'">'+esc(it.link.label)+'</button>';
+    return '<div class="sr-row"><div class="sr-st" title="'+esc(LABEL[v.status]||'')+'">'+(ICON[v.status]||'•')+'</div>'+
       '<div class="sr-main"><div class="sr-nm">'+esc(it.nm)+'</div>'+
-        '<div class="sr-for">'+esc(it.fr)+(it.note?(' — <b>'+esc(it.note)+'</b>'):'')+'</div>'+
-        '<div class="sr-src">'+srcTag+(it.action==='google'?'<span id="sr-google-msg" style="color:#dc2626;font-weight:700"></span>':'')+'</div></div>'+
-      '<div class="sr-tags"><span class="sr-badge '+whoCls+'">'+esc(it.who)+'</span>'+
+        '<div class="sr-for">'+esc(it.fr)+(v.note?(' — <b>'+esc(v.note)+'</b>'):'')+'</div>'+
+        '<div class="sr-src">'+esc(src)+link+(it.action==='google'?'<span id="sr-google-msg" class="sr-msg"></span>':'')+'</div></div>'+
+      '<div class="sr-tags"><span class="sr-badge '+whoCls+'">'+esc(it.who==='You'?'You':'Host')+'</span>'+
         '<span class="sr-req">'+esc(it.req)+'</span>'+action+'</div></div>';
   }
+  function tier(title, rows){
+    return '<div class="sr-tier"><div class="sr-tier-h">'+esc(title)+'</div>'+rows.map(row).join('')+'</div>';
+  }
   function render(){
-    document.getElementById('sr-body').innerHTML = TIERS.map(function(t){
-      return '<div class="sr-tier"><div class="sr-tier-h">'+esc(t.tier)+'</div>'+t.items.map(row).join('')+'</div>';
-    }).join('');
+    var html = tier('What you connect', youRows(STATUS));
+    if(SIGNED_IN && isGenesis()) html += tier('Platform (shown only to the platform account)', hostRows(STATUS));
+    $('sr-body').innerHTML = html;
   }
-  render();
 
-  // ── best-effort LIVE status checks (never throw; fall back to the manifest value) ──
-  function find(check){
-    for(var i=0;i<TIERS.length;i++){ var it=TIERS[i].items.filter(function(x){return x.check===check;})[0]; if(it) return it; }
-    return null;
+  // ── the older per-route reads, used only while /api/connections/status is not deployed (404) ──
+  function legacySection(r, read){
+    if(r && r.ok) { try{ return Object.assign({ available:true }, read(r.data)); }catch(e){ return { available:false, state:'error' }; } }
+    return { available:false, state:'error' };
   }
-  function set(check, status, note){
-    var it=find(check); if(!it) return;
-    it.status=status; it._checked=true; if(note!=null) it.note=note;
+  // Who is signed in, for the older reads: /api/me when it answers; when it is missing too (it ships in the same
+  // server update as the status route, so in practice both are 404 together) the team roster says it, the same
+  // probe shared/fl-access.js uses: the platform account gets 400, an owner with no business 409, a member 403,
+  // an owner 200. 'unknown' when neither can tell.
+  function whoFromMe(me){
+    var m = me && me.ok && me.data ? me.data : null;
+    if(!m) return null;
+    if(m.is_genesis===true || m.role==='genesis') return 'genesis';
+    if(!m.tenant_id) return 'nobiz';
+    return m.role==='owner' ? 'owner' : 'member';
   }
-  var authed = !!(window.flApi && flApi.authed && flApi.authed());
-  document.getElementById('sr-mode').textContent = authed
-    ? 'live checks run against your account' : 'sign in for live status (showing manifest values)';
-
-  // Domain — checkable regardless of auth.
-  if(location.hostname==='tcc.echmanagement.services'){ set('domain','live'); }
-
-  var jobs=[];
-  // Supabase — a valid session proves DB + auth are live for you.
-  if(authed){ set('supabase','live'); }
-  // Plaid stage — from the tenant config (sandbox vs live).
-  jobs.push(fetch('../../../config/tenant.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
-    .then(function(cfg){ var st=cfg&&cfg.deploy&&cfg.deploy.plaid_stage;
-      if(st==='production'||st==='live'){ set('plaid','live','live money'); }
-      else if(st){ set('plaid','partial','sandbox — live money Nov 19'); } }).catch(function(){}));
-  if(authed && window.flDocuments){
-    // Documents — real storage is live if the store answers (Part C).
-    jobs.push(flDocuments.list().then(function(r){ if(r && (r.ok || r.status===200)) set('documents','live','real storage live'); }).catch(function(){}));
+  function whoFromRoster(){
+    return api('GET','/api/team').then(function(t){
+      if(t.status===400) return 'genesis';
+      if(t.status===409) return 'nobiz';
+      if(t.status===403) return 'member';
+      if(t.ok) return 'owner';
+      return 'unknown';
+    });
   }
-  if(authed && window.flSms && flSms.getTelephony){
-    // Twilio — configured only if a telephony config comes back; else stays optional/off.
-    jobs.push(flSms.getTelephony().then(function(r){
-      if(r && r.ok && r.data && (r.data.account_sid || r.data.configured)) set('twilio','live','number configured');
-      else set('twilio','optional','not set up (optional)');
-    }).catch(function(){ set('twilio','optional','not set up (optional)'); }));
+  function legacyStatus(me){
+    var who = whoFromMe(me);
+    return (who ? Promise.resolve(who) : whoFromRoster()).then(function(w){ WHO = w; return legacyRead(w); });
   }
-  if(authed && window.flGoogle){
-    // Google connector — live when THIS tenant has a connection (read-only scopes, brief 2026-07-11).
-    jobs.push(flGoogle.status().then(function(r){
-      var it=find('google'); if(!it) return;
-      if(r && r.ok && r.data && r.data.connected){
-        set('google','live', r.data.google_email); it._gconnected=true;
-      } else if(r && (r.ok || r.status)){
-        set('google','off','not connected'); it._gconnected=false;
+  function legacyRead(who){
+    // TD-159: a sign-in with no business (the platform account included) has nothing to read here, so
+    // nothing is asked (the Text-TARS read used to answer it with a 403 in every such console, and the
+    // documents list answers the platform account with every customer's documents, not its own)
+    if(who==='genesis' || who==='nobiz'){
+      return Promise.resolve({ google:null, text_tars:null, plaid:null, documents:null, host: who==='genesis' ? {} : undefined });
+    }
+    if(who==='unknown'){
+      var err = { available:false, state:'error' };
+      return Promise.resolve({ google:err, text_tars:err, plaid:err, documents:err });
+    }
+    return Promise.all([
+      api('GET','/api/oauth/google/status'),
+      // the telephony read checks the CALLER's own plan, so for a team member it would say "not on your plan"
+      // even when the owner has Text-TARS: only the owner is asked
+      who==='owner' ? api('GET','/api/sms/telephony') : Promise.resolve(null),
+      api('GET','/plaid/items'),
+      api('GET','/api/documents')
+    ]).then(function(rs){
+      var g = rs[0], tel = rs[1], pl = rs[2], docs = rs[3];
+      var text;
+      if(!tel) text = { available:false, state:'owner_only' };
+      else if(tel.ok && tel.data){
+        var cfg = !!(tel.data.twilio_account_sid && tel.data.token_set && tel.data.inbound_number);
+        var d = String(tel.data.inbound_number||'').replace(/\D/g,'');
+        text = { available:true, entitled:true, configured:cfg, inbound_number_masked: d.length>=4 ? '***'+d.slice(-4) : null };
       }
-    }).catch(function(){}));
+      else if(tel.status===404) text = { available:true, entitled:true, configured:false };      // on the plan, nothing set up
+      else if(tel.status===402 || tel.status===403) text = { available:true, entitled:false, configured:false };   // not on the plan
+      else text = { available:false, state:'error' };
+      var plaid;
+      if(pl.status===403) plaid = { available:true, visible:false };
+      else plaid = legacySection(pl, function(items){
+        items = Array.isArray(items) ? items : [];
+        return { visible:true, items: items.map(function(it){
+          var a = Array.isArray(it.accounts) ? it.accounts : [];
+          return { institution_name: it.institution_name, accounts: a.length,
+                   needs_review: a.filter(function(x){ return x && x.attribution==='needs_review'; }).length };
+        }) };
+      });
+      return {
+        google: legacySection(g, function(d){ return { connected: !!(d && d.connected), google_email: d && d.google_email }; }),
+        text_tars: text,
+        plaid: plaid,
+        documents: legacySection(docs, function(d){ return { count: Array.isArray(d) ? d.length : 0 }; })
+      };
+    });
   }
-  Promise.all(jobs).then(render).catch(render);
 
-  // Connect / Disconnect (owner-only server-side; a member's click gets an honest 403 message).
-  function gmsg(t){ var el=document.getElementById('sr-google-msg'); if(el) el.textContent=t?(' · '+t):''; }
+  function load(){
+    SIGNED_IN = authed(); READ_ERR = ''; WHO = null;
+    if(!SIGNED_IN){
+      $('sr-mode').textContent = 'sign in to see what is connected for your account';
+      STATUS = null; render(); return;
+    }
+    $('sr-mode').textContent = 'checking with the server…';
+    render();
+    var me = (window.flMe && flMe.read) ? Promise.resolve(flMe.read()).catch(function(){ return null; }) : Promise.resolve(null);
+    Promise.all([api('GET','/api/connections/status'), me]).then(function(rs){
+      var r = rs[0]; ME = rs[1];
+      if(r && r.ok && r.data){
+        LEGACY = false; STATUS = r.data;
+        $('sr-mode').textContent = 'checked with the server just now';
+        render(); return;
+      }
+      if(r && r.status===404){
+        LEGACY = true;
+        return legacyStatus(ME).then(function(st){
+          STATUS = st;
+          $('sr-mode').textContent = 'checked with the server just now';
+          render();
+        });
+      }
+      STATUS = null;
+      READ_ERR = (r && r.status===0) ? 'no answer from the server' : 'could not be checked just now';
+      $('sr-mode').textContent = (r && r.status===0) ? 'no answer from the server — try again in a minute'
+        : 'status could not be read just now (error '+(r?r.status:0)+')';
+      render();
+    });
+  }
+
+  // Connect / Disconnect Google: the owner's own click; the server refuses anyone else (403).
+  function gmsg(t){ var el = $('sr-google-msg'); if(el) el.textContent = t ? (' · '+t) : ''; }
   document.addEventListener('click', function(ev){
-    var b = ev.target && ev.target.closest ? ev.target.closest('[data-gact]') : null;
-    if(!b || !window.flGoogle) return;
+    var t = ev.target && ev.target.closest ? ev.target : null; if(!t) return;
+    var o = t.closest('[data-open]');
+    if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-open')); return; }
+    var b = t.closest('[data-gact]'); if(!b) return;
     ev.preventDefault();
     var act = b.getAttribute('data-gact');
     if(act==='connect'){
-      gmsg('opening Google consent…');
-      flGoogle.start().then(function(r){
-        if(r && r.ok && r.data && r.data.auth_url){
-          try{ (window.top||window).location.href = r.data.auth_url; }
-          catch(e){ window.open(r.data.auth_url, '_blank', 'noopener'); }
+      gmsg('opening Google…');
+      api('GET','/api/oauth/google/start').then(function(r){
+        if(r.ok && r.data){
+          var url = safeConsentUrl(r.data.auth_url);
+          if(!url){ gmsg('the server did not send a Google sign-in address, so nothing was opened'); return; }
+          try{ (window.top||window).location.href = url; }
+          catch(e){ window.open(url, '_blank', 'noopener'); }
         }
-        else if(r && r.status===403) gmsg('only the Tenant-Owner can connect Google');
-        else if(r && r.status===503) gmsg('Google OAuth is not configured on the server yet');
-        else gmsg('could not start the connect flow'+(r&&r.status?(' ('+r.status+')'):''));
+        else if(r.status===403) gmsg('only the account owner can connect Google');
+        else if(r.status===503) gmsg('connecting Google is not set up on the server yet');
+        else gmsg('Google could not be connected just now'+(r.status?(' (error '+r.status+')'):''));
       });
     } else if(act==='disconnect'){
-      if(!window.confirm('Disconnect Google? The Inbox tile, Google calendar rows, and the brief Email section go dark until reconnected.')) return;
-      flGoogle.disconnect().then(function(r){
-        if(r && r.ok){ var it=find('google'); if(it){ set('google','off','not connected'); it._gconnected=false; } render(); }
-        else if(r && r.status===403) gmsg('only the Tenant-Owner can disconnect');
-        else gmsg('disconnect failed'+(r&&r.status?(' ('+r.status+')'):''));
+      if(!window.confirm('Disconnect Google? The Inbox, your Google calendar events and the brief\'s email section stop until you connect again.')) return;
+      api('POST','/api/oauth/google/disconnect').then(function(r){
+        if(r.ok || r.status===404) load();
+        else if(r.status===403) gmsg('only the account owner can disconnect Google');
+        else gmsg('Google could not be disconnected just now'+(r.status?(' (error '+r.status+')'):''));
       });
     }
   });
+
+  load();
 })();
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>

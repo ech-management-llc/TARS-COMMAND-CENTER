@@ -6,16 +6,33 @@
 <title>Connections — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-/* ── connections screen (pass #5, per the Jerry-approved concept) ── */
-.conngrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-.conn h4{font-size:11px;font-weight:800;letter-spacing:.5px;color:var(--mut);margin-bottom:8px}
-.chip2{display:flex;align-items:center;gap:8px;background:var(--surf2);border:1px solid var(--line);border-radius:9px;padding:7px 10px;margin-bottom:6px;font-size:12px;cursor:pointer}
-.chip2 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex-shrink:0}
-.chip2.on{border-color:var(--greenln)} .chip2.on .dot{background:var(--green)}
-.chip2 .lbl{flex:1} .chip2 .sub2{font-size:10px;color:var(--dim)}
-.chip2 .st2{font-size:9px;font-weight:800;color:var(--dim)}
-.chip2.on .st2{color:var(--green)}
-.cmdb{font-size:9px;font-weight:800;border-radius:4px;padding:1px 6px;background:var(--purplebg);color:#c9c2ff;border:1px solid var(--purpleln);white-space:nowrap}
+/* ── Connections: real connection state from GET /api/connections/status (W2-30) ── */
+.conngrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.conn{background:var(--surf2);border:1px solid var(--line);border-radius:11px;padding:12px}
+.conn h4{font-size:11px;font-weight:800;letter-spacing:.5px;color:var(--mut);margin:0 0 8px}
+.cst{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;margin-bottom:4px}
+.cst .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex-shrink:0}
+.cst.on .dot{background:var(--green)} .cst.on{color:var(--green)}
+.cst.part .dot{background:var(--yellow)} .cst.part{color:var(--yellow)}
+.cst.off{color:var(--mut)}
+.cline{font-size:12px;line-height:1.5;margin:3px 0}
+.crow{display:flex;align-items:center;gap:8px;background:var(--surf);border:1px solid var(--line);border-radius:9px;padding:6px 9px;margin:5px 0;font-size:12px}
+.crow .lbl{flex:1;min-width:0}
+.cform{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cform input{flex:1;min-width:110px;background:var(--surf);border:1px solid var(--line);border-radius:8px;color:inherit;padding:6px 8px;font-size:12px}
+.cmsg{font-size:11.5px;margin-top:6px;color:var(--yellow);min-height:0}
+.cbtn{background:var(--surf);border:1px solid var(--line);color:var(--mut);font-size:11.5px;font-weight:700;padding:5px 11px;border-radius:999px;cursor:pointer;margin-top:6px}
+.cbtn.go{border-color:var(--greenln);color:var(--green)}
+.cbtn[disabled]{opacity:.5;cursor:not-allowed}
+/* the Text-TARS setup card (shared/fl-text-tars.js) inside this tile */
+.tt-card h3{font-size:13px;margin:8px 0 4px} .tt-card p{font-size:12px;margin:0 0 6px}
+.tt-card .su-dim{font-size:11.5px;color:var(--dim)} .tt-card ul,.tt-card ol{font-size:12px;padding-left:18px;margin:6px 0}
+.tt-card .setup-mini-in{display:block;width:100%;box-sizing:border-box;margin:4px 0;background:var(--surf);border:1px solid var(--line);border-radius:8px;color:inherit;padding:6px 8px;font-size:12px}
+.tt-card .echip{font-size:11.5px;background:var(--surf);border:1px solid var(--purpleln);color:#c9c2ff;padding:5px 11px;border-radius:20px;cursor:pointer;margin:4px 0}
+.tt-card .tt-warn{color:var(--yellow);font-size:12px}
+.cform select{flex:1;min-width:110px;background:var(--surf);border:1px solid var(--line);border-radius:8px;color:inherit;padding:6px 8px;font-size:12px}
+/* while this tile shows its own phone list, the setup card's own phone step is hidden: one list per screen */
+.tt-own-list #tt-nums,.tt-own-list .tt-wiz > li:has(#tt-nums){display:none}
 </style>
 </head>
 <body>
@@ -23,117 +40,437 @@
   <div class="art-head">🔌 Connections</div>
 
   <div class="preview-banner">
-    <b>What Bell, Nadia &amp; the TARS number are allowed to touch.</b> Toggles are front-end state until the connector phase wires real account links (OAuth / API keys held server-side — <b>no credentials ever live in this dashboard</b>; passkey/YubiKey model for account portals).
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Linc</b> and say "connect the accounting inbox" or "give the field supervisor a phone" — the employee walks the hookup.</div>
+    <b>What your account is connected to, checked with the server each time you open this screen.</b>
+    Nothing here holds a password or key: Google and your bank are linked through their own sign-in pages, and keys stay on the server.
+    <div class="wire-note" style="margin-top:8px">Tip: ask Iris, your Website &amp; IT lead, "What's connected right now?" or "Who can text-command TARS?"</div>
+  </div>
+
+  <div class="card">
+    <div class="row-sb">
+      <div class="small muted" id="conn-state">Checking with the server…</div>
+      <button type="button" class="xref" id="conn-refresh" hidden>Check again</button>
+    </div>
   </div>
 
   <div class="card" data-view-section="grid">
     <div class="conngrid" id="conngrid"></div>
-    <div class="small dim" style="margin-top:10px">Selections here scope BOTH tiles: what lands in the <button class="xref" type="button" onclick="flOpen('inbox')" title="Open Inbox">Inbox</button>, which accounts feed payment due-dates to the <button class="xref" type="button" onclick="flOpen('calendar')" title="Open Calendar">Calendar</button>, and who can text-command TARS (Rule 27 — allow-listed phones only; unknown numbers route to the Inbox as correspondence, never as commands). External sends respect the Inbox's Draft / Auto dispatch gate.</div>
+    <div class="small dim" style="margin-top:10px">What is connected here feeds the <button class="xref" type="button" data-open="inbox" title="Open Inbox">Inbox</button> and the <button class="xref" type="button" data-open="calendar" title="Open Calendar">Calendar</button>. Only allow-listed phones can give TARS commands by text; a text from any other number lands in the Inbox as a message, never as a command.</div>
   </div>
 </div>
 
 <script src="../../../shared/fl-auth.js?v=20261128a"></script>
 <script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-text-tars.js?v=20261128a"></script>
 <script>
-  // Toggle state overlays the stub via {id:bool}. Real-Data Foundation Part B: the overlay's
-  // home is server tile-state 'connections_overlay' (survives browsers + cache clears);
-  // localStorage stays as the offline cache. Real connector hookups still land later — this
-  // persists Jerry's connected/off record, it does not wire any integration.
-  var OVKEY = 'fl_connections_overlay_v1';
-  var DATA = null;
-  var DIRTY = false;   // a local toggle exists -> boot hydration must not clobber it (race guard)
+/* Connections tile (W2-30). One read, GET /api/connections/status (W1-11), draws every section; the only
+   writes are the person's own clicks: Google connect/disconnect and adding/removing an allow-listed phone,
+   each a server route that enforces owner and entitlement rules itself. The earlier on/off toggles that
+   relabelled sample rows "CONNECTED" are gone: nothing on this screen says connected unless the server does. */
+(function(){
+  'use strict';
+  var GOOGLE_CONSENT_ORIGIN = 'https://accounts.google.com';
+  var STATUS = null, ME = null, LOADING = false;
+  var ROSTER = null;     // {ok, people:[{id,name}]} for the owner's "who texts from it" choice; null = not read
+  var TT_NODE = null;    // the mounted Text-TARS setup card, kept across re-draws so nothing typed in it is lost
+  var PENDING = {};      // messages to show again after the re-draw a click triggers
 
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
-  function loadOv(){
-    if(window.FLState && FLState.local) return FLState.local(OVKEY)||{};
-    try{ return JSON.parse(localStorage.getItem(OVKEY))||{}; }catch(e){ return {}; }
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function authed(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+  function api(method, path, body){
+    if(!(window.flApi && flApi.callX)) return Promise.resolve({ok:false,status:0,data:null});
+    return Promise.resolve(flApi.callX(method, path, body)).catch(function(){ return {ok:false,status:0,data:null}; });
   }
-  function isOn(item){ var ov=loadOv(); return Object.prototype.hasOwnProperty.call(ov,item.id) ? !!ov[item.id] : !!item.connected; }
+  function flOpen(id){
+    try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){}
+  }
+  function fmtDate(v){
+    if(!v) return '';
+    var d = new Date(v); if(isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'});
+  }
+  // "***1234" from the server -> "ending in 1234"; anything else shows nothing
+  function ending(masked){ var m = /(\d{4})$/.exec(String(masked||'')); return m ? 'ending in '+m[1] : ''; }
+  // A typed phone -> E.164 (+ and digits), or null. Ten digits are read as a US number.
+  function toE164(raw){
+    var s = String(raw||'').trim(), plus = s.charAt(0)==='+', d = s.replace(/\D/g,'');
+    if(!plus && d.length===10) return '+1'+d;
+    if(!plus && d.length===11 && d.charAt(0)==='1') return '+'+d;
+    if(plus && d.length>=8 && d.length<=15) return '+'+d;
+    return null;
+  }
+  function safeConsentUrl(u){
+    try{ return new URL(String(u)).origin === GOOGLE_CONSENT_ORIGIN ? String(u) : null; }catch(e){ return null; }
+  }
 
-  function chip(item, extraSub){
-    var sub = esc(item.desc||'');
-    if(extraSub) sub = extraSub + (sub?' · '+sub:'');
-    return '<div class="chip2'+(isOn(item)?' on':'')+'" onclick="tog(\''+esc(item.id)+'\')" data-cid="'+esc(item.id)+'">'+
-      '<span class="dot"></span>'+
-      '<span class="lbl">'+esc(item.label||item.name)+
-        (item.can_command_tars?' <span class="cmdb" title="Allow-listed for Text-TARS commands (Rule 27)">CAN COMMAND TARS</span>':'')+
-        '<div class="sub2">'+sub+'</div></span>'+
-      '<span class="st2">'+(isOn(item)?'CONNECTED':'OFF')+'</span></div>';
+  // ── who is looking: the Tenant-Owner may manage; everyone else reads ──
+  function isOwner(){
+    if(ME && ME.ok && ME.data) return ME.data.role === 'owner';
+    var s = STATUS || {};
+    return !!((s.plaid && s.plaid.visible===true) || (s.team && s.team.visible===true));   // /api/me not deployed yet
+  }
+
+  // What one section says before any section-specific reading: null = this sign-in has no business
+  // (tenant-less, or the platform account); available:false = a missing database update or a read failure.
+  var PROBLEM = {
+    nobiz: 'This sign-in is not linked to a business account, so there is nothing here to connect.',
+    update: 'This part needs a database update that has not been applied yet.',
+    error: 'This part could not be read just now. Try again in a minute.'
+  };
+  function problem(sec){
+    if(sec===null || sec===undefined) return 'nobiz';
+    if(sec.available===false) return sec.state==='needs_update' ? 'update' : 'error';
+    return '';
+  }
+  function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }   // a server count, never markup
+  function state(kind, text){ return '<div class="cst '+kind+'"><span class="dot"></span>'+esc(text)+'</div>'; }
+  function line(html, cls){ return '<div class="cline'+(cls?' '+cls:'')+'">'+html+'</div>'; }
+  function btn(act, label, extra){ return '<button type="button" class="cbtn'+(extra||'')+'" data-act="'+esc(act)+'">'+esc(label)+'</button>'; }
+  function openBtn(id, label){ return '<button type="button" class="xref" data-open="'+esc(id)+'">'+esc(label)+'</button>'; }
+  function msgSlot(id){ return '<div class="cmsg" id="msg-'+esc(id)+'"></div>'; }
+  function card(title, body){ return '<div class="conn"><h4>'+esc(title)+'</h4>'+body+'</div>'; }
+
+  function googleCard(s){
+    var g = s.google, p = problem(g), b;
+    if(p) b = line(esc(PROBLEM[p]), 'dim');
+    else if(g.connected){
+      var since = fmtDate(g.connected_at);
+      b = state('on','Connected')
+        + line('Google account: <b>'+esc(g.google_email||'(address not shown)')+'</b>'+(since?' · since '+esc(since):''))
+        + line('Read-only: the board reads mail and calendar events. It never sends, deletes or changes anything in Google.', 'small dim')
+        + (isOwner() ? btn('g-disconnect','Disconnect Google') : line('Only the account owner can disconnect Google.', 'small dim'));
+    } else {
+      b = state('off','Not connected')
+        + line('Connect Google to see your mail in the Inbox, your Google events on the Calendar, and an email section in the daily brief.', 'small dim')
+        + (isOwner() ? btn('g-connect','Connect Google',' go') : line('Only the account owner can connect Google.', 'small dim'));
+    }
+    return card('📧 EMAIL AND CALENDAR (GOOGLE)', b + msgSlot('google'));
+  }
+
+  function textTarsCard(s){
+    var t = s.text_tars, p = problem(t), b, wizard = false;
+    if(p) b = line(esc(PROBLEM[p]), 'dim');
+    else if(!t.entitled){
+      b = state('off','Not on this account\'s plan')
+        + line('Text-TARS lets your team text questions to TARS from their phones. It is an add-on.', 'small dim');
+      wizard = true;
+    } else if(!t.configured){
+      b = state('part','Turned on, but the texting number is not set up yet')
+        + line(ownList(s)
+          ? 'Finish the setup below: connect your Twilio number. Add the phones that may text TARS in the next section.'
+          : 'Finish the setup below: connect your Twilio number, then add the phones that may text TARS.', 'small dim');
+      wizard = true;
+    } else {
+      var end = ending(t.inbound_number_masked);
+      b = state('on','Ready') + line('Your team texts TARS at the number '+esc(end||'on file')+'.');
+    }
+    if(isOwner()){
+      if(wizard || (!p && TT_NODE)) b += '<div id="tt-host"></div>';
+      else if(!p) b += btn('tt-show','Show the Text-TARS setup') + '<div id="tt-host"></div>';
+    } else if(!p && wizard){
+      b += line('Ask the account owner if you want Text-TARS.', 'small dim');
+    }
+    return card('📟 TEXT-TARS LINE', b + msgSlot('tt'));
+  }
+
+  // true when this tile draws its own allow-list with an Add form (the owner, on the plan, list readable)
+  function ownList(s){
+    var a = s && s.allow_list;
+    return !problem(a) && a.entitled===true && a.visible===true;
+  }
+
+  // The owner's "who texts from it" choice. A phone acts as one person (the server's principal): "Me" texts with the
+  // owner's own full access; a staff member's phone must be registered as THAT person so TARS answers only within
+  // what they may see (sms.py register_number). The list is the owner's roster (GET /api/team), without the owner.
+  function selfId(){ return ME && ME.ok && ME.data && ME.data.user_id ? String(ME.data.user_id) : ''; }
+  function readRoster(r){
+    if(!(r && r.ok && Array.isArray(r.data))) return { ok:false, people:[] };
+    var me = selfId();
+    var people = r.data.filter(function(u){
+      return u && u.id && String(u.id)!==me && u.role!=='owner' && u.role!=='genesis'
+        && u.active!==false && String(u.status||'').toLowerCase()!=='disabled';
+    }).map(function(u){ return { id:String(u.id), name:String(u.full_name||u.email||'Team member') }; });
+    return { ok:true, people:people };
+  }
+  function person(id){
+    var ps = (ROSTER && ROSTER.people) || [];
+    for(var i=0;i<ps.length;i++) if(ps[i].id===id) return ps[i];
+    return null;
+  }
+  function whoSelect(){
+    var ps = (ROSTER && ROSTER.people) || [];
+    return '<select id="num-who" aria-label="Who texts from this phone">'
+      + '<option value="">Me (my own full access)</option>'
+      + ps.map(function(u){ return '<option value="'+esc(u.id)+'">'+esc(u.name)+'</option>'; }).join('')
+      + '</select>';
+  }
+
+  function allowListCard(s){
+    var a = s.allow_list, p = problem(a), b;
+    if(p) b = line(esc(PROBLEM[p]), 'dim');
+    else if(!a.entitled) b = line('Text-TARS is not on this account\'s plan, so no phone can text TARS yet.', 'dim');
+    else if(!a.visible) b = line('The list of phones that may text TARS is kept by the account owner.', 'dim');
+    else {
+      var nums = Array.isArray(a.numbers) ? a.numbers : [];
+      var count = typeof a.count==='number' ? a.count : nums.length, max = typeof a.max==='number' ? a.max : null;
+      b = state(count ? 'on' : 'off', count + (max ? ' of '+max : '') + ' phone' + (count===1?'':'s') + ' allowed')
+        + (nums.length ? nums.map(function(n){
+            return '<div class="crow"><span class="lbl"><b>'+esc(n.label||'No label')+'</b>'
+              + (n.principal_is_you?' <span class="small dim">(you)</span>':'')
+              + '<div class="small dim">Phone '+esc(ending(n.phone_masked)||'(number hidden)')
+              + (n.scope && n.scope!=='all' ? ' · only '+esc(n.scope) : ' · all areas')+'</div></span>'
+              + '<button type="button" class="cbtn" style="margin:0" data-act="num-remove" data-id="'+esc(n.id)+'" data-end="'+esc(ending(n.phone_masked))+'">Remove</button></div>';
+          }).join('') : line('No phones are allowed yet.', 'small dim'));
+      var full = typeof max==='number' && count >= max;
+      b += '<div class="cform"><input id="num-phone" type="tel" autocomplete="off" placeholder="Phone, with area code">'
+        + whoSelect()
+        + '<input id="num-label" type="text" autocomplete="off" placeholder="Label, e.g. Work cell">'
+        + '<button type="button" class="cbtn go" style="margin:0" data-act="num-add"'+(full?' disabled':'')+'>Add phone</button></div>'
+        + (full ? line('The list is full. Remove a phone before adding another.', 'small dim') : '')
+        + line('A phone added for "Me" texts TARS with your own full access, money figures included. For someone on your team, pick their name: TARS then answers only within what that person may see.', 'small dim')
+        + (ROSTER && !ROSTER.ok ? line('Your team list could not be read just now, so a phone can only be added for you. Check again to load it.', 'small dim') : '')
+        + line('Each allowed phone is one seat on your Text-TARS plan.', 'small dim');
+    }
+    return card('📱 PHONES THAT MAY TEXT TARS', b + msgSlot('nums'));
+  }
+
+  function bankCard(s){
+    var pl = s.plaid, p = problem(pl), b;
+    if(p) b = line(esc(PROBLEM[p]), 'dim');
+    else if(!pl.visible) b = line('Bank connections are shown to the account owner.', 'dim');
+    else {
+      var items = Array.isArray(pl.items) ? pl.items : [];
+      if(!items.length) b = state('off','No bank connected yet');
+      else {
+        b = state(pl.env==='production' ? 'on' : 'part', items.length+' bank'+(items.length===1?'':'s')+' connected')
+          + items.map(function(it){
+              var n = num(it.accounts), r = num(it.needs_review);
+              return '<div class="crow"><span class="lbl"><b>'+esc(it.institution_name||'Bank')+'</b>'
+                + '<div class="small dim">'+n+' account'+(n===1?'':'s')
+                + (r ? ' · '+r+' still need a company assigned' : '')+'</div></span></div>';
+            }).join('');
+        var nr = num(pl.needs_review);
+        if(nr) b += line(nr+' account'+(nr===1?'':'s')+' will not count in any figure until you assign '+(nr===1?'it':'them')+' to a company.', 'small dim');
+        if(pl.env!=='production') b += line('The bank link is in test mode: these are not real bank accounts and no real money is shown.', 'small dim');
+      }
+    }
+    return card('🏦 BANK LINKS', b + '<div>'+openBtn('accounts-banking','Open Accounts & Banking')+'</div>');
+  }
+
+  function teamCard(s){
+    var t = s.team, p = problem(t), b;
+    if(p) b = line(esc(PROBLEM[p]), 'dim');
+    else if(!t.visible) b = line('The team list is shown to the account owner.', 'dim');
+    else {
+      var total = num(t.total), active = typeof t.active==='number' ? num(t.active) : total;
+      b = state(total ? 'on' : 'off', total+' '+(total===1?'person':'people')+' on the team')
+        + (total !== active ? line(active+' active', 'small dim') : '');
+    }
+    return card('👥 TEAM', b + '<div>'+openBtn('team-access','Open Team & Access')+'</div>');
+  }
+
+  function documentsCard(s){
+    var d = s.documents, p = problem(d), b;
+    if(p) b = line(esc(PROBLEM[p]), 'dim');
+    else {
+      var n = num(d.count);
+      b = n ? state('on', n+' document'+(n===1?'':'s')+' on file') : state('off','No documents uploaded yet');
+    }
+    return card('📄 DOCUMENTS', b + '<div>'+openBtn('document-navigator','Open Document Navigator')+'</div>');
+  }
+
+  function appsCard(){
+    var apps = ['Zillow','Realtor.com','RentRedi','Facebook','Apartments.com'];
+    return card('🔌 OUTSIDE APPS',
+      state('off','Not available yet')
+      + line('These apps cannot be linked yet, so nothing from them reaches the board: '+apps.map(esc).join(' · ')+'.', 'small dim'));
+  }
+
+  function vendorsCard(){
+    return card('🔧 VENDORS BY TEXT',
+      state('off','Not turned on')
+      + line('Texting vendors from the board is not turned on. Vendor names and phone numbers are kept in Vendors &amp; Professionals.', 'small dim')
+      + '<div>'+openBtn('vendors-professionals','Open Vendors & Professionals')+'</div>');
+  }
+
+  function setState(text, showRefresh){
+    $('conn-state').textContent = text;
+    $('conn-refresh').hidden = !showRefresh;
   }
 
   function render(){
-    var d = DATA;
-    var team = [chip({id:d.tars_line.id, label:'📟 '+d.tars_line.label+' — '+d.tars_line.phone, desc:d.tars_line.desc, connected:d.tars_line.connected})]
-      .concat(d.team.map(function(t){ return chip({id:t.id, label:t.name+' — '+t.role, desc:t.desc, connected:t.connected, can_command_tars:t.can_command_tars}, t.phone?esc(t.phone):''); }));
-    var personnel = (d.maintenance_personnel||[]).map(function(p){ return chip({id:p.id, label:p.name+' — '+p.trade, desc:p.desc, connected:p.connected}, p.phone?esc(p.phone):''); });
-    // platform standard: per-employee connected + suggested tools (Build & Renovate consumes it first)
-    var tools = '';
-    if(d.tools){
-      tools = Object.keys(d.tools).filter(function(k){ return k!=='_note'; }).map(function(k){
-        var t = d.tools[k];
-        var conn = (t.connected||[]).map(function(x){ return '<div class="small" style="color:var(--green)">● '+esc(x)+' — connected</div>'; }).join('');
-        var sugg = (!t.connected||!t.connected.length) && (t.suggested||[]).length
-          ? '<div class="small muted">○ suggested: '+t.suggested.map(esc).join(' · ')+' <button class="xref" type="button" onclick="suggestNote()" title="Connect a tool">connect</button></div>'
-          : (t.suggested&&t.suggested.length ? '<div class="small dim">also: '+t.suggested.map(esc).join(' · ')+'</div>' : '');
-        return '<div style="margin-bottom:8px"><b class="small">'+esc(t.employee)+' · '+esc(t.role)+'</b>'+conn+sugg+'</div>';
-      }).join('');
-      tools = '<div class="conn"><h4>🧰 EMPLOYEE TOOLS — connected / suggested</h4>'+tools+
-        '<div class="small dim">Suggestions show until a tool is connected (market-based). Real hookups land at the connector phase.</div></div>';
-    }
-    document.getElementById('conngrid').innerHTML =
-      '<div class="conn"><h4>📧 EMAIL ACCOUNTS</h4>'+d.email_accounts.map(function(x){return chip(x);}).join('')+'</div>'+
-      '<div class="conn"><h4>👥 TEAM MEMBERS &amp; PHONES</h4>'+team.join('')+'</div>'+
-      '<div class="conn"><h4>🔌 APPLICATIONS</h4>'+d.applications.map(function(x){return chip(x);}).join('')+'</div>'+
-      '<div class="conn"><h4>🔧 MAINTENANCE PERSONNEL — SMS dispatch</h4>'+personnel.join('')+'</div>'+
-      tools;
+    var grid = $('conngrid');
+    var s = STATUS;
+    grid.innerHTML = googleCard(s) + textTarsCard(s) + allowListCard(s) + bankCard(s)
+      + teamCard(s) + documentsCard(s) + appsCard() + vendorsCard();
+    // the setup card mounts itself (it reads the plan and Twilio state); shown for the owner only. It is mounted
+    // ONCE and the same card is moved into each new draw, so a re-read never throws away what was typed in it.
+    var host = $('tt-host');
+    if(host && TT_NODE) host.appendChild(TT_NODE);
+    else if(host && !grid.querySelector('[data-act="tt-show"]')) mountSetup(host);
+    if(TT_NODE) TT_NODE.className = ownList(s) ? 'tt-own-list' : '';
+    Object.keys(PENDING).forEach(function(k){ say(k, PENDING[k]); });
+    PENDING = {};
     applyViewCfg(viewOps);
   }
-  function suggestNote(){ /* honest stub — picking a tool moves it to connected at the connector phase */ }
-
-  function tog(id){
-    var el = document.querySelector('[data-cid="'+id+'"]'); if(!el) return;
-    var ov = loadOv();
-    var on = !el.classList.contains('on');
-    ov[id] = on;
-    DIRTY = true;
-    if(window.FLState) FLState.save('connections_overlay', OVKEY, ov);   // this person's browser copy now + server record (Part B)
-    else { try{ localStorage.setItem(OVKEY, JSON.stringify(ov)); }catch(e){} }   // no FLState (stale cache): plain-key fallback
-    el.classList.toggle('on', on);
-    el.querySelector('.st2').textContent = on ? 'CONNECTED' : 'OFF';
+  function mountSetup(host){
+    if(!(host && window.FLTextTars)) return;
+    TT_NODE = document.createElement('div');
+    TT_NODE.className = ownList(STATUS) ? 'tt-own-list' : '';
+    host.appendChild(TT_NODE);
+    FLTextTars.mount(TT_NODE);
   }
+
+  function load(){
+    if(LOADING) return;
+    if(!authed()){
+      STATUS = null; $('conngrid').innerHTML = '';
+      setState('Sign in to see what your account is connected to.', false);
+      return;
+    }
+    LOADING = true;
+    setState('Checking with the server…', false);
+    var me = (window.flMe && flMe.read) ? Promise.resolve(flMe.read()).catch(function(){ return null; }) : Promise.resolve(null);
+    function done(){ setState('Checked with the server just now.', true); render(); }
+    Promise.all([api('GET','/api/connections/status'), me]).then(function(rs){
+      LOADING = false;
+      var r = rs[0]; ME = rs[1];
+      if(r && r.ok && r.data){
+        STATUS = r.data;
+        if(!ownList(STATUS) || !isOwner()){ ROSTER = null; done(); return; }
+        // the owner's own list: read the team so a staff phone can be added as that person, not as the owner
+        LOADING = true;
+        api('GET','/api/team').then(function(t){ LOADING = false; ROSTER = readRoster(t); done(); });
+        return;
+      }
+      PENDING = {};
+      STATUS = null; $('conngrid').innerHTML = '';
+      var st = r ? r.status : 0;
+      if(st===404) setState('This screen needs a server update that has not been made yet, so connection state cannot be shown.', true);
+      else if(st===401) setState('Your sign-in has ended. Sign in again to see your connections.', false);
+      else if(st===0) setState('No answer from the server. Check your connection and try again.', true);
+      else setState('Connection state could not be read just now (error '+st+'). Try again in a minute.', true);
+    });
+  }
+
+  function say(slot, text){ var el = $('msg-'+slot); if(el) el.textContent = text || ''; }
+  // a message that must survive the re-read (and re-draw) that follows it
+  function sayThenReload(slot, text){ PENDING[slot] = text; say(slot, text); load(); }
+  function detail(r){ var d = r && r.data && r.data.detail; return typeof d==='string' ? d : ''; }
+
+  function googleConnect(){
+    say('google','Opening Google…');
+    api('GET','/api/oauth/google/start').then(function(r){
+      if(r.ok && r.data){
+        var url = safeConsentUrl(r.data.auth_url);
+        if(!url){ say('google','The server did not send a Google sign-in address, so nothing was opened.'); return; }
+        try{ (window.top||window).location.href = url; }
+        catch(e){ window.open(url, '_blank', 'noopener'); }
+      }
+      else if(r.status===403) say('google', /no tenant/i.test(detail(r))
+        ? 'This owner account is not linked to a business yet, so Google cannot be connected.'
+        : 'Only the account owner can connect Google.');
+      else if(r.status===503) say('google','Connecting Google is not set up on the server yet.');
+      else if(r.status===0) say('google','No answer from the server. Try again.');
+      else say('google','Google could not be connected just now (error '+r.status+').');
+    });
+  }
+
+  function googleDisconnect(){
+    if(!window.confirm('Disconnect Google? The Inbox, your Google calendar events and the brief\'s email section stop until you connect again.')) return;
+    say('google','Disconnecting…');
+    api('POST','/api/oauth/google/disconnect').then(function(r){
+      if(r.ok){ sayThenReload('google','Google is disconnected.'); return; }
+      if(r.status===404){ sayThenReload('google','Google was already disconnected.'); return; }
+      if(r.status===403) say('google','Only the account owner can disconnect Google.');
+      else if(r.status===0) say('google','No answer from the server. Try again.');
+      else say('google','Google could not be disconnected just now (error '+r.status+').');
+    });
+  }
+
+  function addNumber(){
+    var phone = toE164($('num-phone') && $('num-phone').value);
+    var label = String(($('num-label') && $('num-label').value) || '').trim();
+    if(!phone){ say('nums','Type the full phone number with its area code, for example +1 and ten digits.'); return; }
+    // who the phone texts as: "Me" (empty) or a named person from the owner's own roster
+    var whoId = String(($('num-who') && $('num-who').value) || '');
+    var who = whoId ? person(whoId) : null;
+    if(whoId && !who){ say('nums','Pick who will text from this phone again, then add it.'); return; }
+    var whoName = who ? who.name : 'you';
+    // The server updates a phone that is already on the list in place: who it texts as, and its label. The list
+    // shows only the last four digits, so a match there may be the same phone: ask, and keep its label.
+    var tail = phone.slice(-4), nums = (STATUS && STATUS.allow_list && Array.isArray(STATUS.allow_list.numbers)) ? STATUS.allow_list.numbers : [];
+    var same = nums.filter(function(n){ return ending(n.phone_masked)==='ending in '+tail; })[0];
+    if(same){
+      if(!window.confirm('A phone ending in '+tail+' is already on the list'+(same.label?' ("'+same.label+'")':'')
+        + '. If it is the same phone, adding it again makes it text TARS as '+whoName+'. Go ahead?')) { say('nums',''); return; }
+      if(!label && same.label) label = String(same.label);
+    }
+    var body = {phone:phone, label:label||null, scope:'all'};
+    if(who) body.principal_user_id = who.id;
+    say('nums','Adding…');
+    api('POST','/api/sms/numbers',body).then(function(r){
+      if(r.ok){ sayThenReload('nums','Phone added. It texts TARS as '+whoName+'.'); return; }
+      if(r.status===409) say('nums','The list is full. Remove a phone before adding another.');
+      else if(r.status===403) say('nums', /tenant/i.test(detail(r))
+        ? 'That phone can only be added for someone on your own team.'
+        : 'Phones cannot be added: Text-TARS is not active on this account.');
+      else if(r.status===422) say('nums','That phone number was not accepted. Check it and try again.');
+      else if(r.status===0) say('nums','No answer from the server. Try again.');
+      else say('nums','The phone could not be added just now (error '+r.status+').');
+    });
+  }
+
+  function removeNumber(id, end){
+    if(!id) return;
+    if(!window.confirm('Remove the phone '+(end||'')+'? It will no longer be able to text TARS.')) return;
+    say('nums','Removing…');
+    api('DELETE','/api/sms/numbers/'+encodeURIComponent(id)).then(function(r){
+      if(r.ok){ sayThenReload('nums','Phone removed.'); return; }
+      if(r.status===404){ sayThenReload('nums','That phone was already removed.'); return; }
+      if(r.status===403) say('nums','Phones cannot be removed: Text-TARS is not active on this account.');
+      else if(r.status===0) say('nums','No answer from the server. Try again.');
+      else say('nums','The phone could not be removed just now (error '+r.status+').');
+    });
+  }
+
+  document.addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target : null; if(!t) return;
+    var o = t.closest('[data-open]');
+    if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-open')); return; }
+    if(t.closest('#conn-refresh')){ ev.preventDefault(); load(); return; }
+    var b = t.closest('[data-act]'); if(!b || b.disabled) return;
+    ev.preventDefault();
+    var act = b.getAttribute('data-act');
+    if(act==='g-connect') googleConnect();
+    else if(act==='g-disconnect') googleDisconnect();
+    else if(act==='num-add') addNumber();
+    else if(act==='num-remove') removeNumber(b.getAttribute('data-id'), b.getAttribute('data-end'));
+    else if(act==='tt-show'){ var h = $('tt-host'); b.hidden = true; if(h && !TT_NODE) mountSetup(h); }
+  });
 
   // In-tile view config from the core: show/hide sections. Never touches data.
-  var viewOps=[];
+  var viewOps = [];
   function applyViewCfg(ops){
-    viewOps=ops||[];
+    viewOps = ops || [];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
-      if(op.target_type==='section'){
-        document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){ el.style.display=(op.type==='remove')?'none':''; });
+      if(op && op.target_type==='section'){
+        document.querySelectorAll('[data-view-section]').forEach(function(el){
+          if(el.getAttribute('data-view-section')===op.target) el.style.display = (op.type==='remove') ? 'none' : '';
+        });
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  window.addEventListener('message', function(e){
+    if(e && e.origin && e.origin !== location.origin) return;
+    var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
+  });
+  try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 
-  fetch('../../../data/STUB_CONNECTIONS.json',{cache:'no-store'})
-    .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-    .then(function(d){ DATA=d; render();
-      try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){} })
-    .catch(function(){ document.getElementById('conngrid').innerHTML='<div class="muted small">Awaiting connection record — shared source not reachable.</div>'; });
-  // Boot hydration: prefer the server overlay (migrates a legacy browser-only overlay up once),
-  // mirror it into the LS cache, and repaint if the stub data already rendered.
-  if (window.FLState){
-    FLState.load('connections_overlay', OVKEY).then(function(r){
-      if (!DIRTY && r.value){                                // don't clobber an in-progress toggle
-        FLState.setLocal(OVKEY, r.value);                   // this person's browser copy (TD-264)
-        if (DATA) render();
-      }
-    });
-  }
+  load();
+})();
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'connections'});</script>
