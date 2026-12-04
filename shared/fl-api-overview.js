@@ -326,7 +326,7 @@
         items.forEach(function (it) { if (it && it.last_synced && (!last || String(it.last_synced) > last)) last = String(it.last_synced); });
         var note = plural(items.length, 'bank') + ' connected' + (last ? ', last synced ' + niceDate(last) : '') + '.';
         var st = 'ok';
-        if (review) { st = 'attention'; note += ' ' + plural(review, 'account') + ' still need a company assigned.'; }
+        if (review) { st = 'attention'; note += ' ' + plural(review, 'account') + (review === 1 ? ' still needs' : ' still need') + ' a company assigned.'; }
         if (pl.env && pl.env !== 'production') { st = 'attention'; note += ' Test mode: these are not real bank accounts.'; }
         rows.push(row('plaid', 'Bank links', st, note, ['accounts-banking', 'Accounts'], true));
       }

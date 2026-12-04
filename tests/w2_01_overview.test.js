@@ -56,7 +56,7 @@ section('1. SYSTEM rows');
   eq([r.db.state, r.db.note], ['ok', 'Answered just now.'], 'database answered');
   eq([r.agent.state, r.agent.note], ['unknown', 'The check is switched off on the server.'], 'assistant check switched off = can\'t check, never "working"');
   eq(r.plaid.state, 'attention', 'a test-mode bank with an unassigned account needs attention');
-  ok(/1 bank connected, last synced Dec 3, 2026\./.test(r.plaid.note) && /1 account still need a company assigned/.test(r.plaid.note) && /Test mode/.test(r.plaid.note), 'bank row words (' + r.plaid.note + ')');
+  ok(/1 bank connected, last synced Dec 3, 2026\./.test(r.plaid.note) && /1 account still needs a company assigned\./.test(r.plaid.note) && /Test mode/.test(r.plaid.note), 'bank row words (' + r.plaid.note + ')');
   eq([r.transactions.state, r.transactions.note], ['ok', 'The newest transaction is from Dec 1, 2026.'], 'fresh bank activity');
   eq([r.google.state, r.google.note], ['ok', 'Connected as office@rivergate.example.'], 'google connected');
   eq(r.text_tars.state, 'off', 'Text-TARS not on the plan is "not turned on", not a failure');
