@@ -94,12 +94,38 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     eq(L.balanceWords(-25), '$25 paid ahead', 'a credit balance is paid ahead, not owed');
     eq(L.balanceWords(0), 'Nothing owed', 'zero');
 
+    // C-2: a charge dated after as_of is not owed yet, matching the door's OWED figure (bounded by as_of)
+    const fut = L.ledgerLines([{ id: 'f1', kind: 'charge', amount: 1200, due_on: '2026-12-15' }], '2026-12-04');
+    eq(fut[0].not_due, true, 'a charge dated after as_of is marked not due yet');
+    eq(L.ledgerSummary(fut), { due: 0, later: 1200 }, 'a future charge is not in the balance as of today');
+    eq(L.ledgerHeadline(L.ledgerSummary(fut), '2026-12-04'), 'Nothing owed on this lease as of Dec 4, 2026. A further $1,200 is dated later and is not due yet.', 'the headline agrees with the door and names what is not due yet');
+    eq(L.ledgerSummary(L.ledgerLines([{ kind: 'charge', amount: 1200, due_on: '2026-12-04' }, { kind: 'payment', amount: 200, due_on: '2026-12-10' }], '2026-12-04')), { due: 1200, later: -200 }, 'due today counts; a later-dated payment is held apart');
+    eq(L.ledgerSummary(lines), { due: 475.5, later: 0 }, 'without as_of every line counts');
+
     const r = (d) => ({ ok: true, status: 201, data: d });
-    ok(/^Already billed/.test(L.billWords(r({ created: 0, eligible_leases: 3 }), 2026, 12)), 'second run: already billed');
-    ok(/December 2026/.test(L.billWords(r({ created: 0, eligible_leases: 3 }), 2026, 12)), 'names the month');
-    eq(L.billWords(r({ created: 2, eligible_leases: 3 }), 2026, 12), 'Billed 2 leases for December 2026. 1 already had its charge. This wrote rent charges in your books; no money moved.', 'partial billing');
-    ok(/no active leases/.test(L.billWords(r({ created: 0, eligible_leases: 0 }), 2026, 12)), 'nothing to bill');
+    ok(/^Already billed/.test(L.billWords(r({ created: 0, eligible_leases: 3 }), 2026, 12, 3)), 'second run: already billed');
+    ok(/December 2026/.test(L.billWords(r({ created: 0, eligible_leases: 3 }), 2026, 12, 3)), 'names the month');
+    eq(L.billWords(r({ created: 2, eligible_leases: 3 }), 2026, 12, 3), 'Billed 2 leases for December 2026. 1 already had its charge. This wrote rent charges in your books; no money moved.', 'partial billing');
+    ok(/no active leases/.test(L.billWords(r({ created: 0, eligible_leases: 0 }), 2026, 12, 0)), 'nothing to bill');
     eq(L.billWords({ ok: false, status: 403, data: {} }, 2026, 12), null, 'a refusal has no billing words');
+    // C-1: eligible_leases counts every active lease, but only leases that run in the month are billed
+    eq(L.billWords(r({ created: 0, eligible_leases: 1 }), 2026, 12, 0), 'Nothing was billed: no active lease on this property runs in December 2026.', 'only a future-dated active lease: never claims already billed');
+    ok(!/^Already billed/.test(L.billWords(r({ created: 0, eligible_leases: 1 }), 2026, 12, null)), 'lease count unknown: never claims already billed');
+    ok(/or no active lease runs this month/.test(L.billWords(r({ created: 0, eligible_leases: 1 }), 2026, 12, null)), 'lease count unknown: says both possibilities');
+    eq(L.billWords(r({ created: 1, eligible_leases: 3 }), 2026, 12, 2), 'Billed 1 lease for December 2026. 1 already had its charge. This wrote rent charges in your books; no money moved.', 'mixed: 3 active, 1 future-dated, 1 billed before');
+    eq(L.billWords(r({ created: 1, eligible_leases: 3 }), 2026, 12, null), 'Billed 1 lease for December 2026. This wrote rent charges in your books; no money moved.', 'count unknown: no "already had" claim');
+    eq(L.billWords(r({ created: 0, eligible_leases: 1, billable_leases: 1 }), 2026, 12, 0), 'Already billed: every lease on this property that runs in December 2026 already has its rent charge. Nothing was added.', 'an API billable_leases field wins over the board count');
+    const bRows = [{ unit_id: 'u1', property_id: 'p1' }, { unit_id: 'u2', property_id: 'p1' }, { unit_id: 'u3', property_id: 'p1' }, { unit_id: 'u4', property_id: 'p2' }, { unit_id: 'u5', property_id: 'p1' }];
+    const bLeases = [
+      { unit_id: 'u1', status: 'active', starts_on: '2026-01-01', ends_on: '2026-12-01' },   // runs Dec 1: billed
+      { unit_id: 'u2', status: 'active', starts_on: '2027-01-01', ends_on: null },           // starts next month
+      { unit_id: 'u3', status: 'active', starts_on: '2025-01-01', ends_on: '2026-11-30' },   // ended last month
+      { unit_id: 'u4', status: 'active', starts_on: '2026-01-01', ends_on: null },           // other property
+      { unit_id: 'u5', status: 'draft', starts_on: '2026-01-01', ends_on: null },            // a draft
+      { unit_id: 'u5', status: 'active', starts_on: '2026-12-31', ends_on: null },           // starts the last day
+    ];
+    eq(L.billableCount(bLeases, bRows, 'p1', 2026, 12), 2, 'billable: active leases on that property that run in the month');
+    eq(L.billableCount(null, bRows, 'p1', 2026, 12), null, 'no lease list: unknown');
 
     const fb = () => 'FALLBACK';
     ok(/active lease for some of those dates/.test(L.refusal({ status: 409, data: { detail: 'overlap' } }, 'lease.create', fb)), 'lease 409 overlap');
@@ -179,7 +205,7 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     function answer(m, p, b) {
       const r = api(m, p, b, state);
       if (r) return r;
-      if (m === 'GET' && p === '/api/rent-roll') return { ok: true, status: 200, data: JSON.parse(JSON.stringify(state.roll)) };
+      if (m === 'GET' && p.split('?')[0] === '/api/rent-roll') return { ok: true, status: 200, data: JSON.parse(JSON.stringify(state.roll)) };
       if (m === 'GET' && p === '/api/leases') return { ok: true, status: 200, data: JSON.parse(JSON.stringify(state.leases)) };
       if (m === 'GET' && p === '/api/occupants') return { ok: true, status: 200, data: JSON.parse(JSON.stringify(state.occs)) };
       if (m === 'GET' && /^\/api\/rent-ledger\?lease_id=/.test(p)) return { ok: true, status: 200, data: JSON.parse(JSON.stringify(state.ledger)) };
@@ -215,7 +241,8 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
   section('2a. the roll');
   {
     const pg = await makePage();
-    ok(pg.calls.some((c) => c[0] === 'GET' && c[1] === '/api/rent-roll'), 'reads GET /api/rent-roll');
+    ok(pg.calls.some((c) => c[0] === 'GET' && c[1].split('?')[0] === '/api/rent-roll'), 'reads GET /api/rent-roll');
+    ok(pg.calls.some((c) => c[0] === 'GET' && c[1] === '/api/rent-roll?as_of=' + L.isoToday()), 'asks for the roll as of the owner\'s own local day, not the server\'s date');
     ok(!/RentRedi/.test(PAGE), 'no RentRedi wording anywhere on the page');
     ok(!/ECH|Altra|rr-opacct|sandbox \$0/.test(PAGE), 'no account line, no company name');
     ok(!/onclick=/.test(PAGE), 'no inline event handlers');
@@ -278,9 +305,9 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     ok(/database update/.test(pg.$('rr-note').textContent), 'degraded roll says a database update is missing');
     ok(!/No doors set up/.test(pg.$('rr-doors').textContent), 'a degraded roll never says "no doors"');
     eq(pg.$('rr-kpis').innerHTML, '', 'no zero KPIs on a degraded roll');
-    const pg2 = await makePage({ api: (m, p) => (p === '/api/rent-roll' ? { ok: false, status: 503, data: { detail: 'x' } } : null) });
+    const pg2 = await makePage({ api: (m, p) => (p.split('?')[0] === '/api/rent-roll' ? { ok: false, status: 503, data: { detail: 'x' } } : null) });
     ok(/database update/.test(pg2.$('rr-note').textContent), 'a 503 says a database update is missing');
-    const pg3 = await makePage({ api: (m, p) => (p === '/api/rent-roll' ? { ok: false, status: 500, data: null } : null) });
+    const pg3 = await makePage({ api: (m, p) => (p.split('?')[0] === '/api/rent-roll' ? { ok: false, status: 500, data: null } : null) });
     ok(/Couldn't load the rent roll/.test(pg3.$('rr-note').textContent) && !/No doors/.test(pg3.$('rr-doors').textContent), 'a failed read says so');
     const pg4 = await makePage({ authed: false });
     eq(pg4.$('rr-auth').style.display, 'block', 'signed out -> the sign-in card');
@@ -364,10 +391,10 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     eq(pg.calls.find((c) => c[0] === 'POST')[2], { unit_id: U3, occupant_id: O2, starts_on: '2026-12-15', rent_amount: 1100, status: 'active', ends_on: '2027-12-14', rent_due_day: 3 }, 'POST /api/leases with the door, tenant, dates and rent');
     ok(/back-to-back leases can't share a day/.test(pg.$('lf-msg').textContent), '409 overlap in plain words');
     leaseAnswer = null;
-    const rollReads = pg.calls.filter((c) => c[1] === '/api/rent-roll').length;
+    const rollReads = pg.calls.filter((c) => c[1].split('?')[0] === '/api/rent-roll').length;
     await click(pg.$('lf-save'));
     ok(/Saved/.test(pg.$('lf-msg').textContent), 'saved');
-    eq(pg.calls.filter((c) => c[1] === '/api/rent-roll').length, rollReads + 1, 'a saved lease re-reads the roll');
+    eq(pg.calls.filter((c) => c[1].split('?')[0] === '/api/rent-roll').length, rollReads + 1, 'a saved lease re-reads the roll');
 
     await click(pg.doc.querySelector('[data-lease-edit="' + LS1 + '"]'));
     eq(pg.$('lf_rent').value, '1200', 'edit fills the rent');
@@ -417,7 +444,7 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     const lines = all(pg.$('rr-ledger'), 'tr[data-entry]').map((tr) => all(tr, 'td').map((t) => t.textContent));
     eq(lines.map((l) => [l[1], l[2], l[3]]), [['Rent charge', '+$1,200', '$1,200'], ['Payment', '−$1,200', '$0'], ['Rent charge', '+$1,200', '$1,200']], 'oldest first with the balance after each line');
     eq(lines[1][4], 'check <101>', 'a note with markup reads as typed');
-    ok(/\$1,200 owed/.test(pg.$('rr-ledger').textContent), 'the balance in words');
+    eq(pg.$('rr-ledger-total').textContent, '$1,200 owed on this lease as of Dec 4, 2026.', 'the balance in words, as of the roll date');
     eq(pg.$('led_date').value, '2026-12-04', 'the date starts at the roll date');
 
     pg.$('led_amount').value = '';
@@ -451,9 +478,22 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     await click(pg.doc.querySelector('[data-lease-edit="' + LS1 + '"]').parentNode.querySelector('[data-ledger]'));
     ok(/Rent history is hidden for your role/.test(pg.$('rr-ledger').textContent), '403 says hidden for your role');
     eq(pg.$('rr-ledger-form').style.display, 'none', 'and offers no entry form');
+    const closeBtn = pg.doc.querySelector('#rr-ledger-card [data-ledger-close]');
+    ok(closeBtn && !pg.$('rr-ledger-form').contains(closeBtn), 'the Close button sits outside the entry form, so it shows when the history is refused');
+    await click(closeBtn);
+    eq(pg.$('rr-ledger-card').style.display, 'none', 'a refused history can still be closed');
     const pg2 = await makePage({ api: (m, p) => (/^\/api\/rent-ledger\?/.test(p) ? { ok: false, status: 503, data: { detail: 'rent ledger is not enabled yet (migration 034 pending)' } } : null) });
     await click(pg2.doc.querySelector('[data-ledger="' + LS1 + '"]'));
     ok(/database update/.test(pg2.$('rr-ledger').textContent), '503 says a database update is missing');
+  }
+
+  section('2e. a charge not due yet does not contradict the door');
+  {
+    const pg = await makePage({ ledger: [{ id: 'f1', lease_id: LS2, due_on: '2026-12-15', kind: 'charge', amount: 950 }] });
+    await click(pg.doc.querySelector('[data-ledger="' + LS2 + '"]'));
+    eq(pg.$('rr-ledger-total').textContent, 'Nothing owed on this lease as of Dec 4, 2026. A further $950 is dated later and is not due yet.', 'headline as of today, with the later charge named');
+    ok(/not due yet/.test(all(pg.$('rr-ledger'), 'tr[data-entry]')[0].textContent), 'the future line is marked not due yet');
+    eq(doorCells(pg, U2)[4], '$0', 'and the door still says $0 owed');
   }
 
   section('2f. bill this month');
@@ -472,6 +512,30 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     genAnswer = { ok: false, status: 503, data: { detail: 'rent ledger is not enabled yet (migration 034 pending)' } };
     await click(pg.doc.querySelector('[data-bill="' + P1 + '"]'));
     ok(/database update/.test(pg.$('rr-billmsg').textContent), '503 database update');
+
+    // C-1: P2's only active lease starts next month; the API still counts it in eligible_leases
+    const LS3 = 'bbbbbbbb-0000-0000-0000-000000000003';
+    const leases = baseLeases().concat([{ id: LS3, unit_id: U4, occupant_id: O1, starts_on: '2027-01-01', ends_on: null, rent_amount: 800, rent_due_day: 1, deposit_amount: null, status: 'active', notes: null }]);
+    const pg2 = await makePage({ leases, api: (m, p) => (p === '/api/rent-ledger/generate' ? { ok: true, status: 201, data: { year: 2026, month: 12, eligible_leases: 1, created: 0, entries: [] } } : null) });
+    await click(pg2.doc.querySelector('[data-bill="' + P2 + '"]'));
+    eq(pg2.$('rr-billmsg').textContent, 'Nothing was billed: no active lease on this property runs in December 2026.', 'a future-dated lease is never reported as already billed');
+    const pg3 = await makePage({ api: (m, p) => (p === '/api/leases' ? { ok: false, status: 500, data: null } : (p === '/api/rent-ledger/generate' ? { ok: true, status: 201, data: { year: 2026, month: 12, eligible_leases: 1, created: 0, entries: [] } } : null)) });
+    await click(pg3.doc.querySelector('[data-bill="' + P2 + '"]'));
+    ok(!/Already billed/.test(pg3.$('rr-billmsg').textContent) && /or no active lease runs this month/.test(pg3.$('rr-billmsg').textContent), 'leases not loaded: honest words, no "already billed" claim');
+  }
+
+  section('2h. settings that arrive before the roll keep the loading line');
+  {
+    let release;
+    const slow = new Promise((res) => { release = res; });
+    const pg = await makePage({ api: (m, p) => (p.split('?')[0] === '/api/rent-roll' ? slow : null) });
+    pg.win.rrApplySettings({ grace_days: 3 });
+    await settle();
+    eq(pg.$('rr-loading').style.display, '', 'the loading line stays while the roll is on its way');
+    release({ ok: true, status: 200, data: baseRoll() });
+    await settle();
+    eq(pg.$('rr-loading').style.display, 'none', 'and goes once the roll arrives');
+    ok(all(pg.$('rr-doors'), '.rr-grp').length === 2, 'the doors draw');
   }
 
   section('2g. settings change the colours and the ending-soon window');

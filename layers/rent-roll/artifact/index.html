@@ -85,8 +85,9 @@
           <div class="rr-field"><span class="rr-lab">Date *</span><input class="rr-in" id="led_date" type="date"></div>
           <div class="rr-field"><span class="rr-lab">Note</span><input class="rr-in" id="led_memo" placeholder="for example: check number, late fee"></div>
         </div>
-        <button type="button" class="rr-save" id="led-save">Save to the books</button><button type="button" class="rr-cancel" data-ledger-close="1">Close</button>
+        <button type="button" class="rr-save" id="led-save">Save to the books</button>
       </div>
+      <button type="button" class="rr-cancel" data-ledger-close="1">Close</button>
       <div class="rr-msg" id="rr-ledmsg"></div>
     </div>
 
@@ -231,6 +232,7 @@
   }
 
   function renderDoors(){
+    if(ROLL_STATUS==='loading'){ $('rr-loading').style.display=''; return; }   // settings can arrive before the roll
     $('rr-loading').style.display='none';
     var note='';
     if(ROLL_STATUS==='degraded') note='The rent roll needs a database update that hasn\'t been applied yet. Until then it can\'t show your doors, tenants or rent. Nothing here means you have no doors.';
@@ -274,7 +276,7 @@
 
   var ROLL_ERR='';
   function loadRoll(){
-    return P().rentRoll().then(function(res){
+    return P().rentRoll({ as_of: L.isoToday() }).then(function(res){   // the owner's own day, not the server's UTC date
       if(res.ok && res.data){
         ROLL=res.data; ROLL_STATUS = res.data.degraded ? 'degraded' : 'ok'; ROLL_ERR='';
       } else if(res.status===0 && !isAuthed()){ showAuth(); return; }
@@ -525,13 +527,12 @@
         return;
       }
       $('rr-ledger-form').style.display='';
-      var lines=L.ledgerLines(res.data);
+      var lines=L.ledgerLines(res.data, asOf());
       if(!lines.length){ $('rr-ledger').innerHTML='<div class="small muted">Nothing in the books for this lease yet. Bill this month, or add an entry below.</div>'; return; }
-      var last=lines[lines.length-1].balance;
       $('rr-ledger').innerHTML='<div class="rr-scroll"><table><thead><tr><th>DATE</th><th>WHAT</th><th>AMOUNT</th><th>BALANCE AFTER</th><th>NOTE</th><th></th></tr></thead><tbody>'+
-        lines.map(function(x){ return '<tr data-entry="'+esc(x.entry.id)+'"><td>'+esc(L.dateWords(x.entry.due_on))+'</td><td>'+esc(x.label)+'</td><td>'+(x.adds?'+':'−')+esc(L.money(x.amount))+'</td><td>'+esc(L.money(x.balance))+'</td><td>'+dash(x.entry.memo)+'</td>'+
+        lines.map(function(x){ return '<tr data-entry="'+esc(x.entry.id)+'"><td>'+esc(L.dateWords(x.entry.due_on))+(x.not_due?' <span class="small muted">(not due yet)</span>':'')+'</td><td>'+esc(x.label)+'</td><td>'+(x.adds?'+':'−')+esc(L.money(x.amount))+'</td><td>'+esc(L.money(x.balance))+'</td><td>'+dash(x.entry.memo)+'</td>'+
           '<td><button type="button" class="rr-del" data-led-del="'+esc(x.entry.id)+'">Remove</button></td></tr>'; }).join('')+
-        '</tbody></table></div><div class="small" style="margin-top:6px"><b>'+esc(L.balanceWords(last))+'</b> on this lease, from the entries above.</div>';
+        '</tbody></table></div><div class="small" style="margin-top:6px" id="rr-ledger-total">'+esc(L.ledgerHeadline(L.ledgerSummary(lines), asOf()))+'</div>';
     });
   }
   function saveEntry(){
@@ -571,7 +572,8 @@
     setMsg('rr-billmsg','Billing…', true);
     P().ledger.generate({ property_id: pid, year: p.y, month: p.m }).then(function(res){
       BUSY=false;
-      var words = res.ok ? L.billWords(res, p.y, p.m) : null;
+      var billable = LEASE_STATUS==='ok' ? L.billableCount(LEASES, rows(), pid, p.y, p.m) : null;
+      var words = res.ok ? L.billWords(res, p.y, p.m, billable) : null;
       if(!words){ setMsg('rr-billmsg', refusal(res, 'bill')); return; }
       setMsg('rr-billmsg', words, true);
       return Promise.all([loadRoll(), loadLedger()]);
