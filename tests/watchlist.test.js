@@ -44,7 +44,7 @@ const MIXED = {
     { kind: 'property', property_id: P2, address: '14 Rivergate Ct (SAMPLE)', entity_code: 'RIVERGATE_HOLD', rule: 'ltv',
       status: 'UNKNOWN', value: null, threshold: 0.65, target: 0.5, headroom: null, label: 'Property LTV (original loan / current value)',
       basis: null, loan_total: null, market_value: 300000, loan_count: 0, original_count: 0, missing: ['no_loan'],
-      reason: 'No loan record names this property. If a loan covers it, open the loan and pick this property; if it is owned free and clear, add a loan with a current balance of 0.' },
+      reason: 'No loan record you can see names this property. If a loan covers it, open the loan and pick this property; if it is owned free and clear, add a loan with a current balance of 0.' },
     { kind: 'entity_rule', entity_code: 'RIVERGATE_HOLD', entity_name: 'Rivergate Holdings', rule: 'ltv', status: 'YELLOW',
       value: 0.56, threshold: 0.65, headroom: 0.09, label: 'LTV' },
   ],
@@ -114,12 +114,14 @@ section('2. renderWatchlist');
   ok(/Outside the rule/.test(red) && /12 Rivergate Ct \(SAMPLE\) · loan-to-value/.test(red), 'red property title');
   ok(/70% · ceiling 65% · 5 points over the ceiling/.test(red), 'red property figure, line and room');
   ok(/Loans \$140,000 over a current value of \$200,000/.test(red), 'red property loan over value');
-  ok(/original loan \/ current value/.test(red) && /original amount, which overstates/.test(red), 'original-loan basis said plainly');
+  ok(/Measured as original loan \/ current value\./.test(red) && /original amount, which overstates/.test(red), 'original-loan basis said plainly');
+  ok(/Measured as loan balance \/ current value\./.test(textOf(O.entryHtml(Object.assign({}, MIXED.entries[1], {
+    label: 'Property LTV (loan balance / current value)', basis: 'current_balance', original_count: 0 })))), 'a current-balance measure is named as such');
   ok(/data-open="property-file"/.test(O.entryHtml(MIXED.entries[1])), 'a measured property links to its Property File');
 
   // the unknown property: the server's reason and the fix
   const unk = O.entryHtml(MIXED.entries[3]);
-  ok(/No loan record names this property/.test(textOf(unk)), 'unknown property carries the server reason');
+  ok(/No loan record you can see names this property/.test(textOf(unk)), 'unknown property carries the server reason');
   ok(/data-open="loans-lenders"/.test(unk), 'no loan -> Loans & Lenders');
   ok(!/Loans \$/.test(textOf(unk)), 'no loan total is shown for an unmeasured property');
 

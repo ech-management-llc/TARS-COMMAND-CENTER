@@ -185,7 +185,8 @@
         lines.push('Loans ' + money(e.loan_total) + ' over a current value of ' + money(e.market_value) +
           (e.basis === 'original_loan' ? ' (' + plural(e.original_count || 0, 'loan') + ' counted at the original amount, which overstates what is owed once payments are made)' : '') + '.');
       }
-      if (e.label) lines.push(String(e.label).replace(/^Property LTV/, 'Measured as'));
+      var how = /\(([^)]+)\)\s*$/.exec(String(e.label || ''));
+      if (how) lines.push('Measured as ' + how[1] + '.');
       if (e.status === 'UNKNOWN') lines.push(e.reason || 'This property cannot be measured yet.');
     } else if (e.status === 'UNKNOWN') {
       var u = RULE_UNKNOWN[e.rule];
