@@ -105,13 +105,13 @@ function server(opts) {
     const doc = createDocument(bodyMarkup(HTML));
     const ids = Array.from(doc.querySelectorAll('section')).map((s) => s.id);
     eq(ids, ['approvals', 'ai-staff', 'l2-policy', 'people'], 'sections in order with their ids');
-    eq(text(doc.getElementById('people-body')).trim(), 'Records for your human staff are not built yet.', 'People holds only the not-built sentence');
+    eq(text(doc.getElementById('people-body')).trim(), 'Loading your people…', 'People holds only the loading sentence until people.js draws it');
     ok(doc.getElementById('restart-setup') !== null, 'there is a Restart setup button');
     ok(/Waiting for your OK/i.test(text(doc.getElementById('approvals'))) && /AI Staff/i.test(text(doc.getElementById('ai-staff'))) && /Automatic approval/i.test(text(doc.getElementById('l2-policy'))), 'section headings');
     ok(/Nothing is billed, billing for employees is not turned on\./.test(text(doc.getElementById('ai-staff'))), 'the billing sentence stays');
     const srcs = [], re = /<script\b[^>]*\bsrc="([^"]+)"/g; let m;
     while ((m = re.exec(HTML))) srcs.push(m[1]);
-    eq(srcs.map((s) => s.split('?')[0].replace('../../../shared/', '')), ['fl-auth.js', 'fl-api.js', 'fl-state.js', 'fl-calendar-logic.js', 'quinn.js', 'fl-approvals.js', 'fl-tile-settings.js'], 'shared script order');
+    eq(srcs.map((s) => s.split('?')[0].replace('../../../shared/', '')), ['fl-auth.js', 'fl-api.js', 'fl-state.js', 'fl-calendar-logic.js', 'quinn.js', 'fl-approvals.js', 'fl-labels.js', 'fl-linked-docs.js', 'fl-records-tile.js', './people.js', 'fl-tile-settings.js'], 'shared script order');
     const cal = read('layers/calendar/artifact/index.html');
     const stamp = (cal.match(/fl-api\.js\?v=([\w-]+)/) || [])[1];
     ok(!!stamp && srcs.every((s) => s.split('?v=')[1] === stamp), 'every ?v= is the current stamp (' + stamp + ')');

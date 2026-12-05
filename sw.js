@@ -98,7 +98,8 @@ const ASSETS = [
   './layers/maintenance/artifact/wo-logic.js',
   './layers/maintenance/artifact/maintenance.js',
   './layers/construction-files/artifact/construction.js',
-  './layers/sensitive-documents/artifact/sensitive.js'
+  './layers/sensitive-documents/artifact/sensitive.js',
+  './layers/employees/artifact/people.js'             // W4-12: the People section
 ];
 
 const ANY_VERSION = { ignoreSearch: true };
