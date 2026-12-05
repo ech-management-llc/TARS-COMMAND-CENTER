@@ -16,12 +16,17 @@
   .pf-in { width: 100%; background: #fff; border: 1.5px solid #cbd5e0; border-radius: 6px; padding: 8px 10px; font-size: 13px; font-family: inherit; color: #0f172a; }
   .pf-in:focus { outline: none; border-color: #16a34a; }
   .pf-in:disabled { background: #f1f5f9; color: #94a3b8; }
+  .pf-in.pf-notes { min-height: 54px; resize: vertical; }
   .pf-hint { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
   .pf-debtfree { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #334155; margin-top: 6px; cursor: pointer; }
   .pf-ltv { font-size: 13px; margin-top: 12px; padding: 8px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
   .ltv-g { color: #16a34a; font-weight: 800; } .ltv-y { color: #d97706; font-weight: 800; } .ltv-r { color: #dc2626; font-weight: 800; }
-  .pf-save { margin-top: 12px; background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 9px 18px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit; }
+  .pf-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .pf-save { background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 9px 18px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit; }
   .pf-save:hover { filter: brightness(1.05); } .pf-save:disabled { opacity: .6; cursor: default; }
+  .pf-del { background: #fff; color: #b91c1c; border: 1.5px solid #fecaca; border-radius: 6px; padding: 8px 14px; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
+  .pf-del:hover { background: #fef2f2; } .pf-del:disabled { opacity: .6; cursor: default; }
+  .pf-stale { font-size: 12px; margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
   .pf-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
   .ok { color: #16a34a; font-weight: 700; } .err { color: #dc2626; font-weight: 700; }
   .pf-legend b { color: #0f172a; }
@@ -34,10 +39,10 @@
   <div class="art-head">📐 Portfolio Facts</div>
 
   <div class="preview-banner">
-    <b>The numbers Plaid can't see — entered once, computed forever.</b> Asset value, loan balance, and
-    door count per entity. These are the missing inputs for <b>LTV</b> and <b>per-door cash flow</b>; the
-    moment you save a row, the Financial dashboard computes those rules <b>live</b> for that entity. Nothing
-    is averaged or guessed — anything you leave blank stays honestly <b>UNKNOWN</b>.
+    <b>The numbers your bank feed can't see, entered once.</b> Market value, loan balance and door count per
+    company. They are the missing inputs for <b>LTV</b> and <b>per-door cash flow</b>: once you save a row, the
+    Financial dashboard works those rules out for that company. Nothing is averaged or guessed; anything you
+    leave blank stays <b>UNKNOWN</b>.
   </div>
 
   <!-- NULL vs 0 legend — the honesty rule, made unmissable -->
@@ -51,24 +56,24 @@
     </div>
   </div>
 
-  <!-- not signed in -->
+  <div class="small muted" id="pf-th" style="margin:2px 2px 10px"></div>
+
+  <!-- not signed in / refused -->
   <div id="pf-auth" class="card" style="display:none">
     <div class="section-label" id="pf-auth-title">SIGN IN REQUIRED</div>
-    <div class="small" id="pf-auth-body">Portfolio facts feed the live capital rules, so they're saved to your account (not this
-    browser). <b>Sign in to the Command Center</b> to view and edit them. Admins and members see only the
-    entities they're granted.</div>
+    <div class="small" id="pf-auth-body"></div>
   </div>
 
-  <!-- no entities / not authorized -->
+  <!-- no companies -->
   <div id="pf-empty" class="card" style="display:none">
-    <div class="small muted">No entities available for your account. (Admins see all; members see their granted entities.)</div>
+    <div class="small muted" id="pf-empty-body"></div>
   </div>
 
-  <div id="pf-loading" class="small muted" style="padding:8px 2px">Loading entities…</div>
+  <div id="pf-loading" class="small muted" style="padding:8px 2px">Loading companies…</div>
   <div id="pf-list"></div>
 
   <div class="wire-note" style="text-align:center;margin-top:14px">
-    Saved per entity to <code>/api/portfolio-facts</code> (RLS-scoped). LTV = loan ÷ value · per-door = NOI ÷ doors.
+    Saved to your account, one row per company. Only people given financial access can see it. LTV = loan ÷ value · per-door = net operating income ÷ doors.
   </div>
 </div>
 
@@ -76,153 +81,284 @@
 <script src="../../../shared/fl-api.js?v=20261204a"></script>
 <script src="../../../shared/fl-state.js?v=20261204a"></script>
 <script>
+/* PORTFOLIO_FACTS_TILE — W2-19. Every call is status-carrying (flApi.callX) so the screen says what
+   the server said: a refusal, a value it would not take, a missing database update. The pure rules
+   (payload, LTV band, staleness, refusal words) sit on window.flFactsUtil for the node tests. */
 (function(){
   'use strict';
+  var STALE_DAYS = 180;                                      // older than ~6 months: ask for an update
+  var STANDARD = { ltv_target_max: 0.5, ltv_covenant_max: 0.65 };   // reports.py CAPITAL_RULE_DEFAULTS
+  var NO_ACCESS = "You don't have access to any companies yet.";
+  var ASK_OWNER = "Ask the owner of this account to give you access.";
+
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function today(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-  function ltvStatus(p){ return p<=50?{c:'ltv-g',l:'GREEN — at/under target'}:p<=65?{c:'ltv-y',l:'YELLOW — over the 50% target'}:{c:'ltv-r',l:'RED — over the 65% covenant'}; }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function isoDay(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+  function today(){ return isoDay(new Date()); }
+
+  // ── pure rules ───────────────────────────────────────────────────────────────────────────
+  // The thresholds the dashboard bands on (capital_rule_settings.values, fractions), else the standard set.
+  function thresholdsFrom(payload){
+    var v = payload && payload.capital_rule_settings && payload.capital_rule_settings.values;
+    var t = +(v && v.ltv_target_max), c = +(v && v.ltv_covenant_max);
+    var ok = isFinite(t) && isFinite(c) && t > 0 && c > 0 && t <= 1 && c <= 1;
+    return ok ? { target: t, covenant: c, source: (payload.capital_rule_settings.source === 'tenant' ? 'account' : 'standard') }
+              : { target: STANDARD.ltv_target_max, covenant: STANDARD.ltv_covenant_max, source: 'standard-fallback' };
+  }
+  function pct(f){ return Math.round(f * 1000) / 10; }      // 0.65 -> 65, 0.625 -> 62.5
+  function ltvBand(ltvPct, th){
+    var t = pct(th.target), c = pct(th.covenant);
+    if (ltvPct <= t) return { c: 'ltv-g', l: 'GREEN — at or under your ' + t + '% target' };
+    if (ltvPct <= c) return { c: 'ltv-y', l: 'YELLOW — over the ' + t + '% target' };
+    return { c: 'ltv-r', l: 'RED — over the ' + c + '% limit' };
+  }
+  // How old the figures are: null when there is no date; days and a stale flag otherwise.
+  function staleness(asOf, nowIso){
+    if (!asOf) return null;
+    var a = Date.parse(String(asOf).slice(0,10) + 'T00:00:00Z'), n = Date.parse(String(nowIso).slice(0,10) + 'T00:00:00Z');
+    if (!isFinite(a) || !isFinite(n)) return null;
+    var days = Math.floor((n - a) / 86400000);
+    return { days: days, stale: days > STALE_DAYS, months: Math.floor(days / 30.44) };
+  }
+  // The upsert body from the screen's raw values. Blank is OMITTED (stored NULL = UNKNOWN); 0 is a real zero.
+  // The upsert replaces the whole row, so a field that is NOT blank but cannot be read as a number ("450k") is
+  // refused with { error } and nothing is sent: leaving it out would quietly erase the saved figure.
+  function buildPayload(code, v){
+    var p = { entity_code: code }, bad = [];
+    function n(x, label){
+      var raw = String(x == null ? '' : x).trim(), s = raw.replace(/[,$\s]/g, '');
+      if (s === '') return null;
+      if (!isFinite(+s)) { bad.push(label + ' (“' + raw + '”)'); return null; }
+      return +s;
+    }
+    var d = n(v.door, 'Doors / units'); if (d !== null) p.door_count = Math.round(d);
+    var a = n(v.value, 'Market value'); if (a !== null) p.asset_value = a;
+    if (v.debtFree) p.loan_balance = 0;
+    else { var l = n(v.loan, 'Loan balance'); if (l !== null) p.loan_balance = l; }
+    if (bad.length) return { error: 'This is not a number the page can read: ' + bad.join(', ') +
+                             '. Type it in plain digits, like 450000, or leave it blank if it is not known.' };
+    if (v.asof) p.as_of_date = v.asof;
+    var s = String(v.source || '').trim(); if (s) p.source = s;
+    var nt = String(v.notes || '').trim(); if (nt) p.notes = nt;
+    return p;
+  }
+  // The server's own words from an error body: a string detail, or the messages of a 422 list.
+  function serverDetail(r){
+    var d = r && r.data && r.data.detail;
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d)) return d.map(function(e){ return e && e.msg ? String(e.msg).replace(/^Value error, /, '') : ''; }).filter(Boolean).join('; ');
+    return '';
+  }
+  // Plain words for a failed call. `act` is what was tried ("save", "remove", "load").
+  function refusalWords(r, act, authed){
+    var st = r ? r.status : 0, said = serverDetail(r);
+    var tail = said ? ' The server said: “' + said + '”.' : '';
+    if (st === 0) return authed ? 'The service did not answer, so nothing was ' + (act === 'load' ? 'loaded' : 'changed') + '. Try again in a moment.'
+                                : 'Your session ended. Sign in to the Command Center again; your entries above are still here.';
+    if (st === 401) return 'Your session expired. Sign in to the Command Center again; your entries above are still here.';
+    if (st === 403) return 'You are not allowed to ' + act + ' these figures.' + tail;
+    if (st === 404) return act === 'remove' ? 'There were no saved facts for this company (already removed).' : 'That company is not in your account.' + tail;
+    if (st === 422) return 'The server would not take a value, so nothing was saved.' + tail;
+    if (st === 503) return 'This needs a database update that has not been applied yet. Nothing was changed.';
+    return 'Something went wrong on the server (code ' + st + '). Nothing was changed.';
+  }
+  window.flFactsUtil = { buildPayload: buildPayload, ltvBand: ltvBand, staleness: staleness, thresholdsFrom: thresholdsFrom,
+                         refusalWords: refusalWords, serverDetail: serverDetail, STALE_DAYS: STALE_DAYS };
+
+  // ── screen ───────────────────────────────────────────────────────────────────────────────
+  var TH = thresholdsFrom(null);
+  var SAVED = {};                                            // entity code -> the saved row (or absent)
+
+  function api(){ return window.flApi; }
+  function authed(){ var a = api(); return !!(a && a.authed && a.authed()); }
+  function x(method, path, body){
+    var a = api();
+    if (!a || typeof a.callX !== 'function') return Promise.resolve({ ok: false, status: 0, data: null });
+    return Promise.resolve(a.callX(method, path, body)).then(function(r){ return r || { ok: false, status: 0, data: null }; },
+                                                             function(){ return { ok: false, status: 0, data: null }; });
+  }
+
+  function showThresholds(){
+    var el = $('pf-th'); if (!el) return;
+    var words = TH.source === 'account' ? 'your account\'s own lines' : TH.source === 'standard' ? 'the standard lines' : 'the standard lines (your account\'s could not be read just now)';
+    el.textContent = 'LTV preview uses ' + words + ': target ' + pct(TH.target) + '%, limit ' + pct(TH.covenant) + '%.';
+  }
 
   function cardHtml(e, f){
-    f = f || {};
-    var loan = f.loan_balance;                         // number | 0 | null/undefined
+    var saved = !!f; f = f || {};
+    var loan = f.loan_balance;
     var debtFree = (loan === 0);
     var loanVal = (loan != null && loan !== 0) ? loan : '';
     var asset = (f.asset_value != null) ? f.asset_value : '';
     var doors = (f.door_count != null) ? f.door_count : '';
-    var asof  = f.as_of_date ? String(f.as_of_date).slice(0,10) : today();
+    var asof  = f.as_of_date ? String(f.as_of_date).slice(0,10) : (saved ? '' : today());
     var src   = (f.source && f.source !== 'manual') ? f.source : '';
     return ''+
     '<div class="card pf-card" data-code="'+esc(e.code)+'">'+
       '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">'+
-        '<span class="pf-name">'+esc(e.name)+'</span><span class="pf-code">'+esc(e.code)+'</span></div>'+
+        '<span class="pf-name">'+esc(e.name || e.code)+'</span><span class="pf-code">'+esc(e.code)+'</span></div>'+
       '<div class="pf-grid">'+
         '<div class="pf-field"><span class="pf-lab">Doors / units</span>'+
           '<input class="pf-in" inputmode="numeric" data-f="door" value="'+esc(doors)+'" placeholder="blank = unknown">'+
           '<span class="pf-hint">per-door denominator</span></div>'+
-        '<div class="pf-field"><span class="pf-lab">Market value / ARV ($)</span>'+
+        '<div class="pf-field"><span class="pf-lab">Market value ($)</span>'+
           '<input class="pf-in" inputmode="numeric" data-f="value" value="'+esc(asset)+'" placeholder="blank = unknown">'+
           '<span class="pf-hint">LTV denominator</span></div>'+
-        '<div class="pf-field full"><span class="pf-lab">Loan balance — outstanding principal ($)</span>'+
-          '<input class="pf-in" inputmode="numeric" data-f="loan" value="'+esc(loanVal)+'" placeholder="blank = unknown"'+(debtFree?' disabled':'')+'>'+
+        '<div class="pf-field full"><span class="pf-lab">Loan balance — what is still owed ($)</span>'+
+          '<input class="pf-in" inputmode="numeric" data-f="loan" value="'+esc(loanVal)+'" placeholder="'+(debtFree?'$0 (debt-free)':'blank = unknown')+'"'+(debtFree?' disabled':'')+'>'+
           '<label class="pf-debtfree"><input type="checkbox" data-f="debtfree"'+(debtFree?' checked':'')+'> Debt-free (loan = $0 — a real zero, not unknown)</label></div>'+
         '<div class="pf-field"><span class="pf-lab">As of date</span>'+
           '<input class="pf-in" type="date" data-f="asof" value="'+esc(asof)+'"></div>'+
         '<div class="pf-field"><span class="pf-lab">Source (optional)</span>'+
           '<input class="pf-in" data-f="source" value="'+esc(src)+'" placeholder="manual"></div>'+
+        '<div class="pf-field full"><span class="pf-lab">Notes (optional)</span>'+
+          '<textarea class="pf-in pf-notes" data-f="notes" placeholder="e.g. value from the spring appraisal">'+esc(f.notes || '')+'</textarea></div>'+
       '</div>'+
+      '<div class="pf-stale" data-f="stale" style="display:none"></div>'+
       '<div class="pf-ltv" data-f="ltv"></div>'+
-      '<button type="button" class="pf-save" data-f="save">Save '+esc(e.code)+'</button>'+
+      '<div class="pf-row">'+
+        '<button type="button" class="pf-save" data-f="save">Save '+esc(e.code)+'</button>'+
+        '<button type="button" class="pf-del" data-f="del"'+(saved?'':' style="display:none"')+'>Remove facts</button>'+
+      '</div>'+
       '<div class="pf-msg" data-f="msg"></div>'+
     '</div>';
   }
 
-  // Build the upsert payload — the honest NULL-vs-0 rule lives here.
-  function payloadFor(code, card){
-    var p = { entity_code: code };
-    var d = card.querySelector('[data-f=door]').value.trim();
-    if(d !== '' && isFinite(+d)) p.door_count = Math.round(+d);
-    var v = card.querySelector('[data-f=value]').value.trim();
-    if(v !== '' && isFinite(+v)) p.asset_value = +v;
-    var debtFree = card.querySelector('[data-f=debtfree]').checked;
-    var l = card.querySelector('[data-f=loan]').value.trim();
-    if(debtFree) p.loan_balance = 0;                 // explicit real zero
-    else if(l !== '' && isFinite(+l)) p.loan_balance = +l;
-    // else: OMIT loan_balance -> stored NULL -> UNKNOWN (never a faked 0)
-    var dt = card.querySelector('[data-f=asof]').value;
-    if(dt) p.as_of_date = dt;
-    var s = card.querySelector('[data-f=source]').value.trim();
-    if(s) p.source = s;
-    return p;
+  function q(card, f){ return card.querySelector('[data-f="'+f+'"]'); }
+  function values(card){
+    return { door: q(card,'door').value, value: q(card,'value').value, loan: q(card,'loan').value,
+             debtFree: q(card,'debtfree').checked, asof: q(card,'asof').value, source: q(card,'source').value,
+             notes: q(card,'notes').value };
   }
 
   function previewLtv(card){
-    var el = card.querySelector('[data-f=ltv]');
-    var v = parseFloat(card.querySelector('[data-f=value]').value);
-    var debtFree = card.querySelector('[data-f=debtfree]').checked;
-    var lRaw = card.querySelector('[data-f=loan]').value.trim();
+    var el = q(card,'ltv');
+    var v = parseFloat(String(q(card,'value').value).replace(/[,$\s]/g,''));
+    var debtFree = q(card,'debtfree').checked;
+    var lRaw = String(q(card,'loan').value).replace(/[,$\s]/g,'');
     var loan = debtFree ? 0 : (lRaw !== '' ? parseFloat(lRaw) : null);
-    if(loan === null || isNaN(loan)){ el.innerHTML = '<span class="muted">LTV — enter a loan balance, or tick Debt-free.</span>'; return; }
-    if(!(v > 0)){ el.innerHTML = '<span class="muted">LTV — enter the market value.</span>'; return; }
-    var p = loan / v * 100, s = ltvStatus(p);
-    el.innerHTML = 'LTV <span class="'+s.c+'">'+p.toFixed(0)+'%</span> <span class="small muted">· '+s.l+' (target ≤50% · covenant ≤65%)</span>';
+    if (loan === null || isNaN(loan)) { el.innerHTML = '<span class="muted">LTV — enter a loan balance, or tick Debt-free.</span>'; return; }
+    if (!(v > 0)) { el.innerHTML = '<span class="muted">LTV — enter the market value.</span>'; return; }
+    var p = loan / v * 100, s = ltvBand(p, TH);
+    el.innerHTML = 'LTV <span class="'+s.c+'">'+esc(p.toFixed(0))+'%</span> <span class="small muted">· '+esc(s.l)+'</span>';
+  }
+
+  function showStale(card){
+    var el = q(card,'stale'), code = card.getAttribute('data-code'), row = SAVED[code];
+    var st = row ? staleness(row.as_of_date, today()) : null;
+    if (row && !row.as_of_date) { el.style.display = 'block'; el.textContent = 'These saved figures have no as-of date, so there is no telling how current they are. Add the date they were true.'; return; }
+    if (st && st.stale) { el.style.display = 'block'; el.textContent = 'These figures are ' + st.months + ' months old (as of ' + String(row.as_of_date).slice(0,10) + '). Values and loan balances move: update them if they have changed.'; return; }
+    el.style.display = 'none'; el.textContent = '';
   }
 
   function bindCard(card){
     var code = card.getAttribute('data-code');
-    card.querySelectorAll('[data-f=door],[data-f=value],[data-f=loan]').forEach(function(inp){
-      inp.addEventListener('input', function(){ previewLtv(card); });
-    });
-    var df = card.querySelector('[data-f=debtfree]');
+    ['door','value','loan'].forEach(function(f){ q(card,f).addEventListener('input', function(){ previewLtv(card); }); });
+    var df = q(card,'debtfree');
     df.addEventListener('change', function(){
-      var loanIn = card.querySelector('[data-f=loan]');
+      var loanIn = q(card,'loan');
       loanIn.disabled = df.checked;
-      if(df.checked){ loanIn.value = ''; loanIn.placeholder = '$0 (debt-free)'; }
-      else { loanIn.placeholder = 'blank = unknown'; }
+      if (df.checked) { loanIn.value = ''; loanIn.setAttribute('placeholder', '$0 (debt-free)'); }
+      else { loanIn.setAttribute('placeholder', 'blank = unknown'); }
       previewLtv(card);
     });
-    card.querySelector('[data-f=save]').addEventListener('click', function(){ save(code, card); });
-    previewLtv(card);
+    q(card,'save').addEventListener('click', function(){ save(code, card); });
+    q(card,'del').addEventListener('click', function(){ remove(code, card); });
+    previewLtv(card); showStale(card);
   }
 
   function save(code, card){
-    var btn = card.querySelector('[data-f=save]'), msg = card.querySelector('[data-f=msg]');
-    btn.disabled = true; msg.innerHTML = 'Saving…';
-    window.flPortfolioFacts.upsert(payloadFor(code, card)).then(function(res){
+    var btn = q(card,'save'), msg = q(card,'msg');
+    var body = buildPayload(code, values(card));
+    if (body.error) { msg.innerHTML = '<span class="err">Nothing was saved.</span> ' + esc(body.error); return; }
+    btn.disabled = true; msg.textContent = 'Saving…';
+    x('POST', '/api/portfolio-facts', body).then(function(r){
       btn.disabled = false;
-      if(!res){
-        if(window.flApi && !flApi.authed()){ msg.innerHTML = '<span class="err">Session expired.</span> Sign in to the Command Center again, then re-save — your inputs above are still here.'; }
-        else { msg.innerHTML = '<span class="err">Save failed.</span> Confirm this entity is in your scope, then retry.'; }
-        return;
-      }
+      if (!r.ok) { msg.innerHTML = '<span class="err">Not saved.</span> ' + esc(refusalWords(r, 'save', authed())); return; }
+      var res = r.data || {};
+      SAVED[code] = res;
+      q(card,'del').style.display = '';
       var ltvTxt = (res.asset_value > 0 && res.loan_balance != null)
         ? ('LTV ' + (res.loan_balance / res.asset_value * 100).toFixed(0) + '%')
         : 'LTV UNKNOWN (needs both loan balance and market value)';
       var doorTxt = (res.door_count != null)
-        ? ('per-door denominator set (' + res.door_count + ' door' + (res.door_count===1?'':'s') + ')')
+        ? ('per-door set (' + res.door_count + ' door' + (res.door_count===1?'':'s') + ')')
         : 'per-door UNKNOWN (no door count)';
       msg.innerHTML = '<span class="ok">✓ Saved.</span> ' + esc(ltvTxt) + ' · ' + esc(doorTxt) +
-        '. <span class="small muted">The Financial dashboard now computes LTV + per-door live for this entity.</span>';
+        '. <span class="small muted">The Financial dashboard now uses these for this company.</span>';
+      showStale(card);
     });
   }
 
-  // Show the sign-in card — with "session expired" copy when a live session just died (vs never signed in).
-  function showAuth(){
-    var exp = window.flApi && flApi.authExpired && flApi.authExpired();
-    var t = $('pf-auth-title'), b = $('pf-auth-body');
-    if(exp){
-      if(t) t.textContent = 'SESSION EXPIRED';
-      if(b) b.innerHTML = 'Your session expired (sign-ins last about an hour). <b>Sign in to the Command Center again</b> to view and edit portfolio facts. <span class="muted">Your saved data is safe — this is only a re-login.</span>';
-    } else {
-      if(t) t.textContent = 'SIGN IN REQUIRED';
-      if(b) b.innerHTML = 'Portfolio facts feed the live capital rules, so they\'re saved to your account (not this browser). <b>Sign in to the Command Center</b> to view and edit them. Admins and members see only the entities they\'re granted.';
-    }
+  function remove(code, card){
+    var msg = q(card,'msg'), btn = q(card,'del');
+    if (!window.confirm('Remove the saved facts for ' + code + '? LTV and per-door go back to UNKNOWN for this company. This cannot be undone.')) return;
+    btn.disabled = true; msg.textContent = 'Removing…';
+    x('DELETE', '/api/portfolio-facts/' + encodeURIComponent(code)).then(function(r){
+      btn.disabled = false;
+      if (!r.ok && r.status !== 404) { msg.innerHTML = '<span class="err">Not removed.</span> ' + esc(refusalWords(r, 'remove', authed())); return; }
+      delete SAVED[code];
+      ['door','value','loan','source','notes'].forEach(function(f){ q(card,f).value = ''; });
+      var df = q(card,'debtfree'); df.checked = false; q(card,'loan').disabled = false; q(card,'loan').setAttribute('placeholder', 'blank = unknown');
+      q(card,'asof').value = today();
+      btn.style.display = 'none';
+      msg.innerHTML = r.ok ? '<span class="ok">✓ Removed.</span> LTV and per-door are UNKNOWN for this company until you save new figures.'
+                           : esc(refusalWords(r, 'remove', true));
+      previewLtv(card); showStale(card);
+    });
+  }
+
+  function showAuth(title, html){
+    $('pf-auth-title').textContent = title;
+    $('pf-auth-body').innerHTML = html;
     $('pf-auth').style.display = 'block';
+  }
+  function showSignIn(){
+    var exp = api() && api().authExpired && api().authExpired();
+    if (exp) showAuth('SESSION EXPIRED', 'Your session expired (sign-ins last about an hour). <b>Sign in to the Command Center again</b> to see and edit portfolio facts. <span class="muted">Your saved figures are safe; this is only a re-login.</span>');
+    else showAuth('SIGN IN REQUIRED', 'Portfolio facts feed the capital rules, so they are saved to your account (not this browser). <b>Sign in to the Command Center</b> to see and edit them.');
   }
 
   // ── boot ──
-  if(!(window.flApi && window.flApi.authed && window.flApi.authed())){
+  showThresholds();
+  if (!authed()) { $('pf-loading').style.display = 'none'; showSignIn(); return; }
+  Promise.all([ x('GET','/api/entities'), x('GET','/api/portfolio-facts') ]).then(function(r){
     $('pf-loading').style.display = 'none';
-    showAuth();
-    return;
-  }
-  Promise.all([ window.flApi.call('GET','/api/entities'), window.flPortfolioFacts.list() ]).then(function(r){
-    $('pf-loading').style.display = 'none';
-    var ents = r[0], facts = r[1] || [];
-    if(!ents || ents.length === 0){
-      // null = the call failed. If the session is now gone (401 -> refresh failed -> cleared) this is
-      // AUTH, not "no entities" — prompt re-sign-in instead of a misleading empty state.
-      if(window.flApi && !flApi.authed()){ showAuth(); }
-      else { $('pf-empty').style.display = 'block'; }
+    var ents = r[0], facts = r[1];
+    if (!ents.ok) {
+      if (ents.status === 403) { $('pf-empty-body').textContent = NO_ACCESS + ' ' + ASK_OWNER; $('pf-empty').style.display = 'block'; return; }
+      if (ents.status === 0 || ents.status === 401) { if (!authed() || ents.status === 401) { showSignIn(); return; } }
+      showAuth('COULD NOT LOAD', esc(refusalWords(ents, 'load', authed())));
       return;
     }
-    var byCode = {}; facts.forEach(function(f){ byCode[f.entity_code] = f; });
-    $('pf-list').innerHTML = ents.map(function(e){ return cardHtml(e, byCode[e.code]); }).join('');
+    if (!facts.ok) {
+      if (facts.status === 403) {
+        var said = serverDetail(facts);
+        showAuth('FINANCIAL ACCESS NEEDED', 'Portfolio facts are sensitive financial figures. <b>Ask the account owner for financial access</b> to see and edit them.' +
+          (said ? ' <span class="muted">The server said: “' + esc(said) + '”.</span>' : ''));
+        return;
+      }
+      if (facts.status === 401 || (facts.status === 0 && !authed())) { showSignIn(); return; }
+      showAuth('COULD NOT LOAD', esc(refusalWords(facts, 'load', authed())));
+      return;
+    }
+    var list = Array.isArray(ents.data) ? ents.data : [];
+    if (list.length === 0) {
+      $('pf-empty-body').textContent = 'No companies in your account yet. Add a company first, then enter its facts here.';
+      $('pf-empty').style.display = 'block'; return;
+    }
+    (facts.data || []).forEach(function(f){ SAVED[f.entity_code] = f; });
+    $('pf-list').innerHTML = list.map(function(e){ return cardHtml(e, SAVED[e.code]); }).join('');
     var cards = $('pf-list').querySelectorAll('.pf-card');
-    for(var i=0;i<cards.length;i++) bindCard(cards[i]);
-  }).catch(function(){
-    $('pf-loading').style.display = 'none';
-    if(window.flApi && !flApi.authed()){ showAuth(); } else { $('pf-empty').style.display = 'block'; }
+    for (var i = 0; i < cards.length; i++) bindCard(cards[i]);
+    // The dashboard's own thresholds, so the preview bands where the dashboard does.
+    x('GET','/api/dashboard/scoped').then(function(d){
+      TH = thresholdsFrom(d.ok ? d.data : null);
+      showThresholds();
+      var cs = $('pf-list').querySelectorAll('.pf-card');
+      for (var j = 0; j < cs.length; j++) previewLtv(cs[j]);
+    });
   });
 })();
 </script>
