@@ -9,21 +9,39 @@
 <body>
 <div class="art-wrap">
   <div class="art-head">🚪 Tenant Portal</div>
-  <div class="preview-banner">
-    <b>Activated via Plans &amp; Billing (demo purchase).</b> A purchasable add-on giving tenants self-service: pay rent (RentRedi), submit maintenance requests (→ Maintenance layer), and view their lease. Sample preview.
+  <div class="preview-banner" id="tp-status">
+    <b>Not built yet.</b> Your renters can’t sign in to Foundation Layer today, and there is nothing to buy or switch on here.
   </div>
-  <div class="card flush"><table>
-    <tr><th>TENANT ACTION</th><th>ROUTES TO</th></tr>
-    <tr><td>Pay rent</td><td>RentRedi · app.rentredi.com/pay <button class="xref" type="button" onclick="flOpen('rent-roll')" title="Open Rent Roll — payments update rent status">Rent Roll</button></td></tr>
-    <tr><td>Submit a maintenance request</td><td><button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance — tenant requests become work orders">Maintenance</button> (work order)</td></tr>
-    <tr><td>View lease + documents</td><td><button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button> (their unit only)</td></tr>
-  </table></div>
-  <div class="wire-note" style="text-align:center">Add-on layer · activated by purchase · tenant role is scoped to their own unit.</div>
+  <div class="card">
+    <div class="section-label">WHAT RENTERS USE TODAY</div>
+    <table>
+      <tr><th>WHAT A RENTER NEEDS</th><th>WHERE IT HAPPENS NOW</th></tr>
+      <tr><td>Pay rent</td><td>In RentRedi. Payments show up on the
+        <button class="xref" type="button" data-open="rent-roll" title="Open Rent Roll">Rent Roll</button>.</td></tr>
+      <tr><td>Ask for a repair</td><td>You log it as a work order in
+        <button class="xref" type="button" data-open="maintenance" title="Open Maintenance">Maintenance</button>.</td></tr>
+      <tr><td>See their lease</td><td>You keep it in the
+        <button class="xref" type="button" data-open="document-navigator" title="Open Document Navigator">Document Navigator</button>
+        and share it with them yourself.</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <div class="section-label">WHAT IS STILL TO BE DECIDED</div>
+    <div class="small muted">Before a renter portal is built, the owner decides how renters would sign in, what each renter
+      may see (their balance, their repair requests, their lease), and whether rent stays in RentRedi. Until then this
+      screen is information only.</div>
+  </div>
+  <div class="wire-note" style="text-align:center">Information only. No renter accounts exist and nothing here collects money.</div>
 </div>
 
 <script>
-  // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
+  /* W2-38 tenant portal: a truthful "not built yet" screen. The buttons ask the board to open another tile
+     (inert when the page is viewed on its own). */
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  document.addEventListener('click', function(e){
+    var t=e.target; if(!t||!t.closest) return;
+    var o=t.closest('[data-open]'); if(o) flOpen(o.getAttribute('data-open'));
+  });
 </script>
 </body>
 </html>
