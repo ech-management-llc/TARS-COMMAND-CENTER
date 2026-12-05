@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Employees — Foundation Layer Command Center</title>
+<link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  input[type=checkbox]{width:auto;padding:0}
+  .ap-msg{min-height:16px;margin-bottom:6px}
+  .ap-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:var(--surf2)}
+  .ap-who{font-weight:700;color:var(--mut)}
+  .ap-title{font-weight:800;font-size:13px;margin:2px 0 6px}
+  .ap-flag{font-size:10px;font-weight:800;color:#fbbf24;border:1px solid #54470f;border-radius:999px;padding:1px 7px;margin-left:4px}
+  .ap-fields{display:grid;grid-template-columns:minmax(90px,150px) 1fr;gap:4px 10px;margin:6px 0}
+  .ap-f{display:contents}
+  .ap-edit .ap-f{display:grid;grid-template-columns:minmax(90px,150px) 1fr;gap:4px 10px;align-items:center;margin:4px 0}
+  .ap-k{font-size:11px;color:var(--dim)}.ap-v{font-size:12px;word-break:break-word}
+  .ap-in{font-size:12px;padding:6px 8px}
+  .ap-why{margin:6px 0;padding:7px 10px;border-left:3px solid var(--purpleln,#5b4b8a);background:rgba(139,127,240,.07);border-radius:0 8px 8px 0}
+  .ap-why-h{font-weight:800;color:var(--purple,#b9a7ff)}
+  .ap-warn{color:#fbbf24;font-weight:700}
+  .ap-acks{margin:6px 0;padding:8px 10px;border:1px solid #54470f;border-radius:8px;background:rgba(202,165,58,.07)}
+  .ap-ack{display:inline-flex;gap:5px;align-items:center;margin-right:12px;cursor:pointer}
+  .ap-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .ap-btn{background:var(--surf);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:6px 13px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+  .ap-btn.ap-approve{background:#16a34a;border-color:#16a34a;color:#fff}
+  .ap-btn.ap-reject{color:#f87171;border-color:#5a1f1f}
+  .ap-btn:disabled{opacity:.5;cursor:default}
+  .ap-filter{margin-bottom:8px}.ap-foot{margin-top:6px}
+  .st-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .st-row:last-child{border-bottom:0}
+  .st-av{width:30px;height:30px;border-radius:50%;background:var(--purplebg,#1c1830);border:1px solid var(--purpleln,#5b4b8a);color:var(--purple,#b9a7ff);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px}
+  .st-who{flex:1;min-width:150px}.st-who b{font-size:13px}.st-who .sub{font-size:11px;color:var(--mut)}
+  .st-state{font-size:11px;font-weight:700;color:var(--mut)}
+  .st-wait{background:transparent;border:1px dashed var(--line);color:var(--blue);border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit}
+  .st-btn{background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+  .st-btn.go{background:var(--purplebg,#1c1830);border-color:var(--purpleln,#5b4b8a);color:var(--purple,#b9a7ff)}
+  .st-btn:disabled{opacity:.5;cursor:default}
+  .l2-row{padding:8px 2px;border-bottom:1px solid var(--line)}.l2-row:last-child{border-bottom:0}
+  .l2-row ul{margin:4px 0 0 18px;padding:0;font-size:12px;color:var(--mut)}
+  .msgline{font-size:12px;min-height:16px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="art-wrap">
+  <div class="art-head">👔 Employees</div>
+
+  <div class="preview-banner">
+    <b>Your AI staff, and what they are waiting on you for.</b> Every AI employee answers to TARS.
+    Whatever one of them proposes waits here until a person approves it, changes it or turns it down.
+    Nothing is saved on its own.
+  </div>
+
+  <div class="card" id="emp-auth" style="display:none"></div>
+
+  <div id="emp-live" style="display:none">
+    <section class="card" id="approvals">
+      <div class="section-label">✋ WAITING FOR YOUR OK</div>
+      <div id="ap-host"><div class="small muted">Loading…</div></div>
+    </section>
+
+    <section class="card" id="ai-staff">
+      <div class="section-label">🤖 AI STAFF</div>
+      <div class="msgline" id="staff-msg" role="status" aria-live="polite"></div>
+      <div id="staff-list"><div class="small muted">Loading…</div></div>
+      <div class="small dim" style="margin-top:8px">Nothing is billed, billing for employees is not turned on.</div>
+    </section>
+
+    <section class="card" id="l2-policy">
+      <div class="section-label">⚙️ AUTOMATIC APPROVAL</div>
+      <div id="l2-body"><div class="small muted">Loading…</div></div>
+    </section>
+
+    <section class="card" id="people">
+      <div class="section-label">👥 PEOPLE</div>
+      <div id="people-body"><div class="small muted">Records for your human staff are not built yet.</div></div>
+    </section>
+
+    <div class="card">
+      <button type="button" class="st-btn" id="restart-setup">Restart setup</button>
+      <div class="msgline" id="restart-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="wire-note" style="text-align:center;margin-top:14px">Read live from your Foundation Layer account. Automatic approval is shown here, never changed here.</div>
+</div>
+
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-calendar-logic.js?v=20261205a"></script>
+<script src="../../../shared/quinn.js?v=20261205a"></script>
+<script src="../../../shared/fl-approvals.js?v=20261205a"></script>
+<script>
+  // Employees drill-in (W3-08). AP = the approval inbox (shared/fl-approvals.js). The roster comes from
+  // GET /api/ai/employees; the server decides every hire, and its refusals are shown in its own words.
+  var AP=window.flApprovals||null;
+  var ROSTER=null, ROSTER_STATE='loading', ROSTER_ERR='', COUNTS={ai:0,calendar:0,total:0,byEmployee:{}};
+  var INBOX=null, BUSY=false;
+  // Each employee's role, copied from the board (app.js AREA_EMPLOYEE / OTHER_EMPLOYEES): no new facts.
+  var ROLE={ tars:'Company-wide', scout:'Market & Deals lead', reed:'Portfolio lead', margo:'Financials lead',
+             jordan:'Operations lead', dean:'Legal lead', iris:'IT & Marketing lead', quinn:'Admin lead',
+             coach:'TARS’s companion on Learn & Coach', casey:'Tenant liaison on the Tenant Portal' };
+  // The board area each lead belongs to (app.js EMPLOYEE_KEY), for the board's own hire engine.
+  var GROUP={ scout:'market', reed:'portfolio', margo:'financial', jordan:'build', dean:'legal', iris:'it', quinn:'admin' };
+  var KEYS=['tars','coach','reed','margo','scout','jordan','dean','iris','quinn','casey'];
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function embedded(){ try{ return !!(window.parent && window.parent!==window); }catch(e){ return false; } }
+  function post(msg){ try{ if(embedded()) window.parent.postMessage(msg, window.location.origin); }catch(e){} }
+  // The board's setup engine, only when this page sits in the board (same origin: reading it throws otherwise).
+  function boardSetup(){
+    try{
+      var p=window.parent;
+      if(p && p!==window && p.FLSetup && typeof p.FLSetup.hireArea==='function') return p.FLSetup;
+    }catch(e){}
+    return null;
+  }
+  function say(id, cls, words){ var el=$(id); if(!el) return; el.className='msgline'+(cls?' '+cls:''); el.textContent=words||''; }
+  function detail(res){ var d=res&&res.data&&res.data.detail; return typeof d==='string'?d.trim():''; }
+  function sentence(s){ s=String(s||'').trim(); if(!s) return ''; s=s.charAt(0).toUpperCase()+s.slice(1); return /[.!?]$/.test(s)?s:s+'.'; }
+  function words(res, verb){ return AP ? AP.errorWords(res, verb) : 'Something went wrong. Nothing was saved.'; }
+  function queryEmployee(){
+    var m=/[?&]employee=([^&#]*)/.exec(String((window.location&&window.location.search)||''));
+    var k=m?decodeURIComponent(m[1]).toLowerCase():'';
+    return KEYS.indexOf(k)>=0?k:null;
+  }
+  function nameOf(row){ return (row && typeof row.display==='string' && row.display) || (row && row.key) || 'This employee'; }
+
+  // ── signed out: a sign-in card, and no API calls at all ──
+  function showAuth(){
+    var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
+    $('emp-live').style.display='none';
+    var box=$('emp-auth'); box.style.display='block';
+    box.innerHTML='<div class="section-label">'+(expired?'SIGN IN AGAIN':'SIGN IN TO SEE YOUR AI STAFF')+'</div>'+
+      '<div class="small">'+(expired?'Your sign-in ran out. Sign in again to see your AI staff and what is waiting for your OK.':'Sign in to the Command Center to see your AI staff and what is waiting for your OK.')+'</div>'+
+      '<button type="button" class="st-btn go" id="emp-signin" style="margin-top:10px">Sign in</button>';
+    var b=$('emp-signin'); if(b) b.addEventListener('click', function(){ post({type:'tcc:signin:request'}); });
+  }
+
+  // ── AI Staff ──
+  function rosterFrom(res){
+    if(res && res.ok && Array.isArray(res.data)){ ROSTER=res.data; ROSTER_STATE=res.data.length?'ok':'none'; return; }
+    ROSTER=null;
+    if(res && res.status===503){ ROSTER_STATE='not_set_up'; return; }
+    ROSTER_STATE='error'; ROSTER_ERR='';
+  }
+  function staffRow(row){
+    var key=String(row.key||''), name=nameOf(row), n=(COUNTS.byEmployee&&COUNTS.byEmployee[key])||0;
+    var wait=n ? '<button type="button" class="st-wait" data-stfilter="'+esc(key)+'">'+esc(n+' waiting')+'</button>' : '<span class="st-state">'+esc('0 waiting')+'</span>';
+    var ctl;
+    if(row.always_on) ctl='<span class="st-state">Always on</span>';
+    else if(row.available===false) ctl='<span class="st-state">The Tenant Portal is not turned on for this account</span>';
+    else {
+      var setup=boardSetup(), skip=(setup && GROUP[key]) ? '<button type="button" class="st-btn" data-stskip="'+esc(key)+'" title="Do it by hand">Skip (do it by hand)</button>' : '';
+      ctl=(row.hired
+        ? '<span class="st-state ok">Hired</span><button type="button" class="st-btn" data-stunhire="'+esc(key)+'">Un-hire</button>'
+        : '<span class="st-state">Not hired</span><button type="button" class="st-btn go" data-sthire="'+esc(key)+'">Hire</button>')+skip;
+    }
+    return '<div class="st-row" data-strow="'+esc(key)+'"><span class="st-av">'+esc(name.charAt(0))+'</span>'+
+      '<span class="st-who"><b>'+esc(name)+'</b><div class="sub">'+esc(ROLE[key]||'AI employee')+'</div></span>'+wait+ctl+'</div>';
+  }
+  function renderStaff(){
+    var box=$('staff-list'); if(!box) return;
+    if(ROSTER_STATE==='loading'){ box.innerHTML='<div class="small muted">Loading…</div>'; return; }
+    if(ROSTER_STATE==='not_set_up'){ box.innerHTML='<div class="small err">AI employees are not set up yet, a database update has not been applied.</div>'; return; }
+    if(ROSTER_STATE==='none'){ box.innerHTML='<div class="small muted">AI employees belong to a company account, and this sign-in has none.</div>'; return; }
+    if(ROSTER_STATE!=='ok'){ box.innerHTML='<div class="small err">Your AI staff could not be read just now.</div>'; return; }
+    box.innerHTML=ROSTER.map(staffRow).join('');
+    wireStaff(box);
+  }
+  function rowByKey(key){ return (ROSTER||[]).filter(function(r){ return r && r.key===key; })[0]||null; }
+  function setBusy(on){ BUSY=on; document.querySelectorAll('#staff-list button').forEach(function(b){ b.disabled=!!on; }); }
+  function afterHire(){
+    var p=INBOX ? INBOX.reload() : readRoster();
+    return Promise.resolve(p).then(function(){ post({type:'tcc:approvals-changed', total:COUNTS.total||0}); });
+  }
+  function hire(key, hired){
+    var row=rowByKey(key); if(!row || BUSY) return;
+    var name=nameOf(row), n=(COUNTS.byEmployee&&COUNTS.byEmployee[key])||0;
+    if(!hired && !window.confirm('Un-hiring '+name+' turns down the '+n+' drafts '+name+' has waiting. Continue?')) return;
+    var setup=boardSetup();
+    setBusy(true); say('staff-msg','muted', hired?('Hiring '+name+'…'):('Un-hiring '+name+'…'));
+    if(setup && GROUP[key]){
+      // In the board: its own engine asks the server, so the board's flag and the server stay one.
+      Promise.resolve(setup.hireArea(GROUP[key], hired?'hire':null)).then(function(r){
+        setBusy(false);
+        say('staff-msg', r&&r.ok?'ok':'err', (r&&r.msg)||(r&&r.ok?'Done.':'Nothing was changed.'));
+        if(r&&r.ok) afterHire();
+      }, function(){ setBusy(false); say('staff-msg','err','Nothing was changed.'); });
+      return;
+    }
+    if(!(window.flApi && flApi.callX)){ setBusy(false); say('staff-msg','err','Nothing was changed. The sign-in helper did not load.'); return; }
+    flApi.callX('POST','/api/ai/employees/'+encodeURIComponent(key)+'/hire',{hired:!!hired}).then(function(res){
+      setBusy(false);
+      if(!res || !res.ok){
+        if(res && res.status===403) say('staff-msg','err', sentence(detail(res))||'You are not allowed to change this.');
+        else { say('staff-msg','err', name+' was not changed. '+words(res,'hire')); if(res && res.status===401) post({type:'tcc:signin:request'}); }
+        return;
+      }
+      if(hired) say('staff-msg','ok', name+' is hired on your account. Nothing is billed, billing for employees is not turned on.');
+      else {
+        var c=(res.data && Array.isArray(res.data.cancelled_draft_ids)) ? res.data.cancelled_draft_ids.length : 0;
+        say('staff-msg','ok', name+' is not hired now. '+(c===1?'1 waiting draft was turned down.':(c+' waiting drafts were turned down.')));
+      }
+      afterHire();
+    });
+  }
+  function skip(key){
+    var setup=boardSetup(); if(!setup || !GROUP[key] || BUSY) return;
+    var name=nameOf(rowByKey(key));
+    setBusy(true); say('staff-msg','muted','Skipping '+name+'…');
+    Promise.resolve(setup.hireArea(GROUP[key],'skip')).then(function(r){
+      setBusy(false);
+      say('staff-msg', r&&r.ok?'ok':'err', (r&&r.msg)||(r&&r.ok?(name+' skipped, these tiles work by hand.'):'Nothing was changed.'));
+      if(r&&r.ok) afterHire();
+    }, function(){ setBusy(false); say('staff-msg','err','Nothing was changed.'); });
+  }
+  function wireStaff(box){
+    box.querySelectorAll('[data-sthire]').forEach(function(b){ b.addEventListener('click', function(){ hire(b.getAttribute('data-sthire'), true); }); });
+    box.querySelectorAll('[data-stunhire]').forEach(function(b){ b.addEventListener('click', function(){ hire(b.getAttribute('data-stunhire'), false); }); });
+    box.querySelectorAll('[data-stskip]').forEach(function(b){ b.addEventListener('click', function(){ skip(b.getAttribute('data-stskip')); }); });
+    box.querySelectorAll('[data-stfilter]').forEach(function(b){ b.addEventListener('click', function(){
+      if(INBOX) INBOX.setFilter(b.getAttribute('data-stfilter'));
+      var s=$('approvals'); if(s && s.scrollIntoView) s.scrollIntoView();
+    }); });
+  }
+  // Without the inbox helper the roster is read here directly.
+  function readRoster(){
+    if(!(window.flApi && flApi.callX)){ ROSTER_STATE='error'; renderStaff(); return Promise.resolve(); }
+    return flApi.callX('GET','/api/ai/employees').then(function(res){ rosterFrom(res); renderStaff(); });
+  }
+
+  // ── Automatic approval (L2): read-only, and off ──
+  var DAYS=['','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  var ACTION_WORDS={ calendar_create:'Calendar appointments' };
+  function plain(s){ var w=String(s||'').replace(/[_-]+/g,' ').trim(); return w?w.charAt(0).toUpperCase()+w.slice(1):''; }
+  function paramWords(k, v){
+    if(k==='allowed_hours' && v && typeof v==='object' && v.start!=null && v.end!=null) return 'Only between '+v.start+' and '+v.end;
+    if(k==='allowed_weekdays' && Array.isArray(v)) return 'Only on '+(v.map(function(d){ return DAYS[d]||String(d); }).join(', ')||'no days');
+    if(k==='max_duration_minutes') return 'No longer than '+v+' minutes';
+    if(k==='allowed_properties' && Array.isArray(v)) return 'Only at: '+(v.join(', ')||'no places');
+    if(k==='max_usd') return 'Up to $'+v;
+    return plain(k)+': '+(typeof v==='object'?JSON.stringify(v):String(v));
+  }
+  function renderL2(statusRes, polRes){
+    var box=$('l2-body'); if(!box) return;
+    var sw=statusRes && statusRes.ok && statusRes.data && statusRes.data.switches && statusRes.data.switches.l2_enabled;
+    var on=!!(sw && sw.on===true);
+    var html='<div class="small" style="font-weight:700">'+esc(on
+      ? 'The master switch reads on, but automatic approval is not built, so every proposal still waits for a person.'
+      : 'Automatic approval is off. Every proposal waits for a person.')+'</div>';
+    if(polRes && polRes.status===403) html+='<div class="small muted" style="margin-top:6px">Only the account owner can see these limits.</div>';
+    else if(!(polRes && polRes.ok && Array.isArray(polRes.data))) html+='<div class="small err" style="margin-top:6px">These limits could not be read just now.</div>';
+    else if(!polRes.data.length) html+='<div class="small muted" style="margin-top:6px">No limits are set. Every proposal waits for a person either way.</div>';
+    else html+='<div style="margin-top:6px">'+polRes.data.map(function(p){
+      p=p||{};
+      var params=(p.params && typeof p.params==='object' && !Array.isArray(p.params))?p.params:{};
+      var lines=Object.keys(params).map(function(k){ return '<li>'+esc(paramWords(k, params[k]))+'</li>'; }).join('');
+      var lvl=p.level==='L2' ? 'Automatic (on paper)' : 'A person approves each one';
+      return '<div class="l2-row"><div class="small"><b>'+esc(ACTION_WORDS[p.action_type]||plain(p.action_type)||'An action')+'</b> · '+esc(lvl)+'</div>'+
+        (p.level==='L2'?'<div class="small ap-warn">Set to automatic on paper, but nothing runs on its own because the master switch is off.</div>':'')+
+        (lines?'<ul>'+lines+'</ul>':'')+'</div>';
+    }).join('')+'</div>';
+    html+='<div class="small dim" style="margin-top:6px">These limits are shown here, not changed here.</div>';
+    box.innerHTML=html;
+  }
+  function loadL2(){
+    if(!(window.flApi && flApi.callX)){ renderL2(null, null); return; }
+    Promise.all([flApi.callX('GET','/api/connections/status'), flApi.callX('GET','/api/ai/action-policies')])
+      .then(function(out){ renderL2(out[0], out[1]); }, function(){ renderL2(null, null); });
+  }
+
+  // ── Restart setup: the board's own engine (it asks before it resets anything) ──
+  function restart(){
+    var setup=boardSetup();
+    if(!(setup && typeof setup.restartSetup==='function')){ say('restart-msg','muted','Restart setup works from the board. Open the Command Center and choose Restart setup there.'); return; }
+    Promise.resolve(setup.restartSetup()).then(function(r){
+      if(r && r.cancelled) return;
+      say('restart-msg', r&&r.ok?'ok':'err', (r&&r.msg)||(r&&r.ok?'Setup restarted.':'Setup was not restarted.'));
+    }, function(){ say('restart-msg','err','Setup was not restarted.'); });
+  }
+
+  function start(){
+    var rb=$('restart-setup'); if(rb) rb.addEventListener('click', restart);
+    if(!isAuthed()){ showAuth(); return; }
+    $('emp-auth').style.display='none'; $('emp-live').style.display='';
+    if(AP){
+      INBOX=AP.mount($('ap-host'), {
+        employee: queryEmployee(),
+        onLoad: function(r){
+          COUNTS=(r && r.counts)||COUNTS;
+          if(r && r.state==='signed_out' && !isAuthed()){ showAuth(); return; }
+          rosterFrom(r ? r.employeesRes : null); renderStaff();
+        },
+        onChange: function(c){ if(c) COUNTS=c; renderStaff(); }
+      });
+    } else {
+      $('ap-host').innerHTML='<div class="small err">What is waiting for your OK could not load. Reload to try again.</div>';
+      readRoster();
+    }
+    loadL2();
+    if(String(window.location.hash||'')==='#approvals'){ var s=$('approvals'); if(s && s.scrollIntoView) s.scrollIntoView(); }
+  }
+  start();
+</script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
+<script>try{ FLSettings.mount({tileId:'employees'}); }catch(e){}</script>
+</body>
+</html>
