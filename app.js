@@ -543,8 +543,21 @@ const OTHER_EMPLOYEES = [
   { key:'coach', name:'Coach', role:'TARS’s companion on Learn & Coach', avatar:'C' },
   { key:'casey', name:'Casey', role:'Tenant liaison on the Tenant Portal', avatar:'C' }
 ];
-function areaEmployee(g){ return AREA_EMPLOYEE[g] || null; }
-function employeeKey(g){ return EMPLOYEE_KEY[g] || null; }
+// W3-INT: config/layers.json groups[i].employee ({key,name,role,avatar,always?}) is the source; the two constants above
+// are the fallback (registry not loaded yet, or a malformed entry). Only one of the ten server keys is taken, and only
+// plain words (no markup characters), so a bad registry line falls back instead of changing who answers.
+const EMP_KEYS = ['tars','coach','scout','reed','margo','jordan','dean','iris','quinn','casey'];
+function regGroup(g){ const gs = (STATE.registry && Array.isArray(STATE.registry.groups)) ? STATE.registry.groups : []; return gs.find(x => x && x.id === g) || null; }
+function plainWord(v, max){ return typeof v === 'string' && v.length > 0 && v.length <= max && !/[<>"'`\\]/.test(v); }
+function regEmployee(g){
+  const r = regGroup(g), e = r && r.employee;
+  if (!e || EMP_KEYS.indexOf(e.key) < 0 || !plainWord(e.name, 40) || !plainWord(e.role, 80) || !plainWord(e.avatar, 4)) return null;
+  const out = { name:e.name, role:e.role, avatar:e.avatar };
+  if (e.always === true) out.always = true;
+  return out;
+}
+function areaEmployee(g){ return regEmployee(g) || AREA_EMPLOYEE[g] || null; }
+function employeeKey(g){ return regEmployee(g) ? regGroup(g).employee.key : (EMPLOYEE_KEY[g] || null); }
 // The account's AI employees as the server lists them (GET /api/ai/employees): key -> row ({hired, always_on,
 // available, ...}). null = not read (signed out, not deployed, or not answered) — then the board's own flag stands.
 let SERVER_EMP = null;
@@ -1089,11 +1102,11 @@ function readApprovals(){
   if (typeof A.load === 'function') return Promise.resolve(A.load()).then(r => {
     const good = !!(r && (r.state === 'ok' || r.state === 'partial'));
     const c = (r && r.counts) || {};
-    return { ok: good, status: good ? 200 : 0, total: good ? c.total : 0, ai: c.ai, calendar: c.calendar, by_employee: good ? c.byEmployee : {} };
+    return { ok: good, partial: !!(r && r.state === 'partial'), status: good ? 200 : 0, total: good ? c.total : 0, ai: c.ai, calendar: c.calendar, by_employee: good ? c.byEmployee : {} };
   });
   if (typeof A.count === 'function') return Promise.resolve(A.count()).then(r => {
     const good = !!(r && (r.state === 'ok' || r.state === 'partial'));
-    return { ok: good, status: good ? 200 : 0, total: good ? r.total : 0, by_employee: {} };
+    return { ok: good, partial: !!(r && r.state === 'partial'), status: good ? 200 : 0, total: good ? r.total : 0, by_employee: {} };
   });
   return Promise.resolve({ ok:false, status:0, total:0, by_employee:{} });
 }
@@ -1107,25 +1120,28 @@ function loadApprovals(){
     const by = {};
     if (good && r.by_employee && typeof r.by_employee === 'object')
       Object.keys(r.by_employee).forEach(k => { const n = r.by_employee[k]; if (/^[a-z]{2,12}$/.test(k) && cNum(n) && n > 0) by[k] = Math.floor(n); });
-    STATE.approvals = { total: total, by_employee: by };
+    // one of the two queues could not be read: the number is a floor, and the badge says so ('N+')
+    STATE.approvals = { total: total, by_employee: by, partial: good && r.partial === true };
     paintApprovals();
     return r;
   });
 }
 function approvalsShown(){ return !!window.flApprovals && boardSignedIn() && STATE.approvals.total > 0; }
 function paintApprovals(){
-  const show = approvalsShown(), a = STATE.approvals;
+  const show = approvalsShown(), a = STATE.approvals, plus = a.partial ? '+' : '';
   const b = $('approvals-btn');
   if (b){
     b.hidden = !show; b.style.display = show ? '' : 'none';
-    b.textContent = show ? a.total + ' to review' : '';
-    b.setAttribute('aria-label', show ? a.total + ' AI proposals waiting for review — open the approval inbox' : 'Approval inbox');
+    b.textContent = show ? a.total + plus + ' to review' : '';
+    b.setAttribute('aria-label', !show ? 'Approval inbox' : a.partial
+      ? 'At least ' + a.total + ' AI proposals waiting for review; some drafts could not be read just now — open the approval inbox'
+      : a.total + ' AI proposals waiting for review — open the approval inbox');
   }
   const tb = $('appr-tile-employees');
-  if (tb){ tb.textContent = show ? a.total + ' to review' : ''; tb.style.display = show ? '' : 'none'; }
+  if (tb){ tb.textContent = show ? a.total + plus + ' to review' : ''; tb.style.display = show ? '' : 'none'; }
   document.querySelectorAll('[data-appr-emp]').forEach(el => {
     const n = show ? (a.by_employee[el.getAttribute('data-appr-emp')] || 0) : 0;
-    el.textContent = n ? n + ' to review' : '';
+    el.textContent = n ? n + plus + ' to review' : '';
     el.style.display = n ? '' : 'none';
   });
 }
@@ -1668,6 +1684,14 @@ const GROUP_STYLE = {
   admin:       { a:'#94a3b8', bg:'rgba(148,163,184,.06)', ico:'🗂️' },
   legal:       { a:'#c8a24a', bg:'rgba(200,162,74,.06)',  ico:'⚖️' }
 };
+// W3-INT: config/layers.json groups[i].style ({accent,bg,icon}) is the source; GROUP_STYLE is the fallback. The values
+// land in a style attribute and the header, so only a #rrggbb accent, an rgba() tint and a short plain icon are taken.
+function groupStyle(id){
+  const r = regGroup(id), s = r && r.style;
+  if (s && /^#[0-9a-fA-F]{6}$/.test(s.accent || '') && /^rgba\(\d{1,3},\d{1,3},\d{1,3},(0|1|0?\.\d+)\)$/.test(s.bg || '') &&
+      plainWord(s.icon, 8) && !/[&;:]/.test(s.icon)) return { a:s.accent, bg:s.bg, ico:s.icon };
+  return GROUP_STYLE[id] || {};
+}
 function collapsedSet(){ try { return new Set(JSON.parse(localStorage.getItem('tcc_collapsed')||'[]')); } catch(e){ return new Set(); } }
 
 /* ── source chips (per group, W3-10) ──
@@ -1929,7 +1953,7 @@ function renderHome(){
   groups.forEach(grp => {
     const ls = layersInGroup(grp.id);
     if (!ls.length) return;
-    const gs = GROUP_STYLE[grp.id] || {};
+    const gs = groupStyle(grp.id);
     const ico = gs.ico ? '<span class="grp-ico">'+gs.ico+'</span>' : '';
 
     // Phase 3 progressive unlock: an area is LIVE when the board's unlocked, when it's the always-live

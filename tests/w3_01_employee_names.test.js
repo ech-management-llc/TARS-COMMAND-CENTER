@@ -28,9 +28,8 @@ const SPECIAL = { 'learn-coach': 'Coach', 'tenant-portal': 'Casey' };
 const RETIRED = ['Mason', 'Bell', 'Theo', 'Sam', 'Ellis', 'Blair', 'Grant', 'Drew', 'Riley', 'Pat', 'Morgan',
   'Robin', 'Cole', 'Linc', 'Mara', 'Brooks', 'Nadia', 'Dale', 'Sloane', 'Avery'];
 const RETIRED_RE = new RegExp('\\b(' + RETIRED.join('|') + ')\\b');
-// W3-INT empties this set when it fills config/layers.json from the agent's lasso_map.json.
-const PINNED_NULL = ['capital-rules', 'treasury-10y', 'mortgage-30y', 'cap-rate', 'vacancy-all', 'rental-vacancy',
-  'census-rev-gap', 'portfolio', 'add-layer'].sort();
+// W3-INT filled config/layers.json from the agent's lasso_map.json: no tile is left without its employee.
+const PINNED_NULL = [];
 const NEW_CLAIM = "The live AI's voice and tools come from the agent registry in the API " +
   '(agent/employees.py and agent/persona.py), not from this file.';
 

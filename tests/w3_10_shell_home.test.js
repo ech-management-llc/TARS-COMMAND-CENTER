@@ -413,6 +413,15 @@ function setSelect(b, sel, value) { sel.value = value; if (sel.onchange) sel.onc
       api: table({ '/api/ai/pending': { ok: true, status: 200, data: [{ id: 1, status: 'pending', employee_key: 'reed', tool: 'propose_admin_record', created_at: '2026-12-01T00:00:00Z' }] },
         '/api/calendar/pending': { ok: true, status: 200, data: [{ id: 2, status: 'pending', created_at: '2026-12-02T00:00:00Z' }] } }) }));
     ok(/2 to review/.test(real.doc.getElementById('approvals-btn').textContent), 'with W3-08\'s own flApprovals: ' + real.doc.getElementById('approvals-btn').textContent);
+    // W3-INT fix RB-2: one queue unreadable -> the count is a floor and says so
+    const part = await makeBoard(Object.assign(OWNER(), { extraScripts: [], beforeScripts: (w) => vm.runInContext(read('shared/fl-approvals.js'), vm.createContext(w)),
+      api: table({ '/api/ai/pending': { ok: false, status: 500, data: null },
+        '/api/calendar/pending': { ok: true, status: 200, data: [{ id: 2, status: 'pending', created_at: '2026-12-02T00:00:00Z' }] } }) }));
+    const pb = part.doc.getElementById('approvals-btn');
+    eq(pb.textContent, '1+ to review', 'a partial read shows the count as a floor');
+    ok(/^At least 1 .*could not be read/.test(pb.getAttribute('aria-label') || ''), 'and the label says some drafts could not be read: ' + pb.getAttribute('aria-label'));
+    eq(part.doc.getElementById('appr-tile-employees').textContent, '1+ to review', 'the Employees card says the same');
+    ok(!/\+/.test(real.doc.getElementById('approvals-btn').textContent), 'a full read has no marker');
   }
 
   section('8. the lead chip and the Employees opener');
@@ -437,7 +446,8 @@ function setSelect(b, sel, value) { sel.value = value; if (sel.onchange) sel.onc
     click(dd, dd.home.querySelector('[data-tile="employees"]'));
     const fr = dd.doc.getElementById('drill-iframe');
     ok(fr && /layers\/employees\/artifact\/index\.html/.test(fr.getAttribute('src')), 'with a drilldown the Employees tile opens its drill-in');
-    const nd = await makeBoard(Object.assign(OWNER(), { api: table({}) }));
+    // W3-INT set the drilldown in config/layers.json; the fallback is pinned by taking it away again.
+    const nd = await makeBoard(Object.assign(OWNER(), { api: table({}), registry: (r) => { r.layers.find((l) => l.id === 'employees').drilldown = null; } }));
     click(nd, nd.home.querySelector('[data-tile="employees"]'));
     ok(!nd.doc.getElementById('drill-iframe') && /Employees/.test(nd.doc.getElementById('setup-modal-card').textContent), 'without one it opens the Employees manager');
   }

@@ -18,6 +18,7 @@
   .ap-edit .ap-f{display:grid;grid-template-columns:minmax(90px,150px) 1fr;gap:4px 10px;align-items:center;margin:4px 0}
   .ap-k{font-size:11px;color:var(--dim)}.ap-v{font-size:12px;word-break:break-word}
   .ap-in{font-size:12px;padding:6px 8px}
+  textarea.ap-in{font-family:inherit;resize:vertical;width:100%;box-sizing:border-box}
   .ap-why{margin:6px 0;padding:7px 10px;border-left:3px solid var(--purpleln,#5b4b8a);background:rgba(139,127,240,.07);border-radius:0 8px 8px 0}
   .ap-why-h{font-weight:800;color:var(--purple,#b9a7ff)}
   .ap-warn{color:#fbbf24;font-weight:700}
@@ -87,12 +88,12 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Read live from your Foundation Layer account. Automatic approval is shown here, never changed here.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261205a"></script>
-<script src="../../../shared/fl-api.js?v=20261205a"></script>
-<script src="../../../shared/fl-state.js?v=20261205a"></script>
-<script src="../../../shared/fl-calendar-logic.js?v=20261205a"></script>
-<script src="../../../shared/quinn.js?v=20261205a"></script>
-<script src="../../../shared/fl-approvals.js?v=20261205a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-calendar-logic.js?v=20261205b"></script>
+<script src="../../../shared/quinn.js?v=20261205b"></script>
+<script src="../../../shared/fl-approvals.js?v=20261205b"></script>
 <script>
   // Employees drill-in (W3-08). AP = the approval inbox (shared/fl-approvals.js). The roster comes from
   // GET /api/ai/employees; the server decides every hire, and its refusals are shown in its own words.
@@ -331,7 +332,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>try{ FLSettings.mount({tileId:'employees'}); }catch(e){}</script>
 </body>
 </html>

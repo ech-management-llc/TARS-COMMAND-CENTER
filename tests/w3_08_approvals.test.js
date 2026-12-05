@@ -510,6 +510,78 @@ function quinnRow(over) {
     ok(uh.querySelector('#q_hire') !== null && uh.querySelector('#q_drop') === null, 'not hired: the hire button, no drop box (unchanged)');
   }
 
+  section('7. W3-INT fixes: memory notes, multi-line text, Quinn\'s own queue');
+  {
+    const srv = (ai) => (m, p) => {
+      if (m === 'GET' && p === '/api/ai/employees') return { ok: true, status: 200, data: EMPS };
+      if (m === 'GET' && p === '/api/ai/pending') return { ok: true, status: 200, data: ai };
+      if (m === 'GET' && p === '/api/calendar/pending') return { ok: true, status: 200, data: [] };
+      if (m === 'POST') return { ok: true, status: 200, data: {} };
+      return null;
+    };
+    // RS-2 / RC-6: a remember_fact card has no Edit (the server refuses every edit on it) and approves with edits null
+    const fact = aiRow({ id: 'f1', ai_employee_id: 'e-tars', tool: 'remember_fact',
+      args: { key: 'roof_replaced', value: 'The Rivergate roof was replaced in 2019.', entity_code: 'RVG', source: 'chat' }, confidence: {} });
+    let t = makeWin({ respond: srv([fact]) });
+    let host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    ok(host.querySelector('[data-apact="edit"]') === null, 'a memory note card has no Edit button');
+    ok(host.querySelector('[data-apedit]') === null && host.querySelector('[data-apfield]') === null, 'and no edit form');
+    ok(/The Rivergate roof was replaced in 2019\./.test(text(host)), 'the note itself is still shown');
+    ok(host.querySelector('[data-apact="approve"]') && host.querySelector('[data-apact="reject"]'), 'Approve and Turn down stay');
+    host.querySelector('[data-apact="approve"]').click(); await settle();
+    eq(t.calls.filter((c) => c.m === 'POST')[0], { m: 'POST', p: '/api/ai/pending/f1/approve', b: { edits: null, acks: [] } }, 'approve sends edits null');
+
+    // RB-1: a multi-line string is drawn as a textarea, and an untouched one is never sent as an edit
+    const multi = aiRow({ id: 'm1', args: { note: 'Leak under sink\nTenant home after 5', amount: 1200 } });
+    t = makeWin({ respond: srv([multi]) });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    const ta = host.querySelector('[data-apfield="note"]');
+    eq(ta && ta.localName, 'textarea', 'a string with a line break gets a textarea');
+    eq(ta && ta.value, 'Leak under sink\nTenant home after 5', 'which keeps the line break');
+    eq(host.querySelector('[data-apfield="amount"]').localName, 'input', 'a number still gets an input');
+    host.querySelector('[data-apact="edit"]').click();
+    ta.value = 'Leak under sink\r\nTenant home after 5';     // what a browser may read back: CRLF, the same text
+    host.querySelector('[data-apfield="amount"]').value = '1300';
+    host.querySelector('[data-apact="approve"]').click(); await settle();
+    eq(t.calls.filter((c) => c.m === 'POST')[0].b, { edits: { amount: 1300 }, acks: [] }, 'only the field the person changed is sent');
+    t = makeWin({ respond: srv([multi]) });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    host.querySelector('[data-apact="edit"]').click();
+    host.querySelector('[data-apfield="note"]').value = 'Leak under sink\nTenant home after 6';
+    host.querySelector('[data-apact="approve"]').click(); await settle();
+    eq(t.calls.filter((c) => c.m === 'POST')[0].b, { edits: { note: 'Leak under sink\nTenant home after 6' }, acks: [] }, 'a real change to the text is sent, line break kept');
+    const lead = aiRow({ id: 'm2', args: { note: '\nStarts with a break' } });
+    t = makeWin({ respond: srv([lead]) });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    host.querySelector('[data-apact="edit"]').click();
+    host.querySelector('[data-apfield="note"]').value = 'Starts with a break';   // the HTML parser drops a leading break
+    host.querySelector('[data-apact="approve"]').click(); await settle();
+    eq(t.calls.filter((c) => c.m === 'POST')[0].b, { edits: null, acks: [] }, 'the leading break the parser drops is not an edit');
+
+    // RC-2: Quinn's tile shows only admin records; other employees' drafts are pointed at the Employees screen
+    const m = makeWin({ quinn: false });
+    const posts = [];
+    m.win.parent = { postMessage(msg, origin) { posts.push({ msg, origin }); } };
+    m.win.flQuinn = {
+      employees: () => Promise.resolve({ ok: true, status: 200, data: [{ key: 'quinn', hired: true }] }),
+      pending: () => Promise.resolve({ ok: true, status: 200, data: [quinnRow(), fact, aiRow({ id: 'l1', tool: 'propose_document_link', args: { document_id: 'd1' } })] }),
+      approve: () => Promise.resolve({ ok: true, status: 200, data: {} }),
+    };
+    vm.runInContext(QUINN, m.win, { filename: 'quinn.js' });
+    const mh = m.doc.getElementById('q');
+    m.win.FLQuinn.mount(mh, {});
+    await settle();
+    eq(mh.querySelectorAll('[data-qcard]').length, 1, 'only the admin record is drawn as a Quinn card');
+    ok(!/roof was replaced/.test(text(mh)) && !/create a <b>undefined<\/b>|create a undefined/.test(text(mh)), 'the memory note is not drawn as an admin card');
+    ok(/2 other drafts wait on the Employees screen\./.test(text(mh)), 'the tile says where the other drafts are: ' + text(mh).slice(-120));
+    mh.querySelector('[data-qelsewhere] [data-qopen]').click();
+    eq(posts.map((x) => x.msg), [{ type: 'tcc:open-layer', layer: 'employees' }], 'and opens the Employees screen');
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL: ' + (e && e.stack || e)); process.exit(1); });

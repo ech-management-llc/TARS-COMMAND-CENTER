@@ -52,6 +52,9 @@
     'document-navigator': 'Document Navigator', calendar: 'Calendar' };
   var CAL_SOURCE_PERSON = { calendar: 'a person on the Calendar screen' };
   var TOOL_ADMIN = 'propose_admin_record', TOOL_LINK = 'propose_document_link';
+  // The server takes a memory note as written or not at all (ai_fact_committer refuses any edit at approval with 422),
+  // so its card offers no Edit, the same as a document link.
+  var TOOL_FACT = 'remember_fact';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -306,6 +309,13 @@
     if (k.charAt(0) === '_' || /_id$/.test(k)) return false;
     return typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v));
   }
+  function multiLine(s) { return /[\r\n]/.test(s) || s.length > 160; }
+  // What a control reads back for a string it was drawn with: browsers turn CRLF into LF, and the HTML parser drops one
+  // line break right after <textarea>. A value that differs only that way was not touched by the person.
+  function sameText(typed, orig) {
+    var a = String(typed).replace(/\r\n?/g, '\n'), b = String(orig).replace(/\r\n?/g, '\n');
+    return a === b || (b.charAt(0) === '\n' && a === b.slice(1));
+  }
   function btn(act, id, label, extra) {
     return '<button type="button" class="ap-btn ap-' + esc(act) + '" data-apact="' + esc(act) + '" data-apid="' + esc(id) + '"' + (extra || '') + '>' + esc(label) + '</button>';
   }
@@ -340,9 +350,12 @@
         return '<div class="ap-f"><span class="ap-k">' + esc(words(k)) + '</span><span class="ap-v">' + esc(v) + ' <span class="small dim">(cannot be changed here)</span></span></div>';
       }
       var type = typeof v;
+      // A single-line input drops line breaks from its value, so a multi-line (or long) string is drawn as a textarea.
       var input = type === 'boolean'
         ? '<input type="checkbox" data-apfield="' + esc(k) + '" data-aptype="boolean"' + (v ? ' checked' : '') + '>'
-        : '<input class="ap-in" data-apfield="' + esc(k) + '" data-aptype="' + esc(type) + '" value="' + esc(v) + '">';
+        : (type === 'string' && multiLine(v))
+          ? '<textarea class="ap-in" rows="4" data-apfield="' + esc(k) + '" data-aptype="string">' + esc(v) + '</textarea>'
+          : '<input class="ap-in" data-apfield="' + esc(k) + '" data-aptype="' + esc(type) + '" value="' + esc(v) + '">';
       return '<label class="ap-f"><span class="ap-k">' + esc(words(k)) + '</span>' + input + '</label>';
     }).join('') + '<div class="small dim">The server checks every change again before anything is saved.</div></div>';
   }
@@ -405,7 +418,7 @@
         '<div class="ap-btns">' + (item.tile ? openBtn(item.tile, 'Open ' + tileName(item.tile)) : '') + btn('reject', id, 'Turn down') + '</div>';
     }
     var locked = item.sensitive_fields.length ? ' disabled' : '';
-    var canEdit = item.tool !== TOOL_LINK;
+    var canEdit = item.tool !== TOOL_LINK && item.tool !== TOOL_FACT;
     return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') +
       '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
   }
@@ -504,6 +517,7 @@
         if (t === 'boolean') v = !!inp.checked;
         else if (t === 'number') { v = Number(inp.value); if (inp.value === '' || !isFinite(v)) v = inp.value; }
         else v = inp.value;
+        if (typeof v === 'string' && typeof item.args[k] === 'string' && sameText(v, item.args[k])) return;
         if (v !== item.args[k]) { edits[k] = v; n++; }
       });
       return n ? edits : null;
