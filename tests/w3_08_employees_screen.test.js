@@ -111,7 +111,7 @@ function server(opts) {
     ok(/Nothing is billed, billing for employees is not turned on\./.test(text(doc.getElementById('ai-staff'))), 'the billing sentence stays');
     const srcs = [], re = /<script\b[^>]*\bsrc="([^"]+)"/g; let m;
     while ((m = re.exec(HTML))) srcs.push(m[1]);
-    eq(srcs.map((s) => s.split('?')[0].replace('../../../shared/', '')), ['fl-auth.js', 'fl-api.js', 'fl-state.js', 'fl-calendar-logic.js', 'quinn.js', 'fl-approvals.js', 'fl-labels.js', 'fl-linked-docs.js', 'fl-records-tile.js', './people.js', 'fl-tile-settings.js'], 'shared script order');
+    eq(srcs.map((s) => s.split('?')[0].replace('../../../shared/', '')), ['fl-auth.js', 'fl-api.js', 'fl-state.js', 'fl-calendar-logic.js', 'quinn.js', 'fl-approvals.js', 'fl-access.js', 'fl-labels.js', 'fl-linked-docs.js', 'fl-records-tile.js', './people.js', 'fl-tile-settings.js'], 'shared script order');
     const cal = read('layers/calendar/artifact/index.html');
     const stamp = (cal.match(/fl-api\.js\?v=([\w-]+)/) || [])[1];
     ok(!!stamp && srcs.every((s) => s.split('?v=')[1] === stamp), 'every ?v= is the current stamp (' + stamp + ')');

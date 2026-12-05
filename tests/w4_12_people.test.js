@@ -261,6 +261,34 @@ function load(opts) {
     ok(/Save failed/.test(text(W.doc.getElementById('rec-msg'))), 'and says it failed');
   }
 
+  section('6. the empty People list takes the access-checked path (fl-access.js is on the page)');
+  {
+    const html = read('layers/employees/artifact/index.html');
+    const at = (f) => html.indexOf('shared/' + f + '?v=');
+    ok(at('fl-access.js') > 0 && at('fl-access.js') < at('fl-records-tile.js'), 'the Employees page loads fl-access.js before fl-records-tile.js');
+  }
+  {
+    let reads = 0;
+    const W = load({
+      realTile: true,
+      kinds: VOCAB([KIND_ROW()]),
+      before: (win, run) => {
+        win.flRecords = { listX: () => Promise.resolve({ ok: true, status: 200, data: [] }), create: () => Promise.resolve(null), del: () => Promise.resolve(null) };
+        win.flEntities = { list: () => Promise.resolve([]) };
+        win.flLinkedDocs = { mountStrip: () => ({ reload() {} }) };
+        win.flAccess = { read: () => { reads++; return Promise.resolve({ kind: 'none' }); } };
+        run(LABELS_SRC, 'fl-labels.js');
+        run(TILE_SRC, 'fl-records-tile.js');
+      },
+    });
+    await settle();
+    const empty = text(W.doc.querySelector('#rec-list .rec-empty'));
+    ok(reads >= 1, 'the empty list asks fl-access what this person can see');
+    ok(empty.indexOf("You don't have access to any companies yet.") >= 0 && empty.indexOf('Ask the owner of this account to give you access.') >= 0,
+      'a person given no company sees the frozen no-access wording (got ' + JSON.stringify(empty) + ')');
+    ok(empty.indexOf('let TARS gather them') < 0, 'and not the setup sentence');
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
