@@ -10,6 +10,12 @@
         by hashing every word in the repo, so they were a public list after all. The word check runs
         only when FL_PURGE_WORDS_FILE names a private file (one word per line) kept OUTSIDE this
         repo; without it the word check is reported as skipped and the structural checks still run.
+        CI (NP-1): board-checks.yml writes that file from the optional repository secret FL_PURGE_WORDS
+        before npm test, so CI runs the word check once the owner sets the secret (and
+        tests/w1_08_ci.test.js proves the check bites and never prints a word). Known limit: the
+        structural company-name checks in calendar_logic and w2_10_rent_roll ("<Name> LLC|Inc|Bank|
+        Credit Union") cannot see a bare company acronym or a bank brand written without a suffix;
+        only this word check catches those, so without the secret CI does not.
      2. no sample rows that create real records — the Deal Finder has no sample candidates with
         Analyze buttons, the Deal Decider has no "Load sample", and no tile fetches a sample reno
         estimate, a sample takeoff, a sample inbox or sample companies.
@@ -39,7 +45,10 @@ const tick = () => new Promise(r => setImmediate(r));
 const TILES = ['deal-analyzer', 'deal-finder', 'deal-screener', 'compliance', 'build-renovate', 'inbox',
   'lender-packet', 'sign', 'business-plan', 'entities',
   // wave 2a fix round (B2, PG1, PG5, PG8): the tiles that still carried first-customer rows or examples
-  'sell-exit', 'taxes', 'rent-roll', 'calendar', 'accounts-banking', 'loans-lenders'];
+  'sell-exit', 'taxes', 'rent-roll', 'calendar', 'accounts-banking', 'loans-lenders',
+  // wave 2b fix round (RP-03): every page wave 2b added or rebuilt
+  'resources', 'system', 'capital-rules', 'financials', 'feedback', 'watchlist', 'recurring', 'portfolio-facts',
+  'personal-information', 'market-catalog', 'market-info', 'vendors-professionals', 'tenant-portal'];
 const ART = (t) => 'layers/' + t + '/artifact/index.html';
 
 // ── 1. purge guard ──────────────────────────────────────────────────
@@ -55,17 +64,34 @@ function structuralHits(text) {
     .filter(h => !PLACEHOLDERS.has(h.trim()));
 }
 // Private word list (never committed): FL_PURGE_WORDS_FILE=<path outside this repo>, one word per line.
-let WORDS = null;
-if (process.env.FL_PURGE_WORDS_FILE) {
-  WORDS = new Set(fs.readFileSync(process.env.FL_PURGE_WORDS_FILE, 'utf8').split(/\r?\n/)
-    .map(w => w.trim().toLowerCase()).filter(w => w && !w.startsWith('#')));
+// A line may hold more than one word (a two-word name): it is matched as those words in a row, whatever
+// spaces, line breaks or punctuation sit between them in the text (RC2-B1: such a line used to match nothing).
+function wordList(lines) {
+  const list = { single: new Set(), multi: [] };
+  lines.forEach(function (l) {
+    const w = l.trim().toLowerCase();
+    if (!w || w.startsWith('#')) return;
+    const parts = w.split(/[^a-z0-9]+/).filter(Boolean);
+    if (parts.length === 1) list.single.add(parts[0]);
+    else if (parts.length > 1) list.multi.push(' ' + parts.join(' ') + ' ');
+  });
+  return list;
 }
-function wordHits(text) {
-  if (!WORDS) return [];
+function hitsIn(list, text) {
+  const tokens = String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const hits = new Set();
-  String(text).toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && WORDS.has(w)) hits.add(w); });
+  tokens.forEach(function (w) { if (list.single.has(w)) hits.add(w); });
+  if (list.multi.length) {
+    const joined = ' ' + tokens.join(' ') + ' ';
+    list.multi.forEach(function (p) { if (joined.indexOf(p) >= 0) hits.add(p.trim()); });
+  }
   return Array.from(hits);
 }
+let WORDS = null;
+if (process.env.FL_PURGE_WORDS_FILE) {
+  WORDS = wordList(fs.readFileSync(process.env.FL_PURGE_WORDS_FILE, 'utf8').split(/\r?\n/));
+}
+function wordHits(text) { return WORDS ? hitsIn(WORDS, text) : []; }
 // Two deliberate, invisible-to-customers exceptions, cut out before the scan:
 //  - the Deal Decider's existing browser storage key (renaming it would lose every saved draft);
 //  - the earlier default owner name in fl-tile-settings.js, kept ONLY so saved settings are not lost.
@@ -77,12 +103,24 @@ ok(structuralHits('see 12 Oak St or 40 Elm · Rivergate, call 555-201-0199').len
    structuralHits('enter 123 Main St here; 12 units at $400').length === 0,
   'the structural guard can fail (planted address, town line and phone are caught; the placeholder is not)');
 ok(!/[0-9a-f]{16}","[0-9a-f]{16}/.test(read('tests/w1_14_identity_purge.test.js')), 'no hashed word list ships in this public test');
+{
+  // RC2-B1: a two-word line in the list matches those words in a row (made-up words only)
+  const L = wordList(['Zorbo', '  Quell  Vantry ', '# a comment', '']);
+  eq(hitsIn(L, 'Call QUELL\n  vantry today').length, 1, 'a two-word entry matches across any spacing and case');
+  eq(hitsIn(L, 'the quell-vantry file').length, 1, 'and across punctuation');
+  eq(hitsIn(L, 'quell and vantry, apart').length, 0, 'the two words apart are not a hit');
+  eq(hitsIn(L, 'quellvantry, quell vantryx').length, 0, 'nor run together or inside a longer word');
+  eq(hitsIn(L, 'zorbo').length, 1, 'a one-word entry still matches');
+}
 const SCANNED = TILES.map(ART)
   .concat(TILES.filter(t => exists('layers/' + t + '/learning/EMPLOYEE.md')).map(t => 'layers/' + t + '/learning/EMPLOYEE.md'))
   .concat(['config/tenant.json', 'shared/fl-tile-settings.js'])
   .concat(['agents.js', 'shared/fl-text-tars.js', 'onboarding/index.html'])   // B2
+  .concat(['fl-api-calendar', 'fl-api-deals', 'fl-api-feedback', 'fl-api-financials', 'fl-api-market', 'fl-api-overview',
+    'fl-brief-router', 'fl-calendar-logic', 'fl-deals-list', 'fl-labels', 'fl-lender-packet', 'fl-records-tile',
+    'fl-rent-roll'].map(f => 'shared/' + f + '.js'))   // wave 2b fix round (RP-03): the shared files wave 2b added or changed
   .concat(['STUB_CONNECTIONS', 'STUB_PERMITS', 'STUB_MATERIALS', 'STUB_DOCUMENTS', 'STUB_PROPERTIES',
-    'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS', 'STUB_CAPITAL_PROFILES',
+    'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS',
     'STUB_RENT_ROLL', 'STUB_DEADLINES', 'STUB_WORKORDERS', 'STUB_GOALS', 'STUB_INSURANCE', 'STUB_RECURRING'].map(f => 'data/' + f + '.json'));
 SCANNED.forEach(function (rel) {
   const text = scrub(read(rel));
@@ -185,7 +223,9 @@ const legacyMatch = /LEGACY_DEFAULT_OWNERS = (\[[^\]]*\])/.exec(TS_SRC);
 const LEGACY = legacyMatch ? vm.runInNewContext(legacyMatch[1]) : [];
 ok(LEGACY.length === 1, 'one earlier default owner name is kept for reading old settings');
 eq(SETCFG.default_owner, 'Your company (self-managed)', 'the settings file names a generic default owner');
-eq(JSON.parse(read('data/STUB_CAPITAL_PROFILES.json')).default_owner, 'Your company (self-managed)', 'the capital profiles name the same default owner');
+// W2-18 (wave 2b): the Financial Dashboard reads the account's thresholds from the API, so the static
+// capital-profiles file is gone and must not come back
+ok(!exists('data/STUB_CAPITAL_PROFILES.json'), 'the static capital-profiles file is gone (W2-18 reads the thresholds from the API)');
 ok(!/data-fls="demo"|demo: employee/.test(TS_SRC), 'the demo toggle is gone');
 
 class FakeStorage {
@@ -293,7 +333,13 @@ async function mountSettings(storage, opts) {
       ok(!/\$\s?\d/.test(page.replace(/<script[\s\S]*?<\/script>/g, '')), t + ': no dollar figures in the page');
       ok(!/PREVIEW|illustrative|Sample data\./.test(page), t + ': no "sample data" preview figures');
     });
-    ok(/id="rr-opacct">not connected yet</.test(read(ART('rent-roll'))), 'Rent Roll: the operating account says it is not connected (PG5)');
+    // W2-10 (wave 2b) rebuilt Rent Roll on GET /api/rent-roll and removed the operating-account line
+    // altogether; the PG5 rule still holds: the page names no bank, and if the line ever returns it
+    // must say "not connected yet" rather than a guessed account.
+    {
+      const rr = read(ART('rent-roll'));
+      ok(!/id="rr-opacct"/.test(rr) || /id="rr-opacct">not connected yet</.test(rr), 'Rent Roll: no operating account is named (PG5)');
+    }
     // PG2: the private boot file is not in the public repo, and no real-looking address is either
     ok(!exists('TARS_BOOT_COMMAND.txt'), 'the private boot file is not in the public board repo');
     const files = [];

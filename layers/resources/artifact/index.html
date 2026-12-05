@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resources — Foundation Layer Command Center</title>
+<link rel="stylesheet" href="../../../artifact.css">
+</head>
+<body>
+<div class="art-wrap">
+  <div id="res-gate" class="card" style="display:none"></div>
+  <div id="rec-root"></div>
+</div>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-labels.js?v=20261205b"></script>
+<script src="../../../shared/fl-records-tile.js?v=20261205b"></script>
+<script>
+  /* W2-38 Resources screen: the 'online_account' record kind on the shared records renderer. The kind arrives with a
+     database update (patch 062); until it is applied the screen says so instead of showing a form that cannot save. */
+  var RESOURCES = {
+    kind: 'online_account',
+    title: 'Resources',
+    icon: '🗂️',
+    labelLabel: 'Portal or service',
+    entityLink: true,
+    retentionDefault: null,
+    blurb: 'Your outside accounts: utility portals, insurance and lender logins, software. Write down <b>who holds each login ' +
+           'and where it is kept</b>, never the password itself. FL refuses password, PIN, key and token fields, and keeps only ' +
+           'the last 4 digits of an account number. <b>Anything blank stays unknown.</b>',
+    fields: [
+      { key: 'url', label: 'Website', type: 'text', ph: 'the sign-in page address' },
+      { key: 'account_last4', label: 'Account number, last 4', type: 'text', ph: '•••• 1234', digits: 4,
+        why: 'the full account number does not belong here' },
+      { key: 'login_holder', label: 'Who holds the login', type: 'text', ph: 'a name or a role' },
+      { key: 'login_location', label: 'Where the login is kept', type: 'text', ph: 'in a password manager · in the office binder' },
+      { key: 'contact', label: 'Support contact', type: 'text', ph: 'phone or email for help' }
+    ]
+  };
+
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+
+  function gate(title, text){
+    var box=document.getElementById('res-gate');
+    box.style.display='block';
+    box.innerHTML='<div class="art-head">'+esc(RESOURCES.icon)+' '+esc(RESOURCES.title)+'</div>'+
+      '<div class="section-label">'+esc(title)+'</div><div class="small">'+esc(text)+'</div>';
+  }
+
+  function mountRecords(){ try{ FLRecordsTile.mount(RESOURCES); }catch(e){} }
+
+  // Is the kind live? GET /api/admin-records/kinds lists every approved kind (W2-36).
+  function start(){
+    var api=window.flApi;
+    if(!(api && api.authed && api.authed() && typeof api.callX==='function')){ mountRecords(); return; }   // the renderer shows sign-in
+    api.callX('GET','/api/admin-records/kinds').then(function(res){
+      if(res && res.ok && res.data && Array.isArray(res.data.kinds)){
+        var live=res.data.kinds.some(function(k){ return k && k.kind===RESOURCES.kind; });
+        if(live){ mountRecords(); return; }
+        gate('NOT SWITCHED ON YET', 'Resources needs a database update that has not been applied yet, so nothing can be saved here. '+
+          'Nothing is lost: once the update is in, this screen opens with an empty list ready for your accounts.');
+        return;
+      }
+      if(res && res.status===401){ mountRecords(); return; }   // signed out: the renderer explains
+      if(res && res.status===404){
+        gate('NOT SWITCHED ON YET', 'Resources is not on this server yet, so nothing can be saved here.');
+        return;
+      }
+      gate('COULD NOT CHECK', 'Couldn’t reach the server to check whether Resources is switched on. Reload in a moment.');
+    });
+  }
+  start();
+</script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
+<script>try{ FLSettings.mount({tileId:'resources'}); }catch(e){}</script>
+</body>
+</html>

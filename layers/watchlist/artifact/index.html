@@ -5,117 +5,115 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Capital Rules Watchlist — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .wl-row{background:var(--surf2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:7px 0}
+  .wl-top{font-size:12.5px;margin-bottom:3px}
+  .wl-line{margin-top:2px}
+  .wl-fix{margin-top:5px}
+  .wl-note{margin-top:8px}
+  .wl-sum{font-size:13px}
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🚩 Capital Rules Watchlist</div>
 
   <div class="preview-banner">
-    <b>PREVIEW — per-property gate scan.</b> LTV and per-door are scored live from the shared property record (<button class="xref" type="button" data-flopen="property-file" title="Open Property File">Property File</button>); the other four of the six Capital Gates need live market + Plaid data and read UNKNOWN until then — never a faked PASS. Portfolio-level PASS/FAIL stays UNKNOWN until Plaid production.
-    <div class="wire-note" style="margin-top:8px">Thresholds follow Margo's <button class="xref" type="button" data-flopen="financials" title="Open Financials — covenant thresholds">Financials</button> covenant knobs (LTV ≤ <b id="thr-ltv">65</b>% · per-door ≥ $<b id="thr-pd">300</b>). These are the portfolio <b>covenant floors</b> — distinct by design from the Deal Decider's tighter deal <b>targets</b> (≤ 50% / ≥ 1.8×). Don't unify them.</div>
+    <b>Everything outside the capital rules, or that can't be measured yet, worst first.</b>
+    Worked out by the server from the same figures as Financial Health, so the two never disagree. A rule the server can't measure is listed with what is missing and where to fix it, never shown as passing.
+    <div class="wire-note" style="margin-top:8px">The lines come from <button class="xref" type="button" data-open="capital-rules" title="Open Financial Health">Financial Health</button>: your account's own lines when it has set them, the standard ones otherwise.</div>
   </div>
 
-  <div class="section-label" style="margin:4px 0 8px">SIX CAPITAL GATES</div>
-  <div class="ruleg" id="gates"></div>
+  <div class="card" id="wl-state" style="display:none"></div>
 
-  <div class="card flush" data-view-section="watchlist" style="margin-top:12px">
-    <div class="section-label" style="margin-bottom:6px">PER-PROPERTY WATCHLIST</div>
-    <table>
-      <thead><tr><th>PROPERTY</th><th>LTV</th><th>PER-DOOR / mo</th><th>STATUS</th></tr></thead>
-      <tbody id="wl-rows"></tbody>
-    </table>
-    <div class="small dim" style="margin-top:8px">Flagged rows breach a live covenant gate — tap a flag to open the source tile. Sample property data until the connector phase.</div>
+  <div class="card" data-view-section="watchlist">
+    <div class="row-sb">
+      <div id="wl-summary" class="small muted">Checking with the server…</div>
+      <button type="button" class="xref" id="wl-refresh" hidden>Check again</button>
+    </div>
   </div>
 
+  <div id="wl-groups" data-view-section="watchlist"></div>
 </div>
 
-<!-- shared scripts BEFORE the tile script (TD-264): the fetch callback that calls thresholds() can run while a
-     later blocking script include is still downloading, and would then scan without FLState's account suffix -->
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-api-overview.js?v=20261205b"></script>
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  function money(n){ if(n==null||isNaN(n)) return '—'; return '$'+Number(n).toLocaleString('en-US'); }
-  function xref(label,id){ return '<button class="xref" type="button" data-flopen="'+esc(id)+'" title="Open '+esc(label)+'">'+esc(label)+'</button>'; }
+/* WATCHLIST SCREEN (W2-01). One read, GET /api/watchlist, drawn grouped: whole portfolio, by company, by
+   property, deals. The server bands every entry from the dashboard's own math; nothing here re-derives a line
+   or reads a threshold from the browser. Signed out, refused, unreachable and "needs a database update" each say
+   so in plain words, and draw no list. An answer with no company in view also reads GET /api/me, to say which of
+   "you were given no company" and "there are none yet" fits. */
+(function(){
+  'use strict';
+  var O = window.flOverview, esc = O.esc, LOADING = false;
+  function $(id){ return document.getElementById(id); }
+  function signedIn(){ try{ return !!(window.flApi && flApi.authed && flApi.authed()); }catch(e){ return false; } }
+  function flOpen(id){
+    try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){}
+  }
+  function showState(text){ var el=$('wl-state'); el.textContent = text || ''; el.style.display = text ? '' : 'none'; }
 
-  // Portfolio COVENANT thresholds, read from Margo's Financials knobs (localStorage), else doctrine defaults.
-  // NOTE: covenant floors (LTV <= 65 / per-door >= 300) are intentionally LOOSER than the Deal Decider's deal
-  // TARGETS (<= 50 / >= 1.8x). Two threshold sets coexist BY DESIGN (TD-099) — do not unify.
-  function thresholds(){
-    var ltv=65, pd=300;
-    try{
-      // TD-264: the knobs are keyed by account ('...::<owner>::<account>'); read only this person's
-      var sfx=(window.FLState&&FLState.suffix) ? FLState.suffix() : '';
-      for(var i=0;i<localStorage.length;i++){
-        var k=localStorage.key(i);
-        if(k && k.indexOf('tcc_tile_settings::financials::')===0 && (!sfx || k.slice(-sfx.length)===sfx)){
-          var v=JSON.parse(localStorage.getItem(k)||'null');
-          if(v&&v.values){ if(v.values.ltv_max!=null) ltv=Number(v.values.ltv_max); if(v.values.per_door_floor!=null) pd=Number(v.values.per_door_floor); break; }
-        }
+  function load(){
+    if(LOADING) return Promise.resolve();
+    if(!signedIn()){
+      showState('Sign in to see the watchlist. Nothing is shown until you do.');
+      $('wl-summary').textContent = ''; $('wl-groups').innerHTML = ''; $('wl-refresh').hidden = true;
+      return Promise.resolve();
+    }
+    LOADING = true;
+    $('wl-summary').textContent = 'Checking with the server…';
+    return O.watchlist().then(function(r){
+      LOADING = false;
+      $('wl-refresh').hidden = false;
+      if(!(r && r.ok && r.data)){
+        showState(O.errorWords(r, 'the watchlist'));
+        $('wl-summary').textContent = ''; $('wl-groups').innerHTML = '';
+        return;
       }
-    }catch(e){}
-    return {ltv:ltv, pd:pd};
-  }
-
-  var PROPS=[];
-  function gateCard(name,state,val,sub){
-    var cls=state==='RED'?'rr':(state==='GREEN'?'rg':'');
-    return '<div class="rule '+cls+'"><div class="rn">'+esc(name)+'</div><div class="rv">'+esc(val)+'</div><div class="rt">'+esc(sub)+'</div></div>';
-  }
-
-  function render(){
-    var t=thresholds();
-    document.getElementById('thr-ltv').textContent=t.ltv;
-    document.getElementById('thr-pd').textContent=t.pd;
-    var overLtv = PROPS.filter(function(p){ return Number(p.ltv_pct) > t.ltv; });
-    var underPd = PROPS.filter(function(p){ return Number(p.cash_flow_monthly) < t.pd; });
-
-    // Six Capital Gates — LTV + per-door live from property data; the rest need live market/Plaid data (honest UNKNOWN, never a faked PASS).
-    document.getElementById('gates').innerHTML=[
-      gateCard('Below replacement cost','UNKNOWN','—','pending cost data'),
-      gateCard('Below market value','UNKNOWN','—','pending market data'),
-      gateCard('Day-one cash flow','UNKNOWN','—','pending Plaid'),
-      gateCard('Per-door floor', underPd.length?'RED':'GREEN', underPd.length?String(underPd.length):'✓', underPd.length?(underPd.length+' below $'+t.pd):('all ≥ $'+t.pd)),
-      gateCard('DSCR ≥ 1.25×','UNKNOWN','—','pending Plaid'),
-      gateCard('LTV ceiling', overLtv.length?'RED':'GREEN', overLtv.length?String(overLtv.length):'✓', overLtv.length?(overLtv.length+' over '+t.ltv+'%'):('all ≤ '+t.ltv+'%'))
-    ].join('');
-
-    // Per-property watchlist
-    document.getElementById('wl-rows').innerHTML = PROPS.map(function(p){
-      var short=String(p.address||'').split(' · ')[0];
-      var ltvBad = Number(p.ltv_pct) > t.ltv;
-      var pdBad  = Number(p.cash_flow_monthly) < t.pd;
-      var reasons=[];
-      if(ltvBad) reasons.push('LTV '+esc(p.ltv_pct)+'% > '+t.ltv+'%');
-      if(pdBad)  reasons.push('per-door '+money(p.cash_flow_monthly)+' < '+money(t.pd)+(/vacant/i.test(p.status||'')?' (vacant make-ready)':''));
-      var ltvCell='<span class="tag '+(ltvBad?'b-red':'b-green')+'">'+esc(p.ltv_pct)+'%</span>';
-      var pdCell ='<span class="tag '+(pdBad?'b-red':'b-green')+'">'+money(p.cash_flow_monthly)+'</span>';
-      var statusCell = (ltvBad||pdBad)
-        ? '<button class="xref" type="button" data-flopen="'+(pdBad&&!ltvBad?'maintenance':'financials')+'" title="Open the source tile"><span class="tag b-red">'+esc(reasons.join(' · '))+' ↗</span></button>'
-        : '<span class="tag b-green">within gates</span>';
-      return '<tr><td>'+xref(short,'property-file')+'</td><td>'+ltvCell+'</td><td>'+pdCell+'</td><td>'+statusCell+'</td></tr>';
-    }).join('');
-  }
-
-  // Delegated cross-tile nav — addEventListener + data-attrs only (TD-096-safe; no inline onclick / JSON.stringify).
-  document.addEventListener('click', function(e){
-    var t=e.target.closest && e.target.closest('[data-flopen]');
-    if(t) flOpen(t.getAttribute('data-flopen'));
-  });
-  // Live re-score when Margo's covenant knob changes in the Financials tile (storage fires across same-origin iframes).
-  window.addEventListener('storage', function(e){ if(e.key && e.key.indexOf('tcc_tile_settings::financials::')===0 && PROPS.length) render(); });
-
-  fetch('../../../data/STUB_PROPERTIES.json',{cache:'no-store'})
-    .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-    .then(function(d){ PROPS=d.properties||[]; if(!PROPS.length) throw 0; render(); })
-    .catch(function(){
-      document.getElementById('gates').innerHTML='<div class="muted small">No properties yet. Add one in Properties and its checks appear here.</div>';
-      document.getElementById('wl-rows').innerHTML='';
+      showState('');
+      // no company in view: who is asking decides the words (GET /api/me, read only then)
+      return O.whoFor(r.data).then(function(who){
+        var out = O.renderWatchlist(r.data, who);
+        $('wl-summary').innerHTML = out.summary;
+        $('wl-groups').innerHTML = out.body;
+        applyViewCfg(viewOps);
+      });
     });
+  }
+  window.__wlLoad = load;   // for the board test
+
+  document.addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target : null; if(!t) return;
+    var o = t.closest('[data-open]');
+    if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-open')); return; }
+    if(t.closest('#wl-refresh')){ ev.preventDefault(); load(); }
+  });
+
+  // In-tile view config from the core: show/hide sections. Never touches data.
+  var viewOps = [];
+  function applyViewCfg(ops){
+    viewOps = ops || [];
+    document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
+    viewOps.forEach(function(op){
+      if(op && op.target_type==='section'){
+        document.querySelectorAll('[data-view-section]').forEach(function(el){
+          if(el.getAttribute('data-view-section')===op.target) el.style.display = (op.type==='remove') ? 'none' : '';
+        });
+      }
+    });
+  }
+  window.addEventListener('message', function(e){
+    if(!e || e.origin !== location.origin) return;
+    var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
+  });
+  try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
+
+  load();
+})();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
-<script>FLSettings.mount({tileId:'watchlist'});</script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
+<script>try{ FLSettings.mount({tileId:'watchlist'}); }catch(e){}</script>
 </body>
 </html>

@@ -85,7 +85,7 @@ async function globalReply(text){
   if (window.flAgent && window.flAgent.authed && window.flAgent.authed()){
     let res = null;
     try { res = await flChat('all', text, liveContextHint()); } catch(e){ res = null; }
-    if (res && res.answer) return renderAgentAnswer(res);
+    if (res && res.answer){ draftsMade(res); return renderAgentAnswer(res); }
     // session died mid-use (token expired + refresh failed) -> prompt re-sign-in, not the stub
     if (window.flApi && flApi.authExpired && flApi.authExpired()){
       return 'Your session expired (sign-ins last about an hour). Sign in to the Command Center again to use the live advisor. <span style="color:var(--dim)">I won’t answer from stale data in the meantime.</span>';
@@ -146,13 +146,20 @@ function startHistory(scope, msgsEl){
 }
 function historyReady(scope){ return cappedHistory(hydrating[scope]); }
 
+// a chat turn that drafted something for approval tells the board, so the 'N to review' badge re-reads (app.js listens)
+function draftsMade(res){
+  if (!(res && Array.isArray(res.proposals) && res.proposals.length)) return;
+  try { window.dispatchEvent(new Event('tcc:approvals-changed')); } catch(e){}
+}
+
 // shared renderer for a live agent answer (tools_called + truncation note)
 function renderAgentAnswer(res){
   let out = formatAnswer(res.answer);
   const names = (res.tools_called||[]).map(function(t){return t.tool;})
     .filter(function(v,i,a){return a.indexOf(v)===i;});
   if (names.length) out += '<div class="memline" style="margin-top:8px"><span class="pulse"></span> read live: '+esc(names.join(', '))+'</div>';
-  if (res.truncated) out += '<div style="color:var(--dim);margin-top:6px;font-size:.85em">(Stopped at this request\'s budget — ask something narrower and I\'ll finish.)</div>';
+  // a usage-cap refusal is not a per-request budget stop: the server's own answer says when to try again
+  if (res.truncated && res.truncation_reason !== 'usage_cap') out += '<div style="color:var(--dim);margin-top:6px;font-size:.85em">(Stopped at this request\'s budget — ask something narrower and I\'ll finish.)</div>';
   return out;
 }
 
@@ -169,7 +176,7 @@ async function layerAgentReply(layer, emp, text){
   if (window.flAgent && window.flAgent.authed && window.flAgent.authed()){
     let res = null;
     try { res = await flChat(layer.id, text, layerHint(layer, emp)); } catch(e){ res = null; }
-    if (res && res.answer) return renderAgentAnswer(res);
+    if (res && res.answer){ draftsMade(res); return renderAgentAnswer(res); }
     if (window.flApi && flApi.authExpired && flApi.authExpired())
       return 'Your session expired (sign-ins last about an hour). Sign in to the Command Center again to use the live advisor. <span style="color:var(--dim)">I won’t answer from stale data in the meantime.</span>';
     // not signed in / API error / empty -> honest stub (no fabrication)

@@ -1,8 +1,8 @@
-# Grant — Lender liaison
+# Reed — Portfolio lead (Lender Packet)
 
-> Persistent memory + operating manual for the **Lender Packet** layer's employee. The live model loads this file as grounding so Grant keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Lender Packet** layer's employee. Its employee is Reed, the Portfolio lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `lender-packet`  ·  **Group:** financial  ·  **Avatar:** G
+- **Layer:** `lender-packet`  ·  **Group:** portfolio  ·  **Avatar:** R
 - **Tier:** L2
 
 ## Role & specialty
@@ -32,4 +32,4 @@ Email-to-lender is owner-gated.
 - Past packets sent
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

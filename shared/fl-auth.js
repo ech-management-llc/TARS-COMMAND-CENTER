@@ -51,7 +51,116 @@
 
   function configured() { return !!(CFG.url && CFG.anon); }
 
-  async function signIn(email, password) {
+  // Write a GoTrue session answer to storage: the ONE place a sign-in stores tokens (the password grant with no
+  // second factor, the two-step verify, and the enrolment verify all come through here).
+  function _storeSession(data, fallbackEmail) {
+    try {
+      localStorage.setItem('fl_auth_token', data.access_token || '');
+      if (data.refresh_token) localStorage.setItem('fl_auth_refresh', data.refresh_token);
+      localStorage.setItem('fl_auth_exp', String(Date.now() + ((data.expires_in || 3600) * 1000)));
+      localStorage.setItem('fl_auth_email', (data.user && data.user.email) || fallbackEmail || '');
+    } catch (e) {}
+    clearEnded();       // fresh session
+  }
+
+  // ── small GoTrue helpers (W3-11). Every call here goes to the sign-in service only, never to the FL API, so the
+  // FL API never sees a password, a two-step secret or a code. ──
+  function _esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function _headers(bearer) {
+    var h = { 'apikey': CFG.anon, 'Content-Type': 'application/json' };
+    if (bearer) h.Authorization = 'Bearer ' + bearer;
+    return h;
+  }
+  // { ok, status, data }. Throws only when the network itself fails (callers turn that into 'network').
+  async function _gotrue(method, path, bearer, body) {
+    var opt = { method: method, headers: _headers(bearer) };
+    if (body !== undefined) opt.body = JSON.stringify(body);
+    var res = await fetch(CFG.url + path, opt);
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }    // a 204 answer carries no body
+    return { ok: !!res.ok, status: res.status, data: (data && typeof data === 'object') ? data : {} };
+  }
+  function _errText(r) {
+    var d = r.data || {};
+    return String(d.msg || d.error_description || d.message || d.error || ('HTTP ' + r.status));
+  }
+  function _errCode(r) {
+    var d = r.data || {};
+    return String(d.error_code || d.code || d.error || '');
+  }
+  function _isReauth(r) {
+    return /reauthentication_needed|insufficient_aal/i.test(_errCode(r)) ||
+      /reauthenticat|insufficient_aal|\baal2\b/i.test(_errText(r));
+  }
+  // A token fresh enough to use: refreshed first when it is inside its last minute (through the one shared refresh).
+  async function _liveToken() {
+    if (needsRefresh()) { try { await refresh(); } catch (e) {} }
+    return token();
+  }
+  function _verifiedTotp(user) {
+    var f = (user && Array.isArray(user.factors)) ? user.factors : [];
+    return f.filter(function (x) { return x && x.factor_type === 'totp' && x.status === 'verified'; });
+  }
+  // Best effort: end a half-finished (password-only) session on the server, so a cancelled two-step sign-in leaves
+  // nothing usable behind. Not awaited; a failure changes nothing here.
+  function _revokeLocal(bearer) {
+    try {
+      var p = fetch(CFG.url + '/auth/v1/logout?scope=local', { method: 'POST', headers: _headers(bearer) });
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) {}
+  }
+
+  var WRONG_CODE = 'That code did not work. Check the time on your phone and try again.';
+  var CODE_NEEDED = 'Two-step code needed to finish signing in.';
+  var TOO_FAST = 'Too many tries. Wait a minute, then try again.';
+  var SIGN_IN_TOO_LONG = 'The sign-in took too long. Sign in again.';
+  var MAX_CODE_TRIES = 10;
+
+  // The two-step part of a sign-in. `first` is the password grant's answer (an aal1 session that is NOT stored).
+  // Each try takes a fresh challenge (a challenge is short-lived, and a wrong code may have spent it), asks the
+  // person for the code, and verifies it. Only the verify answer, an aal2 session, is ever stored.
+  async function _totpStep(first, emailAddr, factor, askCode) {
+    var aal1 = first.access_token || '';
+    var path = '/auth/v1/factors/' + encodeURIComponent(String(factor.id || ''));
+    var problem = '';
+    for (var attempt = 0; attempt < MAX_CODE_TRIES; attempt++) {
+      var ch;
+      try { ch = await _gotrue('POST', path + '/challenge', aal1, {}); }
+      catch (e) { _revokeLocal(aal1); return { error: 'Could not reach Supabase. Check your connection.' }; }
+      if (!ch.ok || !ch.data.id) {
+        _revokeLocal(aal1);
+        return { error: 'Could not start the two-step check (' + ch.status + '). Try signing in again.' };
+      }
+      var code = null;
+      try {
+        code = await askCode({ factor_id: factor.id, friendly_name: factor.friendly_name || '', attempt: attempt,
+                               error: problem, email: emailAddr });
+      } catch (e) { code = null; }
+      code = (code == null) ? '' : String(code).replace(/\s+/g, '');
+      if (!code) { _revokeLocal(aal1); return { error: CODE_NEEDED }; }
+      var v;
+      try { v = await _gotrue('POST', path + '/verify', aal1, { challenge_id: ch.data.id, code: code }); }
+      catch (e) { problem = 'Could not reach the sign-in service. Check your connection and try again.'; continue; }
+      if (v.ok && v.data.access_token) {
+        _storeSession(v.data, emailAddr);
+        return { user: v.data.user || first.user, access_token: v.data.access_token };
+      }
+      // Only 400/422 mean the code itself was refused. 429 is the service's rate limit (the code may have been
+      // right), and 401 means the half session has run out: it is ended, and the person signs in again.
+      if (v.status === 401) { _revokeLocal(aal1); return { error: SIGN_IN_TOO_LONG }; }
+      problem = (v.status === 400 || v.status === 422) ? WRONG_CODE
+        : v.status === 429 ? TOO_FAST
+        : 'The sign-in service did not answer (' + v.status + '). Try again.';
+    }
+    _revokeLocal(aal1);
+    return { error: 'Too many tries. Sign in again to get a fresh start.' };
+  }
+
+  async function signIn(email, password, opts) {
     if (!configured()) return { error: 'Auth is not configured.' };
     try {
       var res = await fetch(CFG.url + '/auth/v1/token?grant_type=password', {
@@ -63,13 +172,15 @@
       if (!res.ok) {
         return { error: data.error_description || data.msg || data.error || ('Sign-in failed (' + res.status + ')') };
       }
-      try {
-        localStorage.setItem('fl_auth_token', data.access_token || '');
-        if (data.refresh_token) localStorage.setItem('fl_auth_refresh', data.refresh_token);
-        localStorage.setItem('fl_auth_exp', String(Date.now() + ((data.expires_in || 3600) * 1000)));
-        localStorage.setItem('fl_auth_email', (data.user && data.user.email) || email);
-      } catch (e) {}
-      clearEnded();       // fresh session
+      // W3-11: an account with a VERIFIED authenticator factor gets a second step. The password grant's token is
+      // only aal1: it is held here, never written to storage, and replaced by the verify answer (aal2).
+      // Unverified factors (an enrolment never finished) are ignored, as GoTrue itself ignores them.
+      var totp = _verifiedTotp(data.user);
+      if (totp.length) {
+        var ask = (opts && typeof opts.askCode === 'function') ? opts.askCode : _askCodeModal;
+        return await _totpStep(data, email, totp[0], ask);
+      }
+      _storeSession(data, email);
       return { user: data.user, access_token: data.access_token };
     } catch (e) {
       return { error: 'Could not reach Supabase. Check your connection.' };
@@ -186,13 +297,259 @@
     }
   }
 
+  // ── self-service for the signed-in person (W3-11): change password, sign out everywhere, two-step sign-in.
+  // Every one talks to the sign-in service for the person's OWN account, never throws, and answers
+  // {error:'not_configured'} without config and {error:'network'} when the service cannot be reached. ──
+
+  // Same rule as reset-password/index.html: at least 8 characters, refused here with no request.
+  async function changePassword(newPw) {
+    try {
+      if (!configured()) return { error: 'not_configured' };
+      if (typeof newPw !== 'string' || newPw.length < 8) return { error: 'too_short' };
+      var tok = await _liveToken();
+      if (!tok) return { error: 'session_expired' };
+      var r;
+      try { r = await _gotrue('PUT', '/auth/v1/user', tok, { password: newPw }); }
+      catch (e) { return { error: 'network' }; }
+      if (r.ok) return { ok: true };
+      if (r.status === 401) return { error: 'session_expired' };
+      if (_isReauth(r)) return { error: 'reauth_needed' };
+      return { error: _esc(_errText(r)) };     // the server's own words, escaped for whoever shows them
+    } catch (e) { return { error: 'network' }; }
+  }
+
+  // Revoke every session of this account on the server, then ALWAYS end this browser's session, even when the
+  // server could not be reached. `revoked` says whether the server confirmed it. An access token already held by
+  // another device keeps working until it runs out (up to an hour); the page that calls this says so.
+  // The token goes through the one shared refresh first (a page left open past the hour holds an expired one), and a
+  // token the server still refuses is refreshed and tried once more. When nothing was revoked, `reason` says why:
+  // 'session_expired' (this browser's sign-in had already run out) or 'network' (the service could not be reached).
+  async function signOutAll() {
+    if (!configured()) return { error: 'not_configured' };
+    var revoked = false, reason = 'session_expired';
+    var LOGOUT = '/auth/v1/logout?scope=global';
+    try {
+      var tok = await _liveToken();
+      if (tok) {
+        var r = await _gotrue('POST', LOGOUT, tok);
+        var noVerdict = false;
+        if (r.status === 401) {
+          var again = false;
+          try { again = await refresh(); } catch (e) { again = false; }
+          var tok2 = token();
+          if (again && tok2 && tok2 !== tok) r = await _gotrue('POST', LOGOUT, tok2);
+          // The refresh failed but left the session in place (network, 429, 5xx): the sign-in service gave no
+          // verdict, so the session may well be alive. That is "could not be reached", not "already run out".
+          // Only a refresh that cleared the session (refresh token refused) proves it had run out.
+          else if (!again && tok2) noVerdict = true;
+        }
+        revoked = !!r.ok;
+        if (!revoked) {
+          reason = noVerdict ? 'network' : (r.status === 401 || r.status === 403) ? 'session_expired' : 'network';
+        }
+      }
+    } catch (e) { revoked = false; reason = 'network'; }
+    signOut();
+    return revoked ? { ok: true, revoked: true } : { ok: true, revoked: false, reason: reason };
+  }
+
+  async function _authed(method, path, body) {
+    if (!configured()) return { fail: { error: 'not_configured' } };
+    var tok = await _liveToken();
+    if (!tok) return { fail: { error: 'session_expired' } };
+    try { return { r: await _gotrue(method, path, tok, body), tok: tok }; }
+    catch (e) { return { fail: { error: 'network' } }; }
+  }
+
+  // [{id, friendly_name, status}] for the account's authenticator (TOTP) factors, verified or not.
+  async function listFactors() {
+    try {
+      var a = await _authed('GET', '/auth/v1/user');
+      if (a.fail) return a.fail;
+      if (a.r.status === 401) return { error: 'session_expired' };
+      if (!a.r.ok) return { error: _esc(_errText(a.r)) };
+      var f = Array.isArray(a.r.data.factors) ? a.r.data.factors : [];
+      return f.filter(function (x) { return x && x.factor_type === 'totp'; })
+        .map(function (x) {
+          return { id: String(x.id || ''), friendly_name: String(x.friendly_name || ''), status: String(x.status || '') };
+        });
+    } catch (e) { return { error: 'network' }; }
+  }
+
+  // Start an authenticator enrolment. The secret comes back to the caller to show once; it is never stored or
+  // logged here.
+  async function enroll(friendlyName) {
+    try {
+      var body = { factor_type: 'totp' };
+      if (friendlyName) body.friendly_name = String(friendlyName);
+      var a = await _authed('POST', '/auth/v1/factors', body);
+      if (a.fail) return a.fail;
+      var r = a.r;
+      if (r.ok) {
+        var t = r.data.totp || {};
+        return { id: String(r.data.id || ''), qr_code: String(t.qr_code || ''), secret: String(t.secret || ''),
+                 uri: String(t.uri || '') };
+      }
+      if (r.status === 401) return { error: 'session_expired' };
+      if (/not_enabled|disabled/i.test(_errCode(r)) || /disabled|not enabled/i.test(_errText(r))) {
+        return { error: 'not_enabled' };
+      }
+      if (_isReauth(r)) return { error: 'reauth_needed' };
+      return { error: _esc(_errText(r)) };
+    } catch (e) { return { error: 'network' }; }
+  }
+
+  // Finish an enrolment: challenge, then verify the person's first code. Success means the factor is verified and
+  // this browser now holds an aal2 session, stored exactly as a two-step sign-in stores it.
+  async function verifyEnroll(factorId, code) {
+    try {
+      code = (code == null) ? '' : String(code).replace(/\s+/g, '');
+      if (!code) return { error: 'code_needed' };
+      var path = '/auth/v1/factors/' + encodeURIComponent(String(factorId || ''));
+      var a = await _authed('POST', path + '/challenge', {});
+      if (a.fail) return a.fail;
+      if (a.r.status === 401) return { error: 'session_expired' };
+      if (!a.r.ok || !a.r.data.id) return { error: _esc(_errText(a.r)) };
+      var v;
+      try { v = await _gotrue('POST', path + '/verify', a.tok, { challenge_id: a.r.data.id, code: code }); }
+      catch (e) { return { error: 'network' }; }
+      if (v.ok && v.data.access_token) {
+        _storeSession(v.data, email());
+        return { ok: true };
+      }
+      if (v.status === 401) return { error: 'session_expired' };
+      if (v.status === 429) return { error: 'rate_limited' };
+      if (v.status === 400 || v.status === 422) return { error: 'wrong_code' };
+      return { error: _esc(_errText(v)) };
+    } catch (e) { return { error: 'network' }; }
+  }
+
+  async function unenroll(factorId) {
+    try {
+      var a = await _authed('DELETE', '/auth/v1/factors/' + encodeURIComponent(String(factorId || '')));
+      if (a.fail) return a.fail;
+      if (a.r.ok) return { ok: true };
+      if (a.r.status === 401) return { error: 'session_expired' };
+      if (_isReauth(a.r)) return { error: 'reauth_needed' };
+      return { error: _esc(_errText(a.r)) };
+    } catch (e) { return { error: 'network' }; }
+  }
+
+  // 'aal2' | 'aal1' | null, read from the stored token's payload. FOR DISPLAY ONLY: nothing is verified here and it
+  // never decides access (the server reads the verified token).
+  function aal() {
+    try {
+      var t = token();
+      if (!t) return null;
+      var part = String(t).split('.')[1];
+      if (!part) return null;
+      var b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var claims = JSON.parse(atob(b64));
+      var v = claims && claims.aal;
+      return v === 'aal2' ? 'aal2' : v === 'aal1' ? 'aal1' : null;
+    } catch (e) { return null; }
+  }
+
+  // Open the Account page (change password, sign out everywhere, two-step sign-in) in the top window.
+  function openSecurity() {
+    var url = _ROOT + 'account/';
+    try { window.top.location.href = url; return; } catch (e) {}
+    try { location.href = url; } catch (e) {}
+  }
+
   window.flAuth = {
     configured: configured, signIn: signIn, signOut: signOut, token: token, email: email,
     requestPasswordReset: requestPasswordReset,
     refresh: refresh, needsRefresh: needsRefresh, expired: expired,
     ended: ended, markEnded: markEnded,
     mountReportButton: function () { _mountReportButton(); },   // callable after in-window login
+    changePassword: changePassword, signOutAll: signOutAll, aal: aal, openSecurity: openSecurity,
+    mfa: { listFactors: listFactors, enroll: enroll, verifyEnroll: verifyEnroll, unenroll: unenroll },
   };
+
+  // ── the default two-step code prompt (W3-11) ──
+  // signIn asks for the authenticator code through opts.askCode when a caller gives one. Every existing caller (the
+  // board's sign-in, the create-account sign-in, the Sensitive Documents re-check) passes none and gets this
+  // self-styled modal, built the same way as the report-an-issue modal. It works in the top window and inside a
+  // tile's frame. Resolves the typed code, or null when the person cancels. Mounted once and reused.
+  var _askPending = null;
+  function _askCodeModal(state) {
+    return new Promise(function (resolve) {
+      try {
+        if (typeof document === 'undefined' || !document.body) { resolve(null); return; }
+        if (_askPending) { var prev = _askPending; _askPending = null; prev(null); }
+        var modal = document.getElementById('fl-mfa-modal');
+        if (!modal) {
+          var style = document.createElement('style');
+          style.id = 'fl-mfa-style';
+          style.textContent =
+            '#fl-mfa-modal{position:fixed;inset:0;z-index:2147483002;display:none;align-items:center;' +
+              'justify-content:center;background:rgba(0,0,0,.55)}' +
+            '#fl-mfa-modal.open{display:flex}' +
+            '#fl-mfa-card{background:#0f172a;color:#e5e7eb;border:1px solid rgba(148,163,184,.35);border-radius:14px;' +
+              'padding:18px;width:min(360px,92vw);box-shadow:0 12px 40px rgba(0,0,0,.5);' +
+              'font:14px system-ui,-apple-system,sans-serif}' +
+            '#fl-mfa-card h3{margin:0 0 6px;font-size:15px}' +
+            '#fl-mfa-card p{margin:0 0 10px;color:#9ca3af;font-size:13px}' +
+            '#fl-mfa-code{width:100%;box-sizing:border-box;background:#111827;color:#e5e7eb;letter-spacing:.3em;' +
+              'border:1px solid rgba(148,163,184,.35);border-radius:8px;padding:10px;font:600 18px system-ui;' +
+              'text-align:center}' +
+            '#fl-mfa-msg{margin-top:8px;font-size:12.5px;min-height:16px;color:#f87171}' +
+            '#fl-mfa-row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}' +
+            '#fl-mfa-row button{border-radius:8px;padding:8px 14px;font:600 13px system-ui;cursor:pointer;' +
+              'border:1px solid transparent}' +
+            '#fl-mfa-cancel{background:transparent;color:#9ca3af;border-color:rgba(148,163,184,.35)}' +
+            '#fl-mfa-verify{background:#2563eb;color:#fff}';
+          (document.head || document.body).appendChild(style);
+          modal = document.createElement('div');
+          modal.id = 'fl-mfa-modal';
+          modal.setAttribute('role', 'dialog');
+          modal.setAttribute('aria-modal', 'true');
+          modal.setAttribute('aria-labelledby', 'fl-mfa-title');
+          modal.innerHTML =
+            '<div id="fl-mfa-card">' +
+              '<h3 id="fl-mfa-title">Enter your authenticator code</h3>' +
+              '<p>Open the authenticator app on your phone and type the 6-digit code it shows for this account.</p>' +
+              '<input id="fl-mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" ' +
+                'aria-label="6-digit code">' +
+              '<div id="fl-mfa-msg" role="status"></div>' +
+              '<div id="fl-mfa-row">' +
+                '<button id="fl-mfa-cancel" type="button">Cancel</button>' +
+                '<button id="fl-mfa-verify" type="button">Verify</button>' +
+              '</div>' +
+            '</div>';
+          document.body.appendChild(modal);
+          var input = modal.querySelector('#fl-mfa-code');
+          var finish = function (val) {
+            modal.classList.remove('open');
+            var r = _askPending; _askPending = null;
+            if (r) r(val);
+          };
+          var submit = function () {
+            var v = String(input.value || '').replace(/\s+/g, '');
+            if (!/^\d{6}$/.test(v)) {
+              modal.querySelector('#fl-mfa-msg').textContent = 'Type the 6 digits from your authenticator app.';
+              return;
+            }
+            finish(v);
+          };
+          modal.querySelector('#fl-mfa-verify').addEventListener('click', submit);
+          modal.querySelector('#fl-mfa-cancel').addEventListener('click', function () { finish(null); });
+          input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') submit();
+            else if (e.key === 'Escape') finish(null);
+          });
+        }
+        _askPending = resolve;
+        var inp = modal.querySelector('#fl-mfa-code');
+        inp.value = '';
+        modal.querySelector('#fl-mfa-msg').textContent = (state && state.error) ? String(state.error) : '';
+        modal.classList.add('open');
+        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 30);
+      } catch (e) { _askPending = null; resolve(null); }
+    });
+  }
 
   // ── DEMO-ENVIRONMENT banner inside drill-in artifacts (Tier-2 backlog #1) ──
   // The shell shows its own SAMPLE banner (app.js), but that can't reach drill-in iframes. When a

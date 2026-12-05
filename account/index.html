@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Your account — Foundation Layer</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  /* page layout only; colours and type come from ../styles.css */
+  body{padding:20px 16px 60px}
+  .acct{max-width:560px;margin:0 auto}
+  .acct h1{font-size:20px;margin:6px 0 4px}
+  .acct .sub{color:var(--txt2,#9ca3af);font-size:13px;margin:0 0 16px}
+  .acct-card{background:var(--surf,#161618);border:1px solid var(--line,#2a2a2e);border-radius:14px;
+             padding:16px 16px 18px;margin:0 0 14px}
+  .acct-card h2{font-size:15px;margin:0 0 8px}
+  .acct-card p{margin:0 0 8px;font-size:13.5px}
+  .acct-card label{display:block;font-size:12px;font-weight:600;color:var(--txt2,#9ca3af);margin:10px 0 4px}
+  .acct-card input{width:100%;box-sizing:border-box;background:var(--surf2,#1d1d20);color:inherit;
+                   border:1px solid var(--line,#2a2a2e);border-radius:8px;padding:10px 12px;font-size:14px}
+  .acct-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .acct-row .gate-btn{width:auto;margin-top:0;padding:9px 14px}
+  .acct-msg{font-size:13px;margin-top:10px;min-height:18px}
+  .acct-msg.err{color:#f87171;font-weight:600}
+  .acct-msg.ok{color:#34d399;font-weight:600}
+  .acct-qr{background:#fff;border-radius:10px;padding:10px;display:inline-block;margin:6px 0}
+  .acct-qr img{display:block;width:180px;height:180px}
+  .acct-secret{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all;
+               background:var(--surf2,#1d1d20);border-radius:8px;padding:8px 10px;margin:4px 0 8px}
+  .acct-factor{display:flex;justify-content:space-between;align-items:center;gap:10px;
+               border-top:1px solid var(--line,#2a2a2e);padding:8px 0;font-size:13.5px}
+  .acct a{color:var(--accent,#10b981)}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="acct">
+  <p class="sub"><a href="../">&larr; Back to the Command Center</a></p>
+  <h1>Your account</h1>
+  <p class="sub">Your password, your devices, and two-step sign-in.</p>
+  <div id="acct-notice" class="acct-msg" role="status"></div>
+  <div id="acct-root"></div>
+</div>
+<script src="../shared/fl-auth.js?v=20261205b"></script>
+<script src="account.js?v=20261205a"></script>
+</body>
+</html>

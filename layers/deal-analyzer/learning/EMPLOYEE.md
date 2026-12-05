@@ -1,8 +1,8 @@
-# Theo — Deal analyst
+# Scout — Market & Deals lead (Deal Analyzer)
 
-> Persistent memory + operating manual for the **Deal Analyzer** layer's employee. The live model loads this file as grounding so Theo keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Deal Analyzer** layer's employee. Its employee is Scout, the Market & Deals lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `deal-analyzer`  ·  **Group:** deals  ·  **Avatar:** T
+- **Layer:** `deal-analyzer`  ·  **Group:** market  ·  **Avatar:** S
 - **Tier:** L2
 
 ## Role & specialty
@@ -35,4 +35,4 @@ Outputs are estimates; verify rent + rehab with real comps/bids.
 - Portfolio benchmark numbers
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

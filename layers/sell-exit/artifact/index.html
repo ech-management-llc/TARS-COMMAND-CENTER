@@ -12,7 +12,7 @@
 
   <div class="preview-banner">
     <b>Advice only.</b> This screen does not read your properties or their equity, so it shows no figures and makes no sell, refi or hold pick. Nothing here is sample data.
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Morgan</b> and say "remove the 1031 section" — the employee reshapes this view and it sticks.</div>
+    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Margo</b> and say "remove the 1031 section" — the employee reshapes this view and it sticks.</div>
   </div>
 
 
@@ -30,9 +30,9 @@
   <div style="font-size:11px;color:var(--dim);margin-top:10px">Equity and values are not read here yet; when they are, they come from <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financials">Financials</button> and Lender; tax impact ties to Taxes. Any recommendation is an estimate — confirm with your team.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
 
@@ -78,7 +78,7 @@
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>FLSettings.mount({tileId:'sell-exit'});</script>
 </body>
 </html>

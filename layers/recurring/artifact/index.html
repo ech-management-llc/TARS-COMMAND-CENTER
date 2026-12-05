@@ -35,9 +35,6 @@
     also shows on the <button class="xref" type="button" id="rc-open-cal">Calendar</button>, and moves
     forward on its own once the date has passed. Autopay is a label only: nothing here moves money,
     and no passwords are stored.
-    <span id="rc-cal-caveat">For now the Calendar also shows a second, estimated date for each
-    repeating item, which can be wrong for weekly items and for items that start later. The
-    <b>Next date</b> in this list is the right one.</span>
   </div>
 
   <div class="card" id="rc-auth" style="display:none"></div>
@@ -55,7 +52,7 @@
     <div class="card rc-form" id="rc-form">
       <div class="section-label" id="rc-form-title">ADD A RECURRING ITEM</div>
       <div class="rc-grid">
-        <div class="rc-field full"><label class="rc-lab" for="rc_item">Item *</label><input class="rc-in" id="rc_item" placeholder="e.g. Rent · 12 Rivergate Ln / Quarterly gutter clean"></div>
+        <div class="rc-field full"><label class="rc-lab" for="rc_item">Item *</label><input class="rc-in" id="rc_item" placeholder="e.g. Rent · 123 Main St / Quarterly gutter clean"></div>
         <div class="rc-field"><label class="rc-lab" for="rc_cadence">How often</label><select class="rc-in" id="rc_cadence"></select></div>
         <div class="rc-field"><label class="rc-lab" for="rc_day" id="rc_day_lab">Day</label><select class="rc-in" id="rc_day"></select><span class="rc-hint" id="rc_day_hint"></span></div>
         <div class="rc-field"><label class="rc-lab" for="rc_anchor">Starts / next due (optional)</label><input class="rc-in" id="rc_anchor" type="date"><span class="rc-hint">The first date it happens. Nothing is scheduled before it.</span></div>
@@ -73,9 +70,9 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's recurring items and their calendar dates, read live. Autopay is a label; nothing on this screen pays a bill.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
 <script src="recurring-logic.js"></script>
 <script>
   var L=window.FLRecurringLogic, esc=L.esc;
@@ -247,7 +244,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>try{ FLSettings.mount({tileId:'recurring'}); }catch(e){}</script>
 </body>
 </html>

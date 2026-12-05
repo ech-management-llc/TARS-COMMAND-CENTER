@@ -15,9 +15,8 @@
   .src{font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:20px;letter-spacing:.3px}
   .src.rev{background:#2e2206;color:#f0b65a}.src.cen{background:#06302b;color:#5fe0cd}
   .src.fred{background:#0c2444;color:#7fb2f0}.src.dc{background:#0e2a1f;color:#5fd6a8}
-  .add{background:var(--surf2);border:1px solid var(--green);color:var(--green);font-size:11px;font-weight:700;padding:5px 11px;border-radius:20px;cursor:pointer;white-space:nowrap}
-  .add.added{background:var(--greenbg);cursor:default}
-  .add.locked{border-color:var(--line);color:var(--dim);cursor:default}
+  .state{font-size:11px;font-weight:700;padding:5px 11px;border-radius:20px;white-space:nowrap;border:1px solid var(--line);color:var(--dim);background:var(--surf2)}
+  .state.onboard{border-color:var(--greenln);color:var(--green);background:var(--greenbg)}
   .seclbl{font-size:11px;font-weight:700;letter-spacing:.5px;color:var(--mut);margin:16px 0 8px}
   @media(max-width:560px){ .catgrid{grid-template-columns:1fr} }
 </style>
@@ -25,44 +24,67 @@
 <body>
 <div class="art-wrap">
   <div class="art-head">➕ Information Tiles</div>
-  <div class="card"><div class="intro">Add more market indicators to your <b>Market</b> section. Each tile reads from a live source and color-codes itself the same way the rest do. Green = ready to add now (the source already feeds your Command Center). Locked = turns on once that source is connected (tap the source chip on the Market header to connect).</div></div>
+  <div class="card"><div class="intro" id="cat-intro">More market indicators planned for your <b>Market</b> section. Adding a tile from this page isn’t built yet, so each one is marked <b>Coming</b> and nothing here changes your board. You don’t need to connect anything: the host keeps the market data sources.</div></div>
 
-  <div class="seclbl">READY NOW — from sources you already have</div>
-  <div class="catgrid" id="cat-live"></div>
+  <div class="seclbl">COMING — the figures are already in the board’s market snapshot</div>
+  <div class="catgrid" id="cat-soon"></div>
 
-  <div class="seclbl">CONNECT FIRST — turns on when the source is wired</div>
-  <div class="catgrid" id="cat-locked"></div>
+  <div class="seclbl">COMING LATER — needs a data source the host doesn’t keep yet</div>
+  <div class="catgrid" id="cat-later"></div>
 
-  <div class="wire-note">Adding a tile here drops it into your Market lasso — same look, same county picker, same explain-this. The add/entitlement wiring lands with the next build; nothing here fabricates a number.</div>
+  <div class="seclbl">ALREADY ON YOUR MARKET SECTION</div>
+  <div class="catgrid" id="cat-onboard"></div>
+
+  <div class="wire-note">When adding tiles is built, a tile you pick here will join your Market section with the same county picker and explainer. Until then this page is a list to read: it shows no numbers and has nothing to press.</div>
 </div>
 
 <script>
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  // "Ready now" mirror the Reventure secondary fields we already scrape + census.
-  var LIVE = [
-    {n:'Home Value YoY', d:'Year-over-year change in county home values — momentum of your equity.', s:'REV', sc:'rev'},
-    {n:'Overvalued %', d:'How far local prices sit above their fair-value model — overheating risk.', s:'REV', sc:'rev'},
-    {n:'Price Cuts %', d:'Share of listings cutting price — buyer leverage and softening demand.', s:'REV', sc:'rev'},
-    {n:'Value-to-Income', d:'Home price ÷ local income — affordability and how stretched buyers are.', s:'REV', sc:'rev'},
-    {n:'Population', d:'County population — the demand base under your rentals.', s:'REV', sc:'rev'},
-    {n:'Rental Vacancy', d:'Census ACS rental-specific vacancy — your true competition.', s:'CEN', sc:'cen'}
+/* Information Tiles catalog (W2-04). The old "+ Add" buttons only changed their own text and added
+   nothing, and the "connect" buttons sent people to sign up for data feeds the host keeps. Every
+   entry now carries a plain label instead of a button: "Coming", "Coming later" or "On your
+   board". No inline handlers; every value goes through esc(). */
+(function () {
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  var SRC_CLASS = { REV: 'rev', CEN: 'cen', FRED: 'fred', DEALCHECK: 'dc' };
+
+  // In the Reventure snapshot already (data/REVENTURE_LATEST.json "secondary"), not shown yet.
+  var SOON = [
+    {n:'Home Value YoY', d:'Year-over-year change in county home values — momentum of your equity.', s:'REV'},
+    {n:'Overvalued %', d:'How far local prices sit above their fair-value model — overheating risk.', s:'REV'},
+    {n:'Price Cuts %', d:'Share of listings cutting price — buyer leverage and softening demand.', s:'REV'},
+    {n:'Value-to-Income', d:'Home price ÷ local income — affordability and how stretched buyers are.', s:'REV'},
+    {n:'Population', d:'County population — the demand base under your rentals.', s:'REV'}
   ];
-  var LOCKED = [
-    {n:'10Y Treasury', d:'Benchmark risk-free rate; mortgages track it.', s:'FRED', sc:'fred'},
-    {n:'30Y Mortgage', d:'Borrowing cost that sets buyer affordability.', s:'FRED', sc:'fred'},
-    {n:'Median Days on Market', d:'How fast homes sell locally — demand speed.', s:'FRED', sc:'fred'},
-    {n:'Active Inventory', d:'Homes for sale — supply pressure on price.', s:'FRED', sc:'fred'},
-    {n:'Portfolio Benchmark', d:'Your DealCheck portfolio vs the local market.', s:'DEALCHECK', sc:'dc'}
+  // The host's market feed doesn't carry these yet.
+  var LATER = [
+    {n:'Median Days on Market', d:'How fast homes sell locally — demand speed.', s:'FRED'},
+    {n:'Active Inventory', d:'Homes for sale — supply pressure on price.', s:'FRED'},
+    {n:'Portfolio Benchmark', d:'Your own portfolio’s numbers next to the local market.', s:'DEALCHECK'}
   ];
-  function tile(t, locked){
-    var btn = locked
-      ? '<button class="add locked" disabled>🔒 connect '+esc(t.s)+'</button>'
-      : '<button class="add" onclick="this.classList.add(\'added\');this.textContent=\'✓ Added\'">+ Add</button>';
-    return '<div class="ctile"><div class="tn">'+esc(t.n)+'</div><div class="td">'+esc(t.d)+'</div>'+
-      '<div class="trow"><span class="src '+t.sc+'">'+esc(t.s)+'</span>'+btn+'</div></div>';
+  // Already tiles on the Market section (config/layers.json group "market").
+  var ONBOARD = [
+    {n:'10-Year Treasury', d:'Benchmark risk-free rate; mortgages track it.', s:'FRED'},
+    {n:'30-Year Mortgage Rate', d:'Borrowing cost that sets buyer affordability.', s:'FRED'},
+    {n:'Cap Rate (market)', d:'Typical return for rentals in your area.', s:'REV'},
+    {n:'Total Vacancy', d:'Every empty home, seasonal and vacation homes included.', s:'REV'},
+    {n:'Rental Vacancy', d:'Census rental-only vacancy — your true competition.', s:'CEN'},
+    {n:'Vacation / seasonal homes', d:'Total minus rental vacancy — why “empty homes” looks high.', s:'CEN'}
+  ];
+  var LABEL = { soon: 'Coming', later: 'Coming later', onboard: 'On your board' };
+
+  function tile(t, state){
+    return '<div class="ctile" data-state="'+esc(state)+'"><div class="tn">'+esc(t.n)+'</div><div class="td">'+esc(t.d)+'</div>'+
+      '<div class="trow"><span class="src '+esc(SRC_CLASS[t.s] || '')+'">'+esc(t.s)+'</span>'+
+      '<span class="state '+esc(state)+'">'+esc(LABEL[state])+'</span></div></div>';
   }
-  document.getElementById('cat-live').innerHTML = LIVE.map(function(t){return tile(t,false);}).join('');
-  document.getElementById('cat-locked').innerHTML = LOCKED.map(function(t){return tile(t,true);}).join('');
+  function fill(id, list, state){
+    var el = document.getElementById(id);
+    if (el) el.innerHTML = list.map(function(t){ return tile(t, state); }).join('');
+  }
+  fill('cat-soon', SOON, 'soon');
+  fill('cat-later', LATER, 'later');
+  fill('cat-onboard', ONBOARD, 'onboard');
+})();
 </script>
 </body>
 </html>

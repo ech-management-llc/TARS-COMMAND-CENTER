@@ -5,52 +5,406 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Taxes — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .tx-lab { font-size: 11px; font-weight: 700; color: var(--mut); letter-spacing: .5px; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .tx-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .tx-tbl th { text-align: left; font-size: 10.5px; font-weight: 700; color: var(--dim, #8a8a93); letter-spacing: .4px; padding: 4px 6px; border-bottom: 1px solid var(--line, #e2e8f0); }
+  .tx-tbl td { padding: 6px; border-bottom: 1px dotted var(--line, #e2e8f0); vertical-align: top; }
+  .tx-num { text-align: right; white-space: nowrap; }
+  .tx-sub { font-size: 11px; color: var(--dim, #8a8a93); }
+  .tx-kpi { font-size: 13px; margin-bottom: 8px; }
+  .tx-kpi b { font-size: 15px; }
+  .tx-over { color: #dc2626; font-weight: 700; }
+  .tx-note { font-size: 11.5px; color: var(--dim, #8a8a93); margin-top: 8px; line-height: 1.5; }
+  .tx-warn { font-size: 12px; margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+  .tx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 10px; }
+  .tx-field { display: flex; flex-direction: column; } .tx-field.full { grid-column: 1 / -1; }
+  .tx-in { width: 100%; background: #fff; border: 1.5px solid #cbd5e0; border-radius: 6px; padding: 7px 9px; font-size: 13px; font-family: inherit; color: #0f172a; }
+  .tx-btn { margin-top: 10px; background: #4f46e5; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit; }
+  .tx-btn:disabled { opacity: .6; cursor: default; }
+  .tx-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .tx-h { font-size: 12px; font-weight: 800; margin: 12px 0 6px; }
+  .ok { color: #16a34a; font-weight: 700; } .err { color: #dc2626; font-weight: 700; }
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🏛️ Taxes</div>
 
   <div class="preview-banner">
-    <b>Not connected yet.</b> This screen does not read your properties, tax bills or expenses yet, so it shows no tax figures. Nothing here is sample data.
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dale</b> and say "remove the write-offs section" — the employee reshapes this view and it sticks.</div>
+    <b>Your year, organized for your CPA.</b> Property tax bills you owe, the tax filings you keep on record, and
+    what your categorized bank lines add up to by category. Nothing here is sample data, and nothing here estimates
+    what you will save.
+    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Margo</b> and say "remove the write-offs section" — Margo reshapes this view and it sticks.</div>
   </div>
 
-  <div class="card" data-view-section="disclaimer" style="background:var(--yellowbg);border-color:var(--yellowln);color:var(--yellow);font-size:12.5px">⚠️ Organizes &amp; estimates — NOT tax advice. Confirm with your CPA before filing.</div>
+  <div class="card" data-view-section="disclaimer" style="background:var(--yellowbg);border-color:var(--yellowln);color:var(--yellow);font-size:12.5px">⚠️ Organizes your records — NOT tax advice. Confirm every figure and its treatment with your CPA before filing.</div>
 
+  <div class="small" style="margin:4px 2px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <label for="tx-year"><b>Tax year</b></label>
+    <select id="tx-year" class="tx-in" style="width:auto"></select>
+    <label for="tx-ent"><b>Company</b></label>
+    <select id="tx-ent" class="tx-in" style="width:auto"><option value="">All companies you can see</option></select>
+    <span class="muted" id="tx-scope"></span>
+  </div>
+
+  <div id="tx-auth" class="card" style="display:none">
+    <div class="section-label" id="tx-auth-title">SIGN IN REQUIRED</div>
+    <div class="small" id="tx-auth-body"></div>
+  </div>
 
   <div class="card" data-view-section="tax-due">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">REAL ESTATE TAX DUE — per property <button class="xref" type="button" onclick="flOpen('calendar')" title="Open Calendar">Calendar</button> <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator — returns + county statements file here">Document Navigator</button></div>
-    <div class="small muted" data-empty="tax-due">No property tax bills yet. They show here, per property, once your properties and county tax statements are connected.</div>
+    <div class="tx-lab">PROPERTY TAX DUE
+      <button class="xref" type="button" id="tx-open-cal" title="Open Calendar">Calendar</button>
+      <button class="xref" type="button" id="tx-open-pay" title="Open Vendors &amp; Payables — mark a bill paid there">Vendors &amp; Payables</button>
+      <button class="xref" type="button" id="tx-open-docs" title="Open Document Navigator — county statements file here">Document Navigator</button>
+    </div>
+    <div id="tx-due-body" class="small muted">Loading…</div>
+    <details id="tx-add" style="margin-top:10px;display:none">
+      <summary class="small" style="cursor:pointer;font-weight:700">Record a property tax bill</summary>
+      <div class="tx-note">It is saved as a bill in Vendors &amp; Payables, marked as property tax, so it shows on the calendar and can be marked paid there. Recording it does not pay anything.</div>
+      <div class="tx-grid">
+        <div class="tx-field full"><span class="tx-sub">What the bill is (required)</span><input class="tx-in" id="tx-b-item" placeholder="e.g. County property tax"></div>
+        <div class="tx-field"><span class="tx-sub">Property</span><select class="tx-in" id="tx-b-prop"><option value="">—</option></select></div>
+        <div class="tx-field"><span class="tx-sub">Company</span><select class="tx-in" id="tx-b-ent"><option value="">—</option></select></div>
+        <div class="tx-field"><span class="tx-sub">Amount (blank = not known yet)</span><input class="tx-in" id="tx-b-amount" inputmode="decimal"></div>
+        <div class="tx-field"><span class="tx-sub">Due date</span><input class="tx-in" id="tx-b-due" type="date"></div>
+        <div class="tx-field"><span class="tx-sub">Tax year</span><input class="tx-in" id="tx-b-year" inputmode="numeric"></div>
+      </div>
+      <button type="button" class="tx-btn" id="tx-b-save">Record bill</button>
+      <div class="tx-msg" id="tx-b-msg"></div>
+    </details>
+  </div>
+
+  <div class="card" data-view-section="filings">
+    <div id="tx-filings"></div>
   </div>
 
   <div class="card" data-view-section="write-offs">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">WRITE-OFFS</div>
-    <div class="small muted" data-empty="write-offs">No write-offs yet. They are not pulled from your records yet.</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">When connected, they will come from Maintenance + Vendors &amp; Payables + closing. <button class="xref" type="button" onclick="flOpen('maintenance')" title="Open Maintenance">Maintenance</button> <button class="xref" type="button" onclick="flOpen('vendors-payables')" title="Open Vendors &amp; Payables">Vendors &amp; Payables</button> Capital improvements depreciate rather than expense — your CPA confirms treatment.</div>
+    <div class="tx-lab">WRITE-OFFS <button class="xref" type="button" id="tx-open-maint" title="Open Maintenance">Maintenance</button> <button class="xref" type="button" id="tx-open-fin" title="Open Financial Dashboard">Financials</button></div>
+    <div id="tx-wo-body" class="small muted">Loading…</div>
   </div>
-
 </div>
 
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   // In-tile view config from the core: show/hide sections. Never touches data.
   function applyViewCfg(ops){
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     (ops||[]).forEach(function(op){
       if(op.target_type==='section'){
-        document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){
-          el.style.display = (op.type==='remove')?'none':'';
+        document.querySelectorAll('[data-view-section]').forEach(function(el){
+          if(el.getAttribute('data-view-section')===String(op.target)) el.style.display = (op.type==='remove')?'none':'';
         });
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
-<script>FLSettings.mount({tileId:'taxes'});</script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-labels.js?v=20261205b"></script>
+<script src="../../../shared/fl-records-tile.js?v=20261205b"></script>
+<script>
+/* TAXES_TILE — W2-19. Three sections, each from a real record:
+     property tax due   GET /api/taxes/summary -> property_tax (bills = payables marked details.kind 'property_tax')
+     tax filings        admin records of kind tax_filing (shared/fl-records-tile.js)
+     write-offs         GET /api/taxes/summary -> deductible / capital / excluded / uncategorized
+   No estimate of tax saved (assumed ruling). Every call is status-carrying (flApi.callX), so a refusal, a missing route
+   or a missing database update is said in plain words. Pure helpers sit on window.flTaxesUtil for the node tests. */
+(function(){
+  'use strict';
+  var NO_ACCESS = "You don't have access to any companies yet.";
+  var ASK_OWNER = "Ask the owner of this account to give you access.";
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function todayIso(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+
+  // ── pure helpers ─────────────────────────────────────────────────────────────────────────
+  function money(n){
+    if (n === null || n === undefined || !isFinite(+n)) return 'not known yet';
+    var v = Math.round(+n * 100) / 100, neg = v < 0; v = Math.abs(v);
+    var parts = v.toFixed(2).split('.'), whole = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (neg ? '−$' : '$') + whole + '.' + parts[1];
+  }
+  // "$2,100.50 + 1 without an amount", "1 bill, amount not known yet", "$0.00"
+  function groupWords(g){
+    if (!g) return 'not known yet';
+    if (g.count > 0 && g.total === null) return g.count + (g.count === 1 ? ' bill, amount not known yet' : ' bills, amounts not known yet');
+    var s = money(g.total);
+    if (g.unknown_amount > 0) s += ' + ' + g.unknown_amount + ' without an amount';
+    return s;
+  }
+  function dueState(due, nowIso){
+    if (!due) return { cls: '', words: 'no due date' };
+    var d = String(due).slice(0,10);
+    return d < String(nowIso).slice(0,10) ? { cls: 'tx-over', words: d + ' · overdue' } : { cls: '', words: d };
+  }
+  // The POST /api/payables body for a property tax bill. Blank is omitted (amount unknown, never 0).
+  function billPayload(v){
+    var item = String(v.item || '').trim();
+    if (!item) return { error: 'Say what the bill is (for example, County property tax).' };
+    var p = { item: item, details: { kind: 'property_tax' } };
+    var a = String(v.amount == null ? '' : v.amount).replace(/[,$\s]/g, '');
+    if (a !== '') { if (!isFinite(+a) || +a < 0) return { error: 'The amount must be a number, or blank if not known yet.' }; p.amount = +a; }
+    if (v.due) p.due_date = v.due;
+    if (v.property_id) p.property_id = v.property_id;
+    if (v.entity_code) p.entity_code = v.entity_code;
+    var y = String(v.tax_year || '').trim();
+    if (y !== '') { if (!/^\d{4}$/.test(y)) return { error: 'The tax year is four digits, like 2027.' }; p.details.tax_year = y; }
+    return { payload: p };
+  }
+  function serverDetail(r){
+    var d = r && r.data && r.data.detail;
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d)) return d.map(function(e){ return e && e.msg ? String(e.msg).replace(/^Value error, /, '') : ''; }).filter(Boolean).join('; ');
+    return '';
+  }
+  function refusalWords(r, act, authed){
+    var st = r ? r.status : 0, said = serverDetail(r);
+    var tail = said ? ' The server said: “' + said + '”.' : '';
+    if (st === 0) return authed ? 'The service did not answer. Try again in a moment.' : 'Your session ended. Sign in to the Command Center again.';
+    if (st === 401) return 'Your session expired. Sign in to the Command Center again.';
+    if (st === 403) return 'You are not allowed to ' + act + '.' + tail;
+    if (st === 404) return act === 'see the tax summary' ? 'The tax summary is not available on this server yet.' : 'That is not in your account.' + tail;
+    if (st === 422) return 'The server would not take a value, so nothing was saved.' + tail;
+    if (st === 503) return 'This needs a database update that has not been applied yet.';
+    return 'Something went wrong on the server (code ' + st + ').';
+  }
+  window.flTaxesUtil = { money: money, groupWords: groupWords, dueState: dueState, billPayload: billPayload,
+                         refusalWords: refusalWords, serverDetail: serverDetail };
+
+  // ── screen ───────────────────────────────────────────────────────────────────────────────
+  var PROPS = {};                                            // property id -> label
+  var ENTS = {};                                             // entity code -> name
+
+  function api(){ return window.flApi; }
+  function authed(){ var a = api(); return !!(a && a.authed && a.authed()); }
+  function x(method, path, body){
+    var a = api();
+    if (!a || typeof a.callX !== 'function') return Promise.resolve({ ok: false, status: 0, data: null });
+    return Promise.resolve(a.callX(method, path, body)).then(function(r){ return r || { ok: false, status: 0, data: null }; },
+                                                             function(){ return { ok: false, status: 0, data: null }; });
+  }
+  function on(id, fn){ var el = $(id); if (el) el.addEventListener('click', fn); }
+  on('tx-open-cal', function(){ flOpen('calendar'); });
+  on('tx-open-pay', function(){ flOpen('vendors-payables'); });
+  on('tx-open-docs', function(){ flOpen('document-navigator'); });
+  on('tx-open-maint', function(){ flOpen('maintenance'); });
+  on('tx-open-fin', function(){ flOpen('financials'); });
+
+  function showAuth(title, html){ $('tx-auth-title').textContent = title; $('tx-auth-body').innerHTML = html; $('tx-auth').style.display = 'block'; }
+  function both(html){ $('tx-due-body').innerHTML = html; $('tx-wo-body').innerHTML = html; }
+
+  // years: this one and the two before
+  (function(){
+    var sel = $('tx-year'), y = new Date().getFullYear(), h = '';
+    for (var i = 0; i < 3; i++) h += '<option value="' + (y - i) + '">' + (y - i) + '</option>';
+    sel.innerHTML = h; sel.value = String(y);
+    sel.addEventListener('change', function(){ load(); });
+    $('tx-ent').addEventListener('change', function(){ load(); });
+  })();
+
+  function propLabel(id){ return id ? (PROPS[id] || 'a property') : ''; }
+
+  function renderDue(pt, year){
+    var box = $('tx-due-body');
+    if (!pt) { box.textContent = ''; return; }
+    if (!pt.available) { box.innerHTML = '<div class="tx-warn">' + esc(pt.detail || 'Property tax bills are not available yet.') + '</div>'; $('tx-add').style.display = 'none'; return; }
+    $('tx-add').style.display = '';
+    var h = '<div class="tx-kpi">Owed: <b>' + esc(groupWords(pt)) + '</b> <span class="tx-sub">· ' + esc(pt.count) + ' unpaid bill' + (pt.count === 1 ? '' : 's') + '</span></div>';
+    if (!pt.due || pt.due.length === 0) {
+      h += '<div class="small muted">No unpaid property tax bills. Record one below when the county statement arrives.</div>';
+    } else {
+      var now = todayIso();
+      h += '<table class="tx-tbl"><thead><tr><th>Bill</th><th>Property</th><th>Due</th><th class="tx-num">Amount</th></tr></thead><tbody>';
+      pt.due.forEach(function(b){
+        var ds = dueState(b.due_date, now);
+        h += '<tr data-bill="' + esc(b.id) + '"><td class="tx-c">' + esc(b.item) +
+             (b.tax_year ? ' <span class="tx-sub">· tax year ' + esc(b.tax_year) + '</span>' : '') +
+             (b.entity_code ? '<div class="tx-sub">' + esc(ENTS[b.entity_code] || b.entity_code) + '</div>' : '') + '</td>' +
+             '<td class="tx-c">' + esc(propLabel(b.property_id) || '—') + '</td>' +
+             '<td class="tx-c ' + ds.cls + '">' + esc(ds.words) + '</td>' +
+             '<td class="tx-num">' + esc(money(b.amount)) + '</td></tr>';
+      });
+      h += '</tbody></table>';
+    }
+    var paid = pt.paid_in_year || { count: 0 };
+    h += '<div class="tx-note">Paid during ' + esc(year) + ': ' + (paid.count ? esc(paid.count) + ' bill' + (paid.count === 1 ? '' : 's') + ', ' + esc(groupWords(paid)) : 'none recorded') +
+         '. Mark a bill paid in Vendors &amp; Payables.</div>';
+    box.innerHTML = h;
+  }
+
+  function linesTable(lines, showSplit){
+    var h = '<table class="tx-tbl"><thead><tr><th>Category</th><th class="tx-num">Lines</th><th class="tx-num">Total</th></tr></thead><tbody>';
+    lines.forEach(function(l){
+      var split = (showSplit && l.by_entity && l.by_entity.length > 1)
+        ? '<div class="tx-sub">' + l.by_entity.map(function(p){ return esc(ENTS[p.entity_code] || p.entity_code) + ' ' + esc(money(p.total)); }).join(' · ') + '</div>' : '';
+      h += '<tr data-cat="' + esc(l.category_code) + '"><td class="tx-c">' + esc(l.name) + split + (l.reason ? '<div class="tx-sub">' + esc(l.reason) + '</div>' : '') + '</td>' +
+           '<td class="tx-num">' + esc(l.count) + '</td><td class="tx-num">' + esc(money(l.total)) + '</td></tr>';
+    });
+    return h + '</tbody></table>';
+  }
+
+  function renderWriteOffs(s){
+    var box = $('tx-wo-body');
+    if (!s.has_transactions) {
+      box.innerHTML = '<div class="small muted">No bank transactions for ' + esc(s.year) + ' in the companies you can see. Write-offs show here once your bank feed is connected and its lines are categorized.</div>';
+      return;
+    }
+    var d = s.deductible || { lines: [] }, c = s.capital || { lines: [] }, ex = s.excluded || { lines: [] };
+    var h = '<div class="tx-kpi">Write-offs so far in ' + esc(s.year) + ': <b>' + esc(money(d.total)) + '</b> <span class="tx-sub">· ' + esc(d.count) + ' categorized lines</span></div>';
+    h += d.lines.length ? linesTable(d.lines, true) : '<div class="small muted">No expense lines in a write-off category yet.</div>';
+    h += '<div class="tx-h">Improvements (listed separately)</div>';
+    h += c.lines.length ? linesTable(c.lines, true) + '<div class="tx-note">' + esc(c.note || '') + '</div>' : '<div class="small muted">No improvement spending this year.</div>';
+    if (ex.lines.length) { h += '<div class="tx-h">Not write-offs</div>' + linesTable(ex.lines, false); }
+    var u = s.uncategorized || { count: 0 };
+    if (u.count > 0) {
+      h += '<div class="tx-warn" id="tx-uncat">' + esc(u.count) + ' bank line' + (u.count === 1 ? '' : 's') + ' with no category yet, holding ' + esc(money(u.outflow_total)) + ' of money out. ' + esc(u.note || '') + '</div>';
+    }
+    if (s.pending && s.pending.count > 0) {
+      h += '<div class="tx-note">' + esc(s.pending.count) + ' pending bank line' + (s.pending.count === 1 ? ' is' : 's are') + ' left out until ' + (s.pending.count === 1 ? 'it posts' : 'they post') + '.</div>';
+    }
+    if (s.intercompany_count > 0) {
+      h += '<div class="tx-note">' + esc(s.intercompany_count) + ' of these lines are payments between your own companies; each company\'s figures include them.</div>';
+    }
+    h += '<div class="tx-note">' + esc(s.disclaimer || '') + '</div>';
+    box.innerHTML = h;
+  }
+
+  // The summary path for a year and (optionally) one company. A platform account must name the company.
+  function summaryPath(year, ent){
+    return '/api/taxes/summary?year=' + encodeURIComponent(year) + (ent ? '&entity_code=' + encodeURIComponent(ent) : '');
+  }
+  window.flTaxesUtil.summaryPath = summaryPath;
+
+  // No company in view: the words depend on who is asking (GET /api/me), the same three cases as
+  // shared/fl-api-overview.js noCompaniesText. Only a member ('user') hears the frozen no-access
+  // wording; an owner of a new account is not told they lack access to their own account. who = null
+  // (GET /api/me could not be read) gets the neutral words.
+  function noCompanyWords(who){
+    if (who && who.is_genesis) return 'No companies are on the platform yet, so there is no tax summary to show.';
+    if (who && who.role === 'user') return NO_ACCESS + ' ' + ASK_OWNER;
+    return 'No companies are in view for you yet, so there is no tax summary to show.';
+  }
+  window.flTaxesUtil.noCompanyWords = noCompanyWords;
+  function whoIsAsking(){
+    var me = window.flMe;
+    if (!me || typeof me.read !== 'function') return Promise.resolve(null);
+    return Promise.resolve(me.read()).then(function(m){ return m && m.ok && m.data ? m.data : null; },
+                                           function(){ return null; });
+  }
+
+  var LOAD_SEQ = 0;                                          // only the newest answer is drawn
+  function load(){
+    var year = $('tx-year').value, ent = $('tx-ent').value, seq = ++LOAD_SEQ;
+    both('Loading…');
+    x('GET', summaryPath(year, ent)).then(function(r){
+      // An older answer (the year or company changed while it was on its way) is dropped, so one year's
+      // figures never show under another year's label.
+      if (seq !== LOAD_SEQ || $('tx-year').value !== year || $('tx-ent').value !== ent) return;
+      if (!r.ok) {
+        if (r.status === 422 && !ent) {
+          // a platform account reads one company at a time: nothing was saved, nothing is wrong
+          both('<div class="small">Pick a company above to see its tax summary.</div>');
+          $('tx-add').style.display = 'none';
+          return;
+        }
+        if (r.status === 422) {
+          var said422 = serverDetail(r);
+          both('<div class="small err">The server would not read this tax summary.' +
+               (said422 ? ' The server said: “' + esc(said422) + '”.' : '') + '</div>');
+          $('tx-add').style.display = 'none';
+          return;
+        }
+        if (r.status === 403) {
+          var said = serverDetail(r);
+          both('<div class="small">Tax figures are sensitive financial records. <b>Ask the account owner for financial access</b> to see them.' +
+               (said ? ' <span class="muted">The server said: “' + esc(said) + '”.</span>' : '') + '</div>');
+          $('tx-add').style.display = 'none';
+          return;
+        }
+        if (r.status === 401 || (r.status === 0 && !authed())) { both(''); showSignIn(); return; }
+        both('<div class="small err">' + esc(refusalWords(r, 'see the tax summary', authed())) + '</div>');
+        $('tx-add').style.display = 'none';
+        return;
+      }
+      var s = r.data || {};
+      if (s.entity_codes && s.entity_codes.length) {
+        $('tx-scope').textContent = 'Companies: ' + s.entity_codes.map(function(c){ return ENTS[c] || c; }).join(', ');
+      } else {
+        $('tx-scope').textContent = noCompanyWords(null);
+        whoIsAsking().then(function(who){ if (seq === LOAD_SEQ) $('tx-scope').textContent = noCompanyWords(who); });
+      }
+      renderDue(s.property_tax, s.year != null ? s.year : year);
+      renderWriteOffs(s);
+    });
+  }
+
+  function saveBill(){
+    var msg = $('tx-b-msg'), btn = $('tx-b-save');
+    var built = billPayload({ item: $('tx-b-item').value, amount: $('tx-b-amount').value, due: $('tx-b-due').value,
+                              property_id: $('tx-b-prop').value, entity_code: $('tx-b-ent').value, tax_year: $('tx-b-year').value });
+    if (built.error) { msg.innerHTML = '<span class="err">Nothing was saved.</span> ' + esc(built.error); return; }
+    btn.disabled = true; msg.textContent = 'Saving…';
+    x('POST', '/api/payables', built.payload).then(function(r){
+      btn.disabled = false;
+      if (!r.ok) { msg.innerHTML = '<span class="err">Not saved.</span> ' + esc(refusalWords(r, 'record a bill here', authed())); return; }
+      msg.innerHTML = '<span class="ok">✓ Recorded.</span> It is in Vendors &amp; Payables as a property tax bill. Nothing was paid.';
+      ['tx-b-item','tx-b-amount','tx-b-due','tx-b-year'].forEach(function(id){ $(id).value = ''; });
+      load();
+    });
+  }
+
+  function showSignIn(){
+    var exp = api() && api().authExpired && api().authExpired();
+    if (exp) showAuth('SESSION EXPIRED', 'Your session expired. <b>Sign in to the Command Center again</b> to see your tax records.');
+    else showAuth('SIGN IN REQUIRED', 'Tax records are saved to your account, not this browser. <b>Sign in to the Command Center</b> to see them.');
+  }
+
+  // ── boot ──
+  try {
+    window.FLRecordsTile && FLRecordsTile.mount({
+      rootId: 'tx-filings', kind: 'tax_filing', title: 'Tax filings', icon: '🗂️', labelLabel: 'Filing name',
+      entityLink: true, retentionDefault: '7yr',
+      blurb: 'Returns and statements you keep on record: franchise tax, partnership return, K-1s, property tax statements. ' +
+             '<b>Anything blank stays UNKNOWN.</b>',
+      fields: [
+        { key: 'form', label: 'Form or type', type: 'text', ph: 'e.g. Form 1065, franchise tax report' },
+        { key: 'tax_year', label: 'Tax year', type: 'text', ph: 'e.g. 2027' },
+        { key: 'filed_on', label: 'Filed on', type: 'date' },
+        { key: 'due_on', label: 'Due', type: 'date' },
+        { key: 'preparer', label: 'Prepared by', type: 'text', ph: 'your CPA' }
+      ]
+    });
+  } catch (e) {}
+
+  if (!authed()) { both(''); showSignIn(); return; }
+  $('tx-b-save').addEventListener('click', saveBill);
+  Promise.all([ x('GET', '/api/entities'), x('GET', '/api/properties') ]).then(function(r){
+    var ents = r[0], props = r[1];
+    if (ents.ok && Array.isArray(ents.data)) {
+      var eh = '<option value="">—</option>';
+      ents.data.forEach(function(e){ ENTS[e.code] = e.name || e.code; eh += '<option value="' + esc(e.code) + '">' + esc(e.name || e.code) + '</option>'; });
+      $('tx-b-ent').innerHTML = eh;
+      $('tx-ent').innerHTML = eh.replace('<option value="">—</option>', '<option value="">All companies you can see</option>');
+    } else if (ents.status === 403) {
+      $('tx-scope').textContent = NO_ACCESS + ' ' + ASK_OWNER;
+    }
+    if (props.ok && Array.isArray(props.data)) {
+      var ph = '<option value="">—</option>';
+      props.data.forEach(function(p){ var lab = p.address || p.name || 'Property'; PROPS[p.id] = lab; ph += '<option value="' + esc(p.id) + '">' + esc(lab) + '</option>'; });
+      $('tx-b-prop').innerHTML = ph;
+    }
+    load();
+  });
+})();
+</script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
+<script>try{ FLSettings.mount({tileId:'taxes'}); }catch(e){}</script>
 </body>
 </html>

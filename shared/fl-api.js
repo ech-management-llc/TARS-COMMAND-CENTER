@@ -58,7 +58,7 @@
   // Token-expiry aware: refreshes proactively when the stored token is near expiry, and reactively
   // retries ONCE on a 401 (recover401). A confirmed-dead session is cleared by flAuth.refresh(), so the
   // caller can branch on flApi.authed()/authExpired(). Callers that must tell "forbidden (e.g. a no-grant
-  // new operator, 403)" apart from "API down" use this via callX (Ashley proving-run find #1 — a
+  // new operator, 403)" apart from "API down" use this via callX (first proving-run find #1 — a
   // 403 must NOT read as read-only/unreachable); everything else keeps the simpler call().
   async function authedCallX(base, method, path, body) {
     var t = token();
@@ -371,6 +371,8 @@
   // source of truth (signed-in JWT required, else null).
   window.flWorkOrders = {
     list: function () { return call('GET', '/api/work-orders'); },
+    // status-carrying list ({ok, status, data}): the board's field home names a refusal apart from an outage (W3-10)
+    listX: function () { return callX('GET', '/api/work-orders'); },
     get: function (id) { return call('GET', '/api/work-orders/' + encodeURIComponent(id)); },
     create: function (w) { return call('POST', '/api/work-orders', w); },
     update: function (id, patch) { return call('PATCH', '/api/work-orders/' + encodeURIComponent(id), patch); },
@@ -415,7 +417,7 @@
     list: function () { return call('GET', '/api/entities'); },
     // Status-carrying list ({ok, status, data}) so the Entities tile can tell a no-grant NEW
     // OPERATOR (403 -> offer "create your first company") from an unreachable API (status 0 ->
-    // sample fallback). Ashley proving-run find #1.
+    // sample fallback). First proving-run find #1.
     listX: function () { return callX('GET', '/api/entities'); },
     create: function (entity) { return call('POST', '/api/entities', entity); },
     // Status-carrying create so save errors are honest per-status (409 code exists · 403 reserved

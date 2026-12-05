@@ -1,6 +1,6 @@
 # Margo — Financials lead (Insurance)
 
-> Persistent memory + operating manual for the **Insurance** layer. This tile belongs to the Financial lasso, whose lead is **Margo**; Margo answers to TARS, the chief of staff. The live model loads this file as grounding so Margo keeps a consistent role, specialty, and knowledge across sessions.
+> Operating notes for the **Insurance** layer. This tile belongs to the Financial lasso, whose lead is **Margo**; Margo answers to TARS, the chief of staff. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
 - **Layer:** `insurance`  ·  **Group:** financial  ·  **Avatar:** M
 - **Tier:** L2

@@ -5,47 +5,148 @@
     {
       "id": "brief",
       "label": "DAILY BRIEF",
-      "render": "brief"
+      "render": "brief",
+      "style": {
+        "accent": "#8b7ff0",
+        "bg": "rgba(139,127,240,.06)",
+        "icon": "🗞️"
+      },
+      "employee": {
+        "key": "tars",
+        "name": "TARS",
+        "role": "Company-wide",
+        "avatar": "T",
+        "always": true
+      }
     },
     {
       "id": "overview",
       "label": "OVERVIEW",
-      "render": "glance"
+      "render": "glance",
+      "style": {
+        "accent": "#22d3ee",
+        "bg": "rgba(34,211,238,.05)",
+        "icon": "🧭"
+      },
+      "employee": {
+        "key": "tars",
+        "name": "TARS",
+        "role": "Company-wide",
+        "avatar": "T",
+        "always": true
+      }
     },
     {
       "id": "market",
       "label": "MARKET & DEALS",
-      "render": "glance"
+      "render": "glance",
+      "style": {
+        "accent": "#f59e0b",
+        "bg": "rgba(245,158,11,.06)",
+        "icon": "📊"
+      },
+      "employee": {
+        "key": "scout",
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "portfolio",
       "label": "PORTFOLIO",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#10b981",
+        "bg": "rgba(16,185,129,.06)",
+        "icon": "🏠"
+      },
+      "employee": {
+        "key": "reed",
+        "name": "Reed",
+        "role": "Portfolio lead",
+        "avatar": "R"
+      }
     },
     {
       "id": "financial",
       "label": "FINANCIAL",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#3b82f6",
+        "bg": "rgba(59,130,246,.06)",
+        "icon": "💰"
+      },
+      "employee": {
+        "key": "margo",
+        "name": "Margo",
+        "role": "Financials lead",
+        "avatar": "M"
+      }
     },
     {
       "id": "build",
       "label": "BUILD, RENOVATE & MAINTENANCE",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#2dd4bf",
+        "bg": "rgba(45,212,191,.06)",
+        "icon": "🏗️"
+      },
+      "employee": {
+        "key": "jordan",
+        "name": "Jordan",
+        "role": "Operations lead",
+        "avatar": "J"
+      }
     },
     {
       "id": "legal",
       "label": "LEGAL",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#c8a24a",
+        "bg": "rgba(200,162,74,.06)",
+        "icon": "⚖️"
+      },
+      "employee": {
+        "key": "dean",
+        "name": "Dean",
+        "role": "Legal lead",
+        "avatar": "D"
+      }
     },
     {
       "id": "it",
       "label": "IT & MARKETING",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#ec4899",
+        "bg": "rgba(236,72,153,.06)",
+        "icon": "🌐"
+      },
+      "employee": {
+        "key": "iris",
+        "name": "Iris",
+        "role": "IT & Marketing lead",
+        "avatar": "I"
+      }
     },
     {
       "id": "admin",
       "label": "ADMINISTRATION",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#94a3b8",
+        "bg": "rgba(148,163,184,.06)",
+        "icon": "🗂️"
+      },
+      "employee": {
+        "key": "quinn",
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      }
     }
   ],
   "layers": [
@@ -61,7 +162,15 @@
         "source": "system_health"
       },
       "status_rules": "rollup",
-      "drilldown": null
+      "drilldown": "./layers/system/artifact/index.html",
+      "employee": {
+        "name": "TARS",
+        "role": "Overview & Daily Brief · company-wide",
+        "avatar": "T"
+      },
+      "chips": [
+        "Is everything connected?"
+      ]
     },
     {
       "id": "capital-rules",
@@ -76,7 +185,12 @@
         "select": "capital_rules"
       },
       "status_rules": "capital_rules",
-      "drilldown": "./layers/financials/artifact/index.html"
+      "drilldown": "./layers/capital-rules/artifact/index.html",
+      "employee": {
+        "name": "TARS",
+        "role": "Overview & Daily Brief · company-wide",
+        "avatar": "T"
+      }
     },
     {
       "id": "watchlist",
@@ -88,7 +202,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/watchlist",
+        "summary": "watchlist"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/watchlist/artifact/index.html",
@@ -147,7 +263,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=treasury_10y",
-      "source_tag": "FRED"
+      "source_tag": "FRED",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "mortgage-30y",
@@ -164,7 +285,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=mortgage_30y",
-      "source_tag": "FRED"
+      "source_tag": "FRED",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "cap-rate",
@@ -186,7 +312,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=cap_rate",
-      "source_tag": "REV"
+      "source_tag": "REV",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "vacancy-all",
@@ -208,7 +339,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=vacancy_all",
-      "source_tag": "REV"
+      "source_tag": "REV",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "rental-vacancy",
@@ -230,7 +366,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=rental_vacancy",
-      "source_tag": "CEN"
+      "source_tag": "CEN",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "census-rev-gap",
@@ -251,7 +392,12 @@
       },
       "status_rules": "neutral",
       "drilldown": "./layers/market-info/artifact/index.html?m=census_rev_gap",
-      "note": "Reventure shows TOTAL housing vacancy (incl. seasonal lake stock). Census ACS shows RENTAL-specific vacancy — the market your rentals actually operate in. The gap = seasonal / vacation housing not in the rental pool."
+      "note": "Reventure shows TOTAL housing vacancy (incl. seasonal lake stock). Census ACS shows RENTAL-specific vacancy — the market your rentals actually operate in. The gap = seasonal / vacation housing not in the rental pool.",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "portfolio",
@@ -261,12 +407,17 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "json_file",
-        "source": "./data/DEALCHECK_PORTFOLIO.json"
+        "type": "fl_api",
+        "source": "portfolio"
       },
       "status_rules": "snapshot",
       "drilldown": "./layers/deal-analyzer/artifact/index.html",
-      "source_tag": "DEALCHECK"
+      "source_tag": "DEALCHECK",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "property-file",
@@ -279,7 +430,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/properties",
+        "summary": "properties"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/property-file/artifact/index.html",
@@ -305,7 +458,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/goals/progress",
+        "summary": "goals"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/goals-growth/artifact/index.html",
@@ -331,7 +486,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/deadlines",
+        "summary": "deadlines"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/calendar/artifact/index.html",
@@ -358,7 +515,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/dashboard/scoped",
+        "summary": "dashboard"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/financials/artifact/index.html",
@@ -383,7 +542,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/portfolio-facts",
+        "summary": "portfolio_facts"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/portfolio-facts/artifact/index.html",
@@ -409,7 +570,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/payables/summary",
+        "summary": "payables"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/vendors-payables/artifact/index.html",
@@ -429,7 +592,7 @@
       "id": "lender-packet",
       "title": "Lender Packet",
       "icon": "🏦",
-      "desc": "face sheet · 1-click email",
+      "desc": "face sheet · per company and property",
       "group": "portfolio",
       "tier": "L2",
       "enabled": true,
@@ -445,7 +608,7 @@
         "avatar": "R"
       },
       "chips": [
-        "Email this packet to my lender",
+        "Explain my loan-to-value",
         "Explain the 70 vs 80 LTV"
       ],
       "section_lead": "portfolio"
@@ -460,7 +623,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/taxes/summary",
+        "summary": "taxes"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/taxes/artifact/index.html",
@@ -472,7 +637,7 @@
       "chips": [
         "What can I write off?",
         "What property taxes are due?",
-        "Estimate my deductions"
+        "What did I spend by category this year?"
       ],
       "section_lead": "financials"
     },
@@ -486,7 +651,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/insurance",
+        "summary": "insurance"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/insurance/artifact/index.html",
@@ -512,7 +679,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/reserves/summary",
+        "summary": "reserves"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/reserves-capex/artifact/index.html",
@@ -643,7 +812,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/reno-projects",
+        "summary": "reno"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/build-renovate/artifact/index.html",
@@ -669,7 +840,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/legal-matters",
+        "summary": "legal"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/legal/artifact/index.html",
@@ -748,7 +921,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/work-orders",
+        "summary": "work_orders"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/maintenance/artifact/index.html",
@@ -774,7 +949,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/listings",
+        "summary": "listings"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/website-it/artifact/index.html",
@@ -800,7 +977,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/team",
+        "summary": "team"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/team-access/artifact/index.html",
@@ -826,7 +1005,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/connections/status",
+        "summary": "connections"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/connections/artifact/index.html",
@@ -852,7 +1033,11 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/entities",
+        "summary": "count",
+        "noun": "company",
+        "nouns": "companies"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/entities/artifact/index.html",
@@ -904,7 +1089,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/rent-roll",
+        "summary": "rent_roll"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/rent-roll/artifact/index.html",
@@ -930,7 +1117,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/applicants",
+        "summary": "applicants"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/tenant-screening/artifact/index.html",
@@ -956,7 +1145,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/compliance",
+        "summary": "compliance"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/compliance/artifact/index.html",
@@ -982,7 +1173,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/connections/status",
+        "summary": "documents"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/document-navigator/artifact/index.html",
@@ -1007,7 +1200,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/documents?category=construction",
+        "summary": "count",
+        "noun": "construction file"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/construction-files/artifact/index.html",
@@ -1056,7 +1252,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/connections/status",
+        "summary": "switches"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/system-requirements/artifact/index.html",
@@ -1081,7 +1279,11 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=personal_info",
+        "summary": "count",
+        "noun": "saved entry",
+        "nouns": "saved entries"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/personal-information/artifact/index.html",
@@ -1106,7 +1308,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=bank_account",
+        "summary": "count",
+        "noun": "bank account"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/accounts-banking/artifact/index.html",
@@ -1131,7 +1336,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=loan",
+        "summary": "count",
+        "noun": "loan"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/loans-lenders/artifact/index.html",
@@ -1157,7 +1365,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=vendor",
+        "summary": "count",
+        "noun": "vendor"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/vendors-professionals/artifact/index.html",
@@ -1186,7 +1397,7 @@
         "type": "static"
       },
       "status_rules": "neutral",
-      "drilldown": null,
+      "drilldown": "./layers/employees/artifact/index.html",
       "employee": {
         "name": "Quinn",
         "role": "Admin lead",
@@ -1208,7 +1419,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/business-plans",
+        "summary": "plans"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/business-plan/artifact/index.html",
@@ -1234,7 +1447,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/punch-tasks",
+        "summary": "punch"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/punch-list/artifact/index.html",
@@ -1278,17 +1493,16 @@
       "id": "tenant-portal",
       "title": "Tenant Portal",
       "icon": "🚪",
-      "desc": "tenant self-service",
+      "desc": "not built yet",
       "group": "admin",
       "section_lead": "admin",
       "tier": "L1",
       "enabled": true,
       "entitled": false,
-      "price": 15,
       "data": {
         "type": "static"
       },
-      "status_rules": "neutral",
+      "status_rules": "soon",
       "drilldown": "./layers/tenant-portal/artifact/index.html",
       "employee": {
         "name": "Casey",
@@ -1303,15 +1517,26 @@
       "id": "resources",
       "title": "Resources",
       "icon": "🗂️",
-      "desc": "accounts · keys",
+      "desc": "outside accounts · who holds the login",
       "group": "admin",
+      "tier": "L1",
       "enabled": true,
       "entitled": true,
       "data": {
         "type": "static"
       },
-      "status_rules": "soon",
-      "drilldown": null
+      "status_rules": "neutral",
+      "drilldown": "./layers/resources/artifact/index.html",
+      "employee": {
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      },
+      "chips": [
+        "Which portals do we have logins for?",
+        "Who holds the utility login?"
+      ],
+      "section_lead": "admin"
     },
     {
       "id": "recurring",
@@ -1323,7 +1548,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/recurring",
+        "summary": "count",
+        "noun": "recurring item"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/recurring/artifact/index.html",
@@ -1349,14 +1577,16 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/feedback/summary",
+        "summary": "feedback"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/feedback/artifact/index.html",
       "employee": {
-        "name": "TARS",
-        "role": "Overview & Daily Brief · company-wide",
-        "avatar": "T"
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
       },
       "chips": [
         "What did testers report today?",
@@ -1378,7 +1608,12 @@
         "type": "static"
       },
       "status_rules": "add",
-      "drilldown": null
+      "drilldown": null,
+      "employee": {
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      }
     }
   ]
 }

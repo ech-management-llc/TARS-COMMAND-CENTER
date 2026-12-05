@@ -183,21 +183,22 @@ const ME = 'owner.rivergate@example.test';
     ok(drawn.indexOf('investor-reporting') < 0, 'a tile the account is not entitled to is not drawn');
   }
 
-  section('4. field role with a scope -> one tile, no TARS button');
+  section('4. field role with a scope -> the field home, no lasso, no TARS button');
   {
     const scope = 'maintenance';
     const b = await makeBoard({ session: { name: 'Field user', role: 'field', scope, demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
-    eq(groupIds(b), ['build'], 'only the scoped tile\'s area is drawn');
-    eq(tileIds(b.home), [scope], 'exactly the one scoped tile');
+    // W3-10: the Field role gets the single-purpose field home (open work orders, open punch tasks, today's appointments,
+    // the Text-TARS card) in place of the one-tile filter; no lasso is drawn.
+    eq(groupIds(b), [], 'the field home draws no lasso');
+    ok(!!b.doc.getElementById('field-home'), 'the field home is drawn');
+    eq(tileIds(b.home), [], 'the field home draws no registry tile');
     eq(b.doc.getElementById('tars-btn').style.display, 'none', 'the global TARS button is hidden');
     ok(!b.doc.getElementById('tars-firstrun'), 'no setup entry for a field role');
-    // FINDING (reported, not changed here): on a first run a field user's one area is drawn LOCKED behind "click to set
-    // up", and the field role is never shown the "explore on my own" entry — the one-job user must run area setup to
-    // reach the one tile. Pinned as today's behaviour so a fix shows up as a deliberate change to this arm.
+    // The old finding (a first-run field user's one area drawn LOCKED behind area setup) is fixed by the field home.
     const fresh = await makeBoard({ session: { name: 'Field user', role: 'field', scope, demo: true, tenant: 'demo' } });
-    eq(groupIds(fresh), ['build'], 'first run: still only the scoped area');
-    eq(tileIds(fresh.home), [], 'first run: the scoped area is locked, so its tile is not drawn (finding)');
-    ok(!!fresh.home.querySelector('[data-setup-area="build"]'), 'first run: the locked area offers its setup');
+    eq(groupIds(fresh), [], 'first run: no locked area stands in the way');
+    ok(!!fresh.doc.getElementById('field-home'), 'first run: the field home');
+    ok(!fresh.home.querySelector('[data-setup-area]'), 'first run: no area setup is asked of a field role');
   }
 
   section('5. member -> the whole board; access is per company and enforced by the server (W1-12, TD-101)');
@@ -261,6 +262,49 @@ const ME = 'owner.rivergate@example.test';
     eq(items.map((i) => i.querySelector('.bi-t').textContent), ['Sample attention line', 'Sample brief line'],
       'positive control: with live on, the configured lines render (the empty brief above is the gate, not a broken render)');
     ok(!on.home.querySelector('#brief-gate-note'), 'and the gate note goes');
+  }
+
+  section('7b. the server brief (W2-16): live when a feed answered, names the feeds that did not, all clear only when the server says so');
+  {
+    const briefApi = (body) => (m, p) => p === '/api/entities' ? { ok: true, status: 200, data: [{ code: 'RIVERGATE_HOLD', name: 'Rivergate Holdings LLC (SAMPLE)' }] }
+      : p === '/api/team' ? { ok: true, status: 200, data: [{ id: 'u-owner', email: ME, active: true, status: 'active' }] }
+      : p.indexOf('/api/brief') === 0 ? { ok: true, status: 200, data: body }
+      : { ok: false, status: 503, data: null };
+    const feedsOf = (rent) => ({ watchlist: { status: 'ok' }, deadlines: { status: 'ok' }, rent: { status: rent },
+      work_orders: { status: 'ok' }, insurance: { status: 'ok' }, drafts: { status: 'ok' } });
+    const lines = { live: false, attention: [{ t: 'Sample attention line', d: 'x' }], brief: [{ t: 'Sample brief line', d: 'y' }] };
+    const opts = (body) => ({ session: { name: 'owner', role: 'owner', contact: ME, supabase: true, tenant: 'demo' },
+      token: { sub: 'u-owner', email: ME }, storage: { fl_explored: 'true' }, api: briefApi(body),
+      tenant: { ai_summary: Object.assign({}, TENANT.ai_summary, lines) } });
+    const b = await makeBoard(opts({ items: [{ sev: 'red', title: 'Insurance renewal is past due (SAMPLE)', detail: 'd', lead: 'admin', open: 'insurance' }],
+      feeds: feedsOf('withheld'), all_clear: false }));
+    ok(b.calls.some((c) => /^GET \/api\/brief/.test(c)), 'the board read GET /api/brief');
+    const titles = all(b.home, 'section.grp[data-group="brief"] .brief-item .bi-t').map((e) => e.textContent);
+    eq(titles, ['Insurance renewal is past due (SAMPLE)'], 'the server item shows, and the placeholder lines stay behind the tenant switch');
+    ok(!b.home.querySelector('#brief-gate-note'), 'the "goes live once wired" note goes once a feed answered');
+    const missed = b.home.querySelector('.brief-feeds');
+    ok(!!missed && missed.textContent === 'Rent: figures withheld for your role', 'the feed that did not answer is named in plain words: ' + JSON.stringify(missed && missed.textContent));
+    ok(!b.home.querySelector('.brief-clear'), 'no "Nothing needs you today." while a feed is withheld');
+
+    const clear = await makeBoard(opts({ items: [], feeds: feedsOf('ok'), all_clear: true }));
+    ok(!!clear.home.querySelector('.brief-clear') && !clear.home.querySelector('.brief-feeds'), 'all clear only when the server says every feed answered and nothing came back');
+
+    // RB-3: the server answered but no feed read ok — the brief IS wired, so every feed's reason is named
+    // and the "goes live once wired" note does not show; nothing claims all clear.
+    const noneOk = await makeBoard(opts({ items: [], all_clear: true, feeds: { watchlist: { status: 'refused' }, deadlines: { status: 'withheld' },
+      rent: { status: 'not_set_up' }, work_orders: { status: 'down' }, insurance: { status: 'refused' }, drafts: { status: 'withheld' } } }));
+    const noneLines = noneOk.home.querySelector('.brief-feeds');
+    ok(!!noneLines && (noneLines.textContent.match(/: /g) || []).length === 6 && /Rent: needs a database update/.test(noneLines.textContent),
+      'no feed ok: all six feeds are named with their reasons: ' + JSON.stringify(noneLines && noneLines.textContent));
+    ok(!noneOk.home.querySelector('#brief-gate-note'), 'no feed ok: the "goes live once wired" note is not shown (the server answered)');
+    ok(!noneOk.home.querySelector('.brief-clear'), 'no feed ok: nothing claims all clear, even if the server body says so');
+    eq(all(noneOk.home, 'section.grp[data-group="brief"] .brief-item').length, 0, 'no feed ok: the placeholder lines stay behind the tenant switch');
+    const noFeeds = await makeBoard(opts({ items: [], all_clear: false }));
+    ok(!!noFeeds.home.querySelector('#brief-gate-note') && !noFeeds.home.querySelector('.brief-feeds'),
+      'a 200 that names no feeds is not a silently empty brief: the honest note stays');
+
+    const down = await makeBoard(Object.assign(opts(null), { api: (m, p) => p.indexOf('/api/brief') === 0 ? { ok: false, status: 404, data: null } : briefApi(null)(m, p) }));
+    ok(!!down.home.querySelector('#brief-gate-note') && !down.home.querySelector('.brief-clear'), 'brief route not deployed: the honest note stays and nothing claims all clear');
   }
 
   section('8. market tiles: no verdict without a figure, no fixed verdict on a county figure (PG12, B3)');

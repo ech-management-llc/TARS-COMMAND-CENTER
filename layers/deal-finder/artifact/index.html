@@ -16,9 +16,14 @@
   .df-btn{cursor:pointer;border-radius:8px;padding:9px 14px;font-size:13px;font-weight:700;border:1px solid var(--line,#2a2d3a)}
   .df-btn.primary{background:var(--accent,#8b7ff0);border-color:var(--accent,#8b7ff0);color:#10121a}
   .df-btn.ghost{background:var(--surf2,#1a1d27);color:var(--fg,#e8e8ea)}
+  .df-btn[disabled]{opacity:.55;cursor:default}
   .df-hide{display:none}
-  .df-srcgrid{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .df-src{font-size:11px;font-weight:700;background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);border-radius:999px;padding:3px 9px;color:var(--mut,#9aa3b2)}
+  .df-tag{font-size:10px;font-weight:700;border:1px solid var(--line,#2a2d3a);border-radius:999px;padding:1px 7px;margin-left:6px;opacity:.85}
+  .df-status{font-size:12px;line-height:1.5;margin-top:10px;color:var(--mut,#9aa3b2)}
+  .df-status.err{color:#f87171}
+  .df-status.ok{color:#4ade80}
+  #df-deals{--accent:#8b7ff0}
+  @media (max-width:560px){ .df-form{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -26,14 +31,14 @@
   <div class="art-head">🔭 Deal Finder</div>
 
   <div class="preview-banner">
-    <b>The start of every deal.</b> Set your buy box below, then either let <b>Scout</b> (your Market &amp; Deals employee) scrape listings for it, or enter a property by hand and skip straight to the numbers. Whatever you pick flows into the <b>Analyzer</b>, then the <b>Decider</b>.
-    <div class="wire-note" style="margin-top:8px">Live listing scrape is the backend/employee lane (see below) — no fabricated listings until it's wired. The buy box + a manual property carry over to the Analyzer today.</div>
+    <b>The start of every deal.</b> Set your buy box below, then enter a property by hand and go straight to the numbers. Each property you enter is saved to <b>Your deals</b> and opens in the <b>Decider</b>, which checks it against your Capital Rules. The <b>Analyzer</b> is there to work the numbers on a property you have not saved.
+    <div class="wire-note" style="margin-top:8px">Listing search (Scout, your Market &amp; Deals employee) is not connected yet. Nothing is searched and no listings are made up until a listing source is connected.</div>
   </div>
 
   <!-- BUY BOX / FILTERS -->
   <div class="card" data-view-section="buybox">
     <div class="section-label">YOUR BUY BOX — what, where, how much</div>
-    <div class="df-form">
+    <div class="df-form" id="df-buybox-form">
       <div>
         <label class="df-lab" for="df-target">Target buy price (what you'll pay)</label>
         <input class="df-in" id="df-target" inputmode="numeric" placeholder="e.g. 140000">
@@ -55,15 +60,15 @@
       <div>
         <label class="df-lab">Price range</label>
         <div class="df-row2">
-          <input class="df-in" id="df-min" inputmode="numeric" placeholder="min $">
-          <input class="df-in" id="df-max" inputmode="numeric" placeholder="max $">
+          <input class="df-in" id="df-min" inputmode="numeric" placeholder="min $" aria-label="Lowest price">
+          <input class="df-in" id="df-max" inputmode="numeric" placeholder="max $" aria-label="Highest price">
         </div>
       </div>
       <div>
         <label class="df-lab">Beds / baths (min)</label>
         <div class="df-row2">
-          <input class="df-in" id="df-beds" inputmode="numeric" placeholder="beds">
-          <input class="df-in" id="df-baths" inputmode="numeric" placeholder="baths">
+          <input class="df-in" id="df-beds" inputmode="numeric" placeholder="beds" aria-label="Fewest beds">
+          <input class="df-in" id="df-baths" inputmode="numeric" placeholder="baths" aria-label="Fewest baths">
         </div>
       </div>
       <div>
@@ -75,30 +80,29 @@
         <input class="df-in" id="df-kw" placeholder="fixer, FSBO, owner-finance, motivated…">
       </div>
       <label class="full" style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut,#9aa3b2)">
-        <input type="checkbox" id="df-fsbo" checked> Include For-Sale-By-Owner &amp; social/marketplace listings (not just agent/MLS)
+        <input type="checkbox" id="df-fsbo" checked style="width:auto"> Include For-Sale-By-Owner listings (not just agent/MLS) once a listing source is connected
       </label>
     </div>
 
     <div class="df-actions">
-      <button class="df-btn primary" id="df-find" type="button">🔎 Find listings — Scout scrapes</button>
-      <button class="df-btn ghost" id="df-manual-toggle" type="button">✍️ Enter a property manually →</button>
+      <button class="df-btn ghost" id="df-find" type="button">🔎 Find listings<span class="df-tag">not connected yet</span></button>
+      <button class="df-btn primary" id="df-manual-toggle" type="button">✍️ Enter a property by hand →</button>
     </div>
     <div id="df-saved" style="font-size:11px;color:var(--dim);margin-top:8px"></div>
     <div id="df-persist" style="font-size:11px;color:var(--dim);margin-top:4px"></div>
   </div>
 
-  <!-- SCRAPE RESULT (honest stub) -->
+  <!-- LISTING SEARCH: honest "not connected" state. No listing is fetched or made up here. -->
   <div class="card df-hide" id="df-scrape" data-view-section="scrape">
-    <div class="section-label">SCOUT — LISTING SCRAPE</div>
+    <div class="section-label">SCOUT — LISTING SEARCH</div>
     <div id="df-scrape-msg" style="font-size:13px;line-height:1.5"></div>
-    <div class="df-srcgrid" id="df-srcs"></div>
-    <div class="wire-note" style="margin-top:10px">This is the employee feature (activated by purchase). The live scrape runs server-side across the sources above, including FSBO &amp; marketplace posts, and returns real matches — <b>nothing is fabricated here until that lane is wired</b>.</div>
+    <div class="wire-note" style="margin-top:10px">A listing search needs a licensed listing source (for example an MLS feed). The account owner chooses and connects one; until then this button searches nothing.</div>
   </div>
 
   <!-- MANUAL ENTRY -->
   <div class="card df-hide" id="df-manualcard" data-view-section="manual">
     <div class="section-label">ENTER A PROPERTY — skip the search, go to the numbers</div>
-    <div class="df-form">
+    <div class="df-form" id="df-manual-form">
       <div class="full">
         <label class="df-lab" for="dm-addr">Address</label>
         <input class="df-in" id="dm-addr" placeholder="123 Main St, Anytown, ST">
@@ -111,10 +115,39 @@
         <label class="df-lab" for="dm-src">Source</label>
         <input class="df-in" id="dm-src" placeholder="FSBO / MLS / wholesaler / referral">
       </div>
+      <div>
+        <label class="df-lab" for="dm-rent">Rent per month, if you know it</label>
+        <input class="df-in" id="dm-rent" inputmode="numeric" placeholder="e.g. 1500">
+      </div>
+      <div>
+        <label class="df-lab" for="dm-units">Units (doors)</label>
+        <input class="df-in" id="dm-units" inputmode="numeric" placeholder="e.g. 1">
+      </div>
+      <div>
+        <label class="df-lab">Beds / baths</label>
+        <div class="df-row2">
+          <input class="df-in" id="dm-beds" inputmode="decimal" placeholder="beds" aria-label="Beds">
+          <input class="df-in" id="dm-baths" inputmode="decimal" placeholder="baths" aria-label="Baths">
+        </div>
+      </div>
+      <div>
+        <label class="df-lab" for="dm-sqft">Square feet</label>
+        <input class="df-in" id="dm-sqft" inputmode="numeric" placeholder="e.g. 1400">
+      </div>
+      <div class="full">
+        <label class="df-lab" for="dm-entity">Company (optional)</label>
+        <!-- Filled from your own companies (GET /api/entities). Nothing is hard-coded here. -->
+        <select class="df-sel" id="dm-entity">
+          <option value="">No company yet (just you)</option>
+        </select>
+        <div id="dm-entity-note" style="font-size:11px;color:var(--dim);margin-top:4px"></div>
+      </div>
     </div>
     <div class="df-actions">
-      <button class="df-btn primary" id="dm-go" type="button">Send to Deal Analyzer →</button>
+      <button class="df-btn primary" id="dm-go" type="button">Save to Your deals and open it →</button>
+      <button class="df-btn ghost df-hide" id="dm-go-anyway" type="button">Open the Deal Analyzer without saving</button>
     </div>
+    <div class="df-status" id="dm-status" role="status"></div>
   </div>
 
   <!-- CANDIDATES — honest empty state. No sample rows: a row here would become a real deal in
@@ -123,7 +156,13 @@
   <div class="card" data-view-section="candidates">
     <div class="section-label" style="margin:0 0 8px">CANDIDATES</div>
     <div id="df-candidates-empty" style="font-size:13px;line-height:1.5">No candidates yet. Connect a listing source or enter one by hand.</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property manually</b> above to send a property to the Deal Analyzer.</div>
+    <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property by hand</b> above to start a deal.</div>
+  </div>
+
+  <!-- YOUR DEALS — the account's saved deals (shared/fl-deals-list.js) -->
+  <div class="card" data-view-section="deals">
+    <div class="section-label">YOUR DEALS</div>
+    <div id="df-deals"></div>
   </div>
 
   <!-- DEAL PATH -->
@@ -137,17 +176,20 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261205b"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261205b"></script>
 <script>
   var BUYBOX_KEY='fl_buybox_v1', PIPE_KEY='fl_deal_pipeline_v1';
-  var SOURCES=['MLS / IDX','Zillow','Realtor.com','Redfin','Facebook Marketplace','Craigslist','FSBO sites','Wholesaler lists','County / tax records','Auction sites'];
+  var PENDING=null;   // the carry of a property whose save was refused (for "open without saving")
+  var DEALS=null;     // the Your deals card
 
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function $(id){ return document.getElementById(id); }
   function num(v){ v=String(v==null?'':v).replace(/[^0-9.]/g,''); return v===''?null:Number(v); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function signedIn(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
 
   function readBuyBox(){
     return { target:num($('df-target').value), type:$('df-type').value, where:$('df-where').value.trim(),
@@ -188,37 +230,104 @@
     if(window.FLState){ FLState.save('deal_pipeline', PIPE_KEY, pipe); FLState.flush(); }
     else { try{ localStorage.setItem(PIPE_KEY, JSON.stringify(pipe)); }catch(e){} }
   }
-  // hand a property + the buy box to the Analyzer (+ persist a deal to the backend when signed in)
-  function sendToAnalyzer(addr, price, src){
-    var pipe={ address:addr||'', price:(price!=null?Number(price):null), source:src||'manual',
-      buybox:readBuyBox(), at:new Date().toISOString() };
-    savePipe(pipe);
-    // Persist to /api/deals when there's a session; otherwise localStorage-only (unchanged behavior).
-    if(window.flDeals && window.flApi && flApi.authed()){
-      var bb=Object.assign({}, pipe.buybox||{}, {price:pipe.price});
-      flDeals.create({address:pipe.address, source:pipe.source, stage:'finder', buy_box:bb})
-        .then(function(deal){
-          if(deal && deal.id){ pipe.deal_id=deal.id; savePipe(pipe); }
-          flOpen('deal-analyzer');
-        });
-    } else {
-      flOpen('deal-analyzer');
-    }
+
+  // ── Company picker: the signed-in account's own companies (GET /api/entities). Options are built with
+  // textContent (never markup); inactive and code-less rows are skipped.
+  function fillCompanies(list){
+    var sel=$('dm-entity'); if(!sel) return;
+    var keep=sel.value;
+    while(sel.options.length>1) sel.remove(1);
+    (list||[]).forEach(function(e){
+      if(!e || !e.code || e.active===false) return;
+      var o=document.createElement('option'); o.value=String(e.code);
+      o.textContent=String(e.code)+(e.name?(' · '+String(e.name)):'');
+      sel.appendChild(o);
+    });
+    if(keep){ for(var i=0;i<sel.options.length;i++){ if(sel.options[i].value===keep){ sel.value=keep; break; } } }
+  }
+  function loadCompanies(){
+    var note=$('dm-entity-note');
+    function say(t){ if(note) note.textContent=t; }
+    if(!(window.flEntities && flEntities.listX && signedIn())){ fillCompanies([]); say('Sign in to put the deal under one of your companies.'); return; }
+    flEntities.listX().then(function(r){
+      if(r && r.ok && Array.isArray(r.data)){
+        fillCompanies(r.data);
+        say(r.data.length ? '' : 'No companies yet. You can still save the deal under your own name.');
+      } else if(r && r.status===403){
+        fillCompanies([]); say("You don't have access to any companies yet.");
+      } else {
+        fillCompanies([]); say('Your companies could not be loaded just now. You can still save the deal.');
+      }
+    });
   }
 
-  document.addEventListener('input', function(e){ if(e.target.closest('#df-scrape')) return; if(e.target.closest('.df-form')) saveBuyBox(); });
+  function status(text, kind){
+    var el=$('dm-status'); if(!el) return;
+    el.textContent=text||'';
+    el.className='df-status'+(kind?(' '+kind):'');
+  }
 
+  // The property's facts, under the Deal Analyzer's own key names, saved on the deal (deals.analysis) so a
+  // deal opened later carries what was typed here. Blank boxes are left out (never a made-up zero).
+  function factsFor(pipe){
+    var f={ address:pipe.address||null, source:pipe.source||null, entered_in:'finder' };
+    if(pipe.price!=null) f.price=pipe.price;
+    if(pipe.rent!=null) f.rentMonthly=pipe.rent;
+    if(pipe.units!=null) f.units=pipe.units;
+    if(pipe.beds!=null) f.beds=pipe.beds;
+    if(pipe.baths!=null) f.baths=pipe.baths;
+    if(pipe.sqft!=null) f.sqft=pipe.sqft;
+    return f;
+  }
+
+  // Start a deal from a property + the buy box. Signed in: the deal is saved to the account (POST /api/deals), the
+  // screen says whether it was, and a saved deal opens where Your deals opens it (a found deal: the Deal Analyzer,
+  // by its id). A refusal is shown in plain words and nothing opens until the person chooses to go on without saving. Signed out:
+  // the property goes to the Deal Analyzer on this device only.
+  // The Analyzer carry (fl_deal_pipeline_v1) never names a saved deal: a saved deal opens in the Analyzer by its id
+  // (W2-07), which wins over the carry, so the carry is only for a property that was not saved.
+  function startDeal(entry){
+    var pipe={ address:entry.address||'', price:entry.price, source:entry.source||'manual',
+      rent:entry.rent, units:entry.units, beds:entry.beds, baths:entry.baths, sqft:entry.sqft,
+      entity_code:entry.entity_code||null, buybox:readBuyBox(), at:new Date().toISOString() };
+    savePipe(pipe);
+    PENDING=null;
+    $('dm-go-anyway').classList.add('df-hide');
+    if(!(window.flDeals && flDeals.createX && signedIn())){
+      status('Not saved to your account: you are signed out. The Deal Analyzer opens with this property on this device only.');
+      flOpen('deal-analyzer');
+      return Promise.resolve(null);
+    }
+    var body={ address:pipe.address||null, source:pipe.source, stage:'finder',
+      buy_box:Object.assign({}, pipe.buybox||{}, {price:pipe.price}), analysis:factsFor(pipe) };
+    if(pipe.entity_code) body.entity_code=pipe.entity_code;
+    var go=$('dm-go'); go.disabled=true;
+    status('Saving to your deals…');
+    return flDeals.createX(body).then(function(r){
+      go.disabled=false;
+      if(r && r.ok && r.data && r.data.id){
+        if(DEALS) DEALS.reload();
+        var where=(window.FLDealsList && FLDealsList.openByStage) ? FLDealsList.openByStage(r.data) : null;
+        status(where==='deal-analyzer' ? 'Saved to your deals. Opening it in the Deal Analyzer…'
+          : where==='deal-screener' ? 'Saved to your deals. Opening it in the Deal Decider…'
+          : 'Saved to your deals. Open it from Your deals below.', 'ok');
+        return r.data;
+      }
+      PENDING=pipe;
+      status('Not saved to your account. '+flDeals.message(r, 'create'), 'err');
+      $('dm-go-anyway').classList.remove('df-hide');
+      return null;
+    });
+  }
+
+  document.addEventListener('input', function(e){ if(e.target.closest && e.target.closest('#df-buybox-form')) saveBuyBox(); });
+
+  // Listing search is not connected: say so, search nothing, show nothing made up.
   $('df-find').addEventListener('click', function(){
     saveBuyBox();
-    var b=readBuyBox();
-    var srcs = SOURCES.filter(function(s){ return b.fsbo || !/FSBO|Marketplace|Craigslist/.test(s); });
-    var where=esc(b.where||'your target area'), price=b.target?('around $'+esc(b.target.toLocaleString())):'your price range';
-    // typed buy-box values are escaped before they go into markup (CodeQL #5)
-    $('df-scrape-msg').innerHTML = '<b>Scout will scan for:</b> '+
-      (b.type==='any'?'any property type':esc(b.type))+' in <b>'+where+'</b>, '+price+
-      (b.cap?(', ≥ '+esc(b.cap)+'% cap'):'')+(b.kw?(', matching "'+esc(b.kw)+'"'):'')+'.<br>'+
-      'It pulls from every source below'+(b.fsbo?', including FSBO &amp; social/marketplace posts':' (agent/MLS only — FSBO toggle off)')+', de-dupes, and returns real matches with links + retrieval dates.';
-    $('df-srcs').innerHTML = srcs.map(function(s){ return '<span class="df-src">'+s+'</span>'; }).join('');
+    $('df-scrape-msg').textContent = 'Listing search is not connected yet, so nothing was searched and no listings are shown. '+
+      'Your buy box is saved. When a listing source is connected, Scout will search it with this buy box and show real matches '+
+      'here, each with a link and the date it was found. For now, enter a property by hand.';
     $('df-scrape').classList.remove('df-hide');
     $('df-scrape').scrollIntoView({behavior:'smooth',block:'nearest'});
   });
@@ -229,8 +338,15 @@
   });
   $('dm-go').addEventListener('click', function(){
     var addr=$('dm-addr').value.trim(), price=num($('dm-price').value);
-    if(!addr && price==null){ $('dm-addr').focus(); return; }
-    sendToAnalyzer(addr, price, $('dm-src').value.trim()||'manual');
+    if(!addr && price==null){ status('Enter the address or the price first.'); $('dm-addr').focus(); return; }
+    startDeal({ address:addr, price:price, source:$('dm-src').value.trim()||'manual',
+      rent:num($('dm-rent').value), units:num($('dm-units').value), beds:num($('dm-beds').value),
+      baths:num($('dm-baths').value), sqft:num($('dm-sqft').value), entity_code:$('dm-entity').value||null });
+  });
+  $('dm-go-anyway').addEventListener('click', function(){
+    if(!PENDING) return;
+    status('Not saved to your account. The Deal Analyzer opens with this property on this device only.');
+    flOpen('deal-analyzer');
   });
 
   document.querySelectorAll('.df-step').forEach(function(b){
@@ -238,10 +354,13 @@
   });
 
   loadBuyBox();
+  loadCompanies();
+  if(window.FLDealsList) DEALS = FLDealsList.mount({ host:'#df-deals',
+    emptyText:'No deals yet. Enter a property by hand above to start one.' });
 
   // honest persistence label (Part B): present-tense (describes the behavior; not a claim that a
   // specific save already completed — the PUT is debounced/fire-and-forget).
-  $('df-persist').textContent = (window.flApi && flApi.authed && flApi.authed())
+  $('df-persist').textContent = signedIn()
     ? 'Buy box saves to your account — follows you across browsers.'
     : 'Buy box saved on this device — sign in to keep it.';
 
@@ -251,13 +370,14 @@
     viewOps=ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ if(el.id!=='df-scrape'&&el.id!=='df-manualcard') el.style.display=''; });
     viewOps.forEach(function(op){
-      document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){ el.style.display=(op.type==='remove')?'none':''; });
+      // compared as text, never built into a selector, so an odd target cannot throw
+      document.querySelectorAll('[data-view-section]').forEach(function(el){ if(op && el.getAttribute('data-view-section')===String(op.target)) el.style.display=(op.type==='remove')?'none':''; });
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>FLSettings.mount({tileId:'deal-finder'});</script>
 </body>
 </html>

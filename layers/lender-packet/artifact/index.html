@@ -5,28 +5,71 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Lender Packet — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .lp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .lp-seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+  .lp-seg button{background:var(--surf2);border:0;color:var(--mut);padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+  .lp-seg button.on{background:var(--green);color:#06150f}
+  .lp-sel{background:var(--surf2);border:1px solid var(--line);color:inherit;border-radius:6px;padding:7px 10px;font-size:13px;font-family:inherit;max-width:100%}
+  .lp-print{margin-left:auto}
+  .lp-table{width:100%;border-collapse:collapse;margin-top:6px}
+  .lp-table th,.lp-table td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);font-size:12.5px}
+  .lp-plan{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+  .lp-unknown{margin-top:6px;color:var(--mut)}
+  .lp-print-head{display:none}
+  /* Print / Save as PDF: the packet only, on white paper. The pickers, buttons, settings bar and the
+     what-if calculator stay on screen and never print. */
+  @media print{
+    body{background:#fff !important;color:#000 !important}
+    .no-print,.fls-bar,.fls-modal,.preview-banner,button,select{display:none !important}
+    .lp-print-head{display:block;font-size:12px;color:#333;margin-bottom:8px}
+    .art-wrap{max-width:none;padding:0}
+    .card{background:#fff !important;border:1px solid #bbb !important;box-shadow:none !important;break-inside:avoid;color:#000 !important}
+    .rule{background:#fff !important;border:1px solid #ccc !important}
+    .rv,.rn,.small,.muted,.section-label,.lp-table th,.lp-table td{color:#000 !important}
+    .lp-table th,.lp-table td{border-bottom:1px solid #ccc}
+  }
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">🏦 Lender Packet</div>
 
   <div class="preview-banner">
-    <b>No packet yet.</b> Enter your own property and numbers below to build a face sheet. Nothing is filled in for you, and sending a packet to a lender is not connected yet — nothing is emailed from this screen.
+    The packet is built from <b>your own records</b>: company values and loan balances, your properties, renovation projects, doors, leases and loans. A figure nobody has entered says <b>not recorded</b> instead of a guess. Sending a packet to a lender is not connected yet — nothing is emailed from this screen.
   </div>
 
+  <div id="lp-setbar" class="no-print"></div>
+
+  <div class="lp-bar no-print">
+    <div class="lp-seg" role="tablist">
+      <button type="button" id="lp-tab-company" class="on">By company</button>
+      <button type="button" id="lp-tab-property">By property</button>
+    </div>
+    <span id="lp-pick-company"><label class="small muted" for="lp-entity">Company</label> <select id="lp-entity" class="lp-sel"><option value="">All my companies</option></select></span>
+    <span id="lp-pick-property" style="display:none"><label class="small muted" for="lp-property">Property</label> <select id="lp-property" class="lp-sel"><option value="">Pick a property</option></select></span>
+    <button class="btn lp-print" type="button" id="lp-print" title="Opens your browser's print window; choose Save as PDF there">Print / Save as PDF</button>
+  </div>
+
+  <div class="lp-print-head">Lender packet · built from the account's records</div>
+  <div id="lp-out"><div class="small muted">Building the packet from your records…</div></div>
+
+  <div class="section-label no-print" style="margin-top:18px">TRY YOUR OWN NUMBERS</div>
+  <div class="small muted no-print" style="margin-bottom:8px">A what-if face sheet from numbers you type. Nothing here is saved or added to the packet above.</div>
+
   <!-- address + actions -->
-  <div class="card">
+  <div class="card no-print">
     <div class="fgrid">
       <div><label for="lp-addr">Property address</label><input id="lp-addr" placeholder="e.g. 123 Main St, Anytown ST"></div>
       <div style="display:flex;align-items:flex-end;gap:8px">
         <button class="btn" style="flex:1" type="button" onclick="recompute()">Update face sheet</button>
       </div>
     </div>
-    <div class="wire-note" id="emailnote">Emailing the packet to your lender is not connected yet. Packets will file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator — a packet is a document">Document Navigator</button>. Your <button class="xref" type="button" onclick="flOpen('business-plan')" title="Open Business Plan">Business Plan ↗</button> is meant to feed this packet (link in progress).</div>
+    <div class="wire-note" id="emailnote">Emailing the packet to your lender is not connected yet. Packets will file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator — a packet is a document">Document Navigator</button>. The plan marked as the one lenders see in your <button class="xref" type="button" onclick="flOpen('business-plan')" title="Open Business Plan">Business Plan ↗</button> shows in the company view above.</div>
   </div>
 
-  <!-- face sheet -->
-  <div class="card">
+  <!-- face sheet (what-if) -->
+  <div class="card no-print">
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">
       <div style="width:118px;height:88px;background:var(--surf2);border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:30px">🏚️</div>
       <div>
@@ -68,11 +111,11 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center">Every figure here comes from what you type. <button class="xref" type="button" onclick="flOpen('deal-analyzer')" title="Open Deal Analyzer">Deal Analyzer</button></div>
+  <div class="wire-note no-print" style="text-align:center">Every figure in the what-if comes from what you type. <button class="xref" type="button" onclick="flOpen('deal-analyzer')" title="Open Deal Analyzer">Deal Analyzer</button></div>
 </div>
 
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function money(n){ if(isNaN(n)) return '—'; var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(n%1000?1:0)+'K'; return '$'+Math.round(n).toLocaleString('en-US'); }
   function full(n){ return '$'+Math.round(n).toLocaleString('en-US'); }
   // A typed number, or null when the box is empty (empty never reads as a real zero).
@@ -110,10 +153,19 @@
   document.getElementById('lp-addr').addEventListener('input', recompute);
   recompute();
 </script>
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
-<script>FLSettings.mount({tileId:'lender-packet'});</script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
+<script src="../../../shared/fl-lender-packet.js?v=20261205b"></script>
+<script>
+  (function(){
+    // the settings bar holds the refinance bands (ltv_low_pct / ltv_high_pct); the property packet
+    // asks the server for the bands saved for the owner shown here, and re-reads when they change
+    var settings = null, packet = null;
+    settings = FLSettings.mount({tileId:'lender-packet', host:'#lp-setbar', onChange:function(){ if(packet && packet.state.view==='property') packet.reload(); }});
+    packet = flLenderPacket.mount({ document: document, owner: function(){ return settings && settings.owner ? settings.owner() : null; } });
+  })();
+</script>
 </body>
 </html>

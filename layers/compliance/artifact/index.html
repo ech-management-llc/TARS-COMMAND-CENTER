@@ -94,12 +94,12 @@
 
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/jurisdiction.js?v=20261204a"></script>
-<script src="../../../shared/docdrop.js?v=20261204a"></script>
-<script src="../../../shared/fl-api-compliance.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/jurisdiction.js?v=20261205b"></script>
+<script src="../../../shared/docdrop.js?v=20261205b"></script>
+<script src="../../../shared/fl-api-compliance.js?v=20261205b"></script>
 <script>
   /* Compliance register (W2-24): live on /api/compliance through flCompliance (shared/fl-api-compliance.js). */
   var CM = window.FLCompliance, ITEMS = [], PROPS = [], ENTITIES = [], EDITING = null;
@@ -329,7 +329,7 @@
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>try{ FLSettings.mount({tileId:'compliance'}); }catch(e){}</script>
 </body>
 </html>
