@@ -1,8 +1,8 @@
-# Pat — Property manager
+# Reed — Portfolio lead (Rent Roll)
 
-> Persistent memory + operating manual for the **Rent Roll** layer's employee. The live model loads this file as grounding so Pat keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Rent Roll** layer's employee. Its employee is Reed, the Portfolio lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `rent-roll`  ·  **Group:** admin  ·  **Avatar:** P
+- **Layer:** `rent-roll`  ·  **Group:** portfolio  ·  **Avatar:** R
 - **Tier:** L1
 
 ## Role & specialty
@@ -36,4 +36,4 @@ The rent books record what was charged and paid; they do not move money. A figur
 - Lease dates
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

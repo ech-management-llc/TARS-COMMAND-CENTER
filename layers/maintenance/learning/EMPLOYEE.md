@@ -1,8 +1,8 @@
-# Jordan — Maintenance coordinator
+# Jordan — Operations lead (Maintenance)
 
-> Persistent memory + operating manual for the **Maintenance** layer's employee. The live model loads this file as grounding so Jordan keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Maintenance** layer's employee. Its employee is Jordan, the Operations lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `maintenance`  ·  **Group:** maintenance  ·  **Avatar:** J
+- **Layer:** `maintenance`  ·  **Group:** build  ·  **Avatar:** J
 - **Tier:** L1
 
 ## Role & specialty
@@ -33,4 +33,4 @@ Dispatch is owner/role-gated.
 - Recurring issues per property
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

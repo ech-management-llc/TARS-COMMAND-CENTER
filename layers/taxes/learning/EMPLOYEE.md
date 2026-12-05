@@ -1,6 +1,6 @@
 # Margo — Financials lead (Taxes)
 
-> Persistent memory + operating manual for the **Taxes** layer. The Taxes tile sits in the financials lasso, so its employee is **Margo**, the Financials lead (the same Margo as the Financial Dashboard, Portfolio Facts and Vendors & Payables). The live model loads this file as grounding so Margo keeps a consistent role across sessions.
+> Operating notes for the **Taxes** layer. The Taxes tile sits in the financials lasso, so its employee is **Margo**, the Financials lead (the same Margo as the Financial Dashboard, Portfolio Facts and Vendors & Payables). Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
 - **Layer:** `taxes`  ·  **Group:** financial  ·  **Avatar:** M
 - **Tier:** L2
