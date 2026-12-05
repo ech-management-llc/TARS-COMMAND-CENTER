@@ -1571,8 +1571,8 @@ function renderHome(){
     else if (grp.id === 'market')      body = renderMarketGroup(ls);
     else if (grp.render === 'card')  { body = renderCardGroup(ls, firstCard); firstCard = false; }
     else {                             // glance (overview): data tiles as value tiles, static tiles as cards
-      const dataT = ls.filter(l => !(l.data && l.data.type === 'static'));
-      const cardT = ls.filter(l =>  (l.data && l.data.type === 'static'));
+      const dataT = ls.filter(l => !isCardTile(l));
+      const cardT = ls.filter(l =>  isCardTile(l));
       body = '<div class="grid2">'+dataT.map(tileShell).join('')+'</div>';
       if (cardT.length) body += '<div class="gridA" style="margin-top:12px">'+cardT.map(artTile).join('')+'</div>';
     }
@@ -1671,8 +1671,11 @@ function loadBriefEmail(){
         }).join('');
       _briefEmailCache = { at: Date.now(), html: el.innerHTML, live: true };
       bindBrief();
-    } else if (r && r.status === 409){
-      el.innerHTML = '';                          // not connected — the tiles carry the connect path
+    } else if (r && (r.status === 409 || r.status === 403)){
+      // not connected (409) or not this person's mailbox to read (403): the tiles carry the connect
+      // path. Cached for the same TTL (TD-158), so a re-render does not ask again every time.
+      el.innerHTML = '';
+      _briefEmailCache = { at: Date.now(), html: '', live: false };
     } else if (r && (r.status === 502 || r.status === 503)){
       el.innerHTML = '<div class="brief-h">✉️ EMAIL</div><div class="src-note" style="margin:2px 2px 8px">Email section unavailable right now (' + r.status + ') — the Inbox tile still reads your mailbox directly.</div>';
     } else {
@@ -1686,21 +1689,19 @@ function loadBriefEmail(){
 function renderBriefGroup(ls){
   const ai = STATE.tenant.ai_summary || {};
   const r = STATE.briefRouter || { attn:[], brief:[] };
-  // Honesty (TD-135): until the brief is LIVE (ai.live — wired to real feeds/a model), emit NOTHING
-  // here. Both the router items (reference-stub-derived) and the static ai_summary lines are
-  // placeholder figures, not this account's real data. When not live we show an honest note only
-  // (below) and let the live tiles carry the real reads.
-  // W2-16: the router now reads GET /api/brief. The brief is live when the tenant switch is on, or
-  // when the server brief answered with at least one feed read. The static ai_summary lines stay
-  // behind the tenant switch: they are placeholder lines, never this account's data.
+  // Honesty (TD-135): no item without a source datum. The router reads GET /api/brief (W2-16); the
+  // configured ai_summary lines stay behind the tenant switch (ai_summary.live, off as shipped).
+  // W2-41: the brief's live condition is the server's answer, not the tenant file: LIVE means signed in
+  // AND GET /api/brief answered with at least one feed read ok. ai_summary.live no longer makes the
+  // brief live; it only lets an account's own configured lines (tenant.json, empty as shipped) show.
+  const signedIn = !!(window.flApi && flApi.authed && flApi.authed());
   const feeds = (r && r.feeds) || {};
-  const routerLive = !!(r && r.live && Object.keys(feeds).some(k => feeds[k] === 'ok'));
+  const routerLive = signedIn && !!(r && r.live && Object.keys(feeds).some(k => feeds[k] === 'ok'));
   // The server brief answered and named its feeds, even if none read ok (every feed refused, withheld,
   // not set up or down): the brief IS wired, so the per-feed reasons are drawn, not the gate note.
-  const briefAnswered = !!(r && r.live && Object.keys(feeds).length);
-  const live = !!ai.live || routerLive;
-  let attn = live ? (r.attn || []).concat(ai.live ? (ai.attention || []) : []) : [];   // routed (red) first, then static
-  let brief = live ? (r.brief || []).concat(ai.live ? (ai.brief || []) : []) : [];
+  const briefAnswered = signedIn && !!(r && r.live && Object.keys(feeds).length);
+  let attn = (routerLive ? (r.attn || []) : []).concat(ai.live ? (ai.attention || []) : []);   // routed (red) first, then configured
+  let brief = (routerLive ? (r.brief || []) : []).concat(ai.live ? (ai.brief || []) : []);
   // Member scoping (UI only — TD-101): a scoped member only sees brief items routed to a tile they can see.
   if (STATE.role === 'member' && STATE.user && STATE.user.access) {
     const vis = {}; visibleLayers().forEach(l => { vis[l.id] = 1; });
@@ -1730,7 +1731,7 @@ function renderBriefGroup(ls){
   }
   // The gate note gets an id so a LIVE async section (the Email section) can hide it — showing
   // "goes live once wired" directly under real ranked mail is a contradiction (2026-07-13 verify).
-  if (!live && !briefAnswered) h += '<div class="src-note" id="brief-gate-note" style="margin:8px 2px 4px">'+esc(ai.note||'The daily brief goes live once TARS is wired to your feeds — until then, the tiles below read your live data directly.')+'</div>';
+  if (!briefAnswered && !attn.length && !brief.length) h += '<div class="src-note" id="brief-gate-note" style="margin:8px 2px 4px">'+esc(ai.note||'The daily brief goes live once TARS is wired to your feeds — until then, the tiles below read your live data directly.')+'</div>';
   // Punch List + Recurring docked at the bottom
   if (ls.length) h += '<div class="gridA" style="margin-top:12px">'+ls.map(artTile).join('')+'</div>';
   return h;
@@ -1829,7 +1830,9 @@ function artTile(l){
   return '<button type="button" class="'+cls+'" data-tile="'+esc(l.id)+'">'+corner+step+
     '<div class="ico">'+esc(l.icon||'▫')+'</div>'+
     '<div class="nm">'+esc(l.title)+'</div>'+
-    '<div class="ds">'+esc(l.desc||'')+'</div></button>';
+    '<div class="ds">'+esc(l.desc||'')+'</div>'+
+    (isSummaryCard(l) && !soon && !add ? '<div class="ds cfig" id="card-live-'+esc(l.id)+'" data-live="pending" style="margin-top:5px;font-weight:700">'+esc(CARD_WORDS.pending)+'</div>' : '')+
+    '</button>';
 }
 
 // A greyed, inert tile for the locked first-run board. No data-tile, so bindTileClicks skips it.
@@ -1845,8 +1848,8 @@ function lockedTile(l){
 function renderMarketGroup(ls){
   const portfolio = ls.find(l => l.id === 'portfolio');
   // market-DATA tiles (FRED/REV/CEN/gap) vs DEAL card tiles (static, with employees)
-  const dataTiles = ls.filter(l => l.id !== 'portfolio' && !(l.data && l.data.type === 'static'));
-  const dealCards = ls.filter(l => (l.data && l.data.type === 'static'));
+  const dataTiles = ls.filter(l => l.id !== 'portfolio' && !isCardTile(l));
+  const dealCards = ls.filter(l => isCardTile(l));
   // State + County/Parish cascade
   const picker = '<div class="pickrow">'+
     '<select class="picker" id="state-picker" aria-label="State"></select>'+
@@ -1864,7 +1867,7 @@ function renderMarketGroup(ls){
     '<span class="it-l"><span class="it-ico">➕</span><span class="it-tx"><b>Information Tiles</b>'+
     '<span class="it-d">add more market indicators to this section</span></span></span>'+
     '<span class="it-arrow">▸</span></button>';
-  // Portfolio (DealCheck) renders full-width under the market tiles
+  // Portfolio (the account's own properties and figures, W2-41) renders full-width under the market tiles
   if (portfolio) h += '<div style="margin-top:12px">'+tileShell(portfolio)+'</div>';
   // Deals — the deal-flow tiles (Finder → Analyzer → Decider) live in this lasso now
   if (dealCards.length) h += '<div class="subhead">DEALS</div><div class="gridA">'+dealCards.map(artTile).join('')+'</div>';
@@ -1921,7 +1924,8 @@ function bindMarketPicker(){
    ════════════════════════════════════════════════════════════════ */
 function refreshDataTiles(){
   visibleLayers().forEach(l => {
-    if (groupDef(l.group).render === 'card') return;   // card tiles are static (rendered once)
+    if (isSummaryCard(l)){ paintCardFigure(l); return; }   // a card's live line, in any group (W2-41)
+    if (groupDef(l.group).render === 'card') return;       // plain cards are drawn once
     const el = $('tile-'+l.id); if (!el) return;
     el.innerHTML = renderTile(l);
   });
@@ -1933,7 +1937,7 @@ function refreshDataTiles(){
 
 function renderTile(l){
   switch (l.data && l.data.type){
-    case 'fl_api':   return tileCapitalRules(l);
+    case 'fl_api':   return l.data.source === 'portfolio' ? tilePortfolio(l) : tileCapitalRules(l);
     case 'json_file':return tileJsonFile(l);
     case 'computed': return l.data.source==='system_health' ? tileSystem(l) : tileGap(l);
     default:         return tileGeneric(l);
@@ -1947,29 +1951,118 @@ function tileWrap(l, inner, linkable){
   return '<button type="button" class="'+cls+'"'+tileOpen(l)+'>'+inner+'</button>';
 }
 
-/* SYSTEM — health roll-up */
+/* SYSTEM — a real roll-up (W2-41). The same rows as the System screen it opens
+   (layers/system: shared/fl-api-overview.js systemRows, from GET /api/connections/status), plus
+   the Capital-Rules read. Worst state wins; a part nobody could check (a section that answered
+   "unavailable", or one shown only to the owner) is named as such and never counted as working;
+   an optional part that is simply not turned on counts for nothing. The board page does not load
+   fl-api-overview.js, so sysScreenRows below mirrors its states exactly (tests/w2_41_home_cards
+   compares the two on the same payloads); when a page does load it, its own rows are used. The
+   committed market snapshots are not part of it: the System screen has no such row (the Market
+   tiles date their own snapshots). No sparkline: there is no series behind this tile to draw. */
+const SYS_STALE_BANK_DAYS = 7;   // = fl-api-overview.js STALE_BANK_DAYS
+function sysRow(id, name, state, note){ return { id, name, state, note: note || '' }; }
+function sysDaysSince(iso, now){   // = fl-api-overview.js daysSince: a bare date is that day, local time
+  if (!iso) return null;
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? new Date(String(iso) + 'T00:00:00') : new Date(String(iso));
+  return isNaN(d.getTime()) ? null : Math.floor((now.getTime() - d.getTime()) / 86400000);
+}
+function sysUnreadable(sec){ return sec === null || sec === undefined || sec.available === false; }
+const SYS_HOST_KEYS = ['anthropic_key_set', 'mail_key_set', 'stripe_webhook_secret_set', 'twilio_platform_set',
+  'sms_encryption_key_set', 'sms_signing_key_set', 'google_oauth_set', 'signup_code_set', 'github_app_set'];
+function sysHostState(h){   // = fl-api-overview.js hostRow's state
+  let read = 0, missing = 0;
+  if (h.stripe_mode === 'none'){ read++; missing++; }
+  else if (h.stripe_mode === 'live' || h.stripe_mode === 'test' || h.stripe_mode === 'unknown') read++;
+  SYS_HOST_KEYS.forEach(k => { if (h[k] === true) read++; else if (h[k] === false){ read++; missing++; } });
+  if (!read) return 'unknown';
+  return (missing || h.stripe_mode === 'unknown') ? 'attention' : 'ok';
+}
+// The System screen's rows (states and names) for one GET /api/connections/status answer.
+function sysScreenRows(s, now){
+  s = s || {};
+  const rows = [];
+  const db = s.db, ag = s.agent;
+  rows.push(sysRow('db', 'Foundation Layer database', db && db.ok === true ? 'ok' : db && db.ok === false ? 'down' : 'unknown'));
+  rows.push(sysRow('agent', 'AI assistant service', !ag || !ag.checked ? 'unknown' : ag.reachable ? 'ok' : 'down'));
+  const pl = s.plaid;
+  let plState;
+  if (sysUnreadable(pl) || !pl.visible) plState = 'unknown';
+  else {
+    const items = Array.isArray(pl.items) ? pl.items : [];
+    if (!items.length) plState = 'attention';
+    else plState = (cNum(pl.needs_review) && pl.needs_review) || (pl.env && pl.env !== 'production') ? 'attention' : 'ok';
+  }
+  rows.push(sysRow('plaid', 'Bank links', plState));
+  const tx = s.transactions;
+  if (sysUnreadable(tx)) rows.push(sysRow('transactions', 'Bank activity', 'unknown'));
+  else {
+    const age = sysDaysSince(tx.latest_date, now);
+    rows.push(sysRow('transactions', 'Bank activity', age === null || age > SYS_STALE_BANK_DAYS ? 'attention' : 'ok'));
+  }
+  const g = s.google;
+  rows.push(sysRow('google', 'Email and calendar (Google)', sysUnreadable(g) ? 'unknown' : g.connected ? 'ok' : 'off'));
+  const t = s.text_tars;
+  rows.push(sysRow('text_tars', 'Text-TARS line', sysUnreadable(t) ? 'unknown' : !t.entitled ? 'off' : !t.configured ? 'attention' : 'ok'));
+  const d = s.documents;
+  rows.push(sysRow('documents', 'Documents', sysUnreadable(d) ? 'unknown' : (cNum(d.count) && d.count) ? 'ok' : 'off'));
+  const tm = s.team;
+  rows.push(sysRow('team', 'Team', sysUnreadable(tm) || !tm.visible ? 'unknown' : 'ok'));
+  const m = s.mail_sender;
+  if (m) rows.push(sysRow('mail', 'Email from the board', m.configured && m.sending_on ? 'ok' : 'off'));
+  if (s.switches && typeof s.switches === 'object') rows.push(sysRow('switches', 'Features waiting to be turned on', 'off'));
+  if (s.host) rows.push(sysRow('host', 'Platform keys', sysHostState(s.host)));
+  return rows;
+}
+function systemRollup(now){
+  now = now || new Date();
+  const rows = [];
+  if (!cardSignedIn()) return { signedOut: true, rows };
+  const st = cardState(CONN_ROUTE);
+  if (st.status === 'ok' && st.data && typeof st.data === 'object'){
+    const screen = (window.flOverview && flOverview.systemRows) ? flOverview.systemRows(st.data, now) : sysScreenRows(st.data, now);
+    screen.forEach(r => rows.push(sysRow(r.id, r.name, r.state, r.note)));
+  } else if (st.status === 'pending'){
+    rows.push(sysRow('server', 'Server check', 'pending'));
+  } else {
+    rows.push(sysRow('server', 'Server check', st.status === 'down' || st.status === 'missing' ? 'down' : 'unknown', CARD_WORDS[st.status]));
+  }
+  // the Capital-Rules figures: a refusal is an answer (the source is up) but it is not a green
+  const fl = STATE.status.fl;
+  rows.push(sysRow('figures', 'Financial figures', fl === 'ok' ? 'ok' : fl === 'down' ? 'down' : fl === 'refused' ? 'unknown' : 'pending'));
+  return { signedOut: false, rows };
+}
+function systemVerdict(r){
+  const rows = r.rows, n = s => rows.filter(x => x.state === s);
+  const down = n('down'), att = n('attention'), unk = n('unknown'), pend = n('pending'), okN = n('ok').length;
+  const names = list => list.map(x => x.name).join(', ');
+  const tail = unk.length ? cPlural(unk.length, 'part') + ' can’t be checked from here' : '';
+  if (r.signedOut) return { cls:'b-gray', badge:'SIGN IN', big:'Sign in to check', sub:'Sign in to see whether everything behind your board is working.' };
+  if (down.length) return { cls:'b-red', badge:'ATTENTION', big: down.length === 1 ? '1 part not working' : down.length + ' parts not working', sub: names(down) + (tail ? ' · ' + tail : '') };
+  if (att.length) return { cls:'b-yellow', badge:'HEADS UP', big:'Needs attention', sub: names(att) + (tail ? ' · ' + tail : '') };
+  if (pend.length) return { cls:'b-gray', badge:'CHECKING', big:'Checking…', sub: okN ? cPlural(okN, 'part') + ' checked so far' : 'Asking the server' };
+  if (!okN) return { cls:'b-gray', badge:'UNKNOWN', big:'Can’t tell yet', sub: tail || 'Nothing could be checked just now' };
+  return { cls:'b-green', badge:'WORKING', big:'Everything checked is working', sub: cPlural(okN, 'part') + ' checked' + (tail ? ' · ' + tail : '') };
+}
 function tileSystem(l){
-  const flUp = STATE.status.fl === 'ok' || STATE.status.fl === 'refused';   // a refusal is an answer: the source is up
-  const flDown = STATE.status.fl === 'down';
-  const nLayers = visibleLayers().length;
-  let bcls='b-green', btxt='ALL GREEN', big='All green';
-  if (flDown){ bcls='b-red'; btxt='ATTENTION'; big='1 source down'; }
-  else if (STATE.status.fl==='pending'){ bcls='b-gray'; btxt='CHECKING'; big='Checking…'; }
-  // sparkline from FL trend if present, else flat
-  const trend = (STATE.data.fl && STATE.data.fl.trend_12_weeks) || [];
-  const bars = (trend.length?trend.slice(-7):[0,0,0,0,0,0,0]).map((t,i)=>{
-    const h = 30 + i*7; return '<i style="height:'+h+'%"></i>';
-  }).join('');
-  const liveSources = [STATE.data.reventure, STATE.data.census, flUp?true:null].filter(Boolean).length;
+  const v = systemVerdict(systemRollup());
   const inner =
-    '<div class="top"><span class="lbl">SYSTEM</span>'+badge(bcls,btxt)+'</div>'+
-    '<div class="big'+(flDown?'':'')+'">'+esc(big)+'</div>'+
-    '<div class="sub">'+nLayers+' layers · '+liveSources+' live sources</div>'+
-    '<div class="spark">'+bars+'</div>';
+    '<div class="top"><span class="lbl">SYSTEM</span>'+badge(v.cls, v.badge)+'</div>'+
+    '<div class="big">'+esc(v.big)+'</div>'+
+    '<div class="sub">'+esc(v.sub)+'</div>';
   return tileWrap(l, inner, !!l.drilldown);
 }
 
 /* FINANCIAL HEALTH — FL API (plain-English read of the capital rules) */
+const RULE_WORDS = { ltv:'debt to value', dscr:'loan coverage', liquidity:'cash cushion', per_door:'per-door cash flow' };
+// How fresh the inputs are, from the payload's own data_freshness (W2-41): never a guess.
+function capitalFreshness(fl){
+  const f = (fl && fl.data_freshness) || {};
+  const bank = (f.bank_sync || {}).last_export;
+  const facts = (f.portfolio_facts || {}).last_export;
+  return [bank ? 'bank data through ' + niceDay(bank) : 'no bank data yet',
+          facts ? 'property figures as of ' + niceDay(facts) : 'no property figures yet'].join(' · ');
+}
 function tileCapitalRules(l){
   const lbl = esc(l.title || 'FINANCIAL HEALTH');
   const fl = STATE.data.fl;
@@ -1994,13 +2087,22 @@ function tileCapitalRules(l){
   else if (statuses.includes('YELLOW')){ bcls='b-yellow'; btxt='HEADS UP'; big='Worth a look'; }
   else if (statuses.includes('GREEN')){ bcls='b-green'; btxt='HEALTHY'; big='Healthy'; }
   else { bcls='b-white'; btxt='NO DATA YET'; big='No data yet'; }   // all UNKNOWN → white
-  const nPend = statuses.filter(s=>s==='UNKNOWN').length;
-  let sub = nPend ? ('Debt · loan coverage · cash cushion · per-door ('+nPend+' still setting up)') : 'Debt · loan coverage · cash cushion · per-door';
+  // W2-41: name the rules, in plain words, by what the server said about each
+  const named = s => keys.filter((k, i) => statuses[i] === s).map(k => RULE_WORDS[k]);
+  const red = named('RED'), yellow = named('YELLOW'), unknown = keys.filter((k, i) => ['RED','YELLOW','GREEN'].indexOf(statuses[i]) < 0).map(k => RULE_WORDS[k]);
+  const bits = [];
+  if (red.length) bits.push('Needs action: ' + red.join(', '));
+  if (yellow.length) bits.push('Worth a look: ' + yellow.join(', '));
+  if (unknown.length && unknown.length < keys.length) bits.push('Can’t measure yet: ' + unknown.join(', '));
+  let sub = bits.length ? bits.join(' · ')
+    : unknown.length === keys.length ? 'Can’t measure any rule yet: ' + unknown.join(', ')
+    : 'All four rules in range: ' + keys.map(k => RULE_WORDS[k]).join(', ');
+  let stamp = capitalFreshness(fl);
   // nothing known because this person was given no company — not because anything is still being set up
-  if (nPend === keys.length && STATE.accessKind === 'none'){ btxt='NO ACCESS YET'; big='No companies shared with you'; sub='Figures show here for the companies you’re given access to.'; }
+  if (unknown.length === keys.length && STATE.accessKind === 'none'){ btxt='NO ACCESS YET'; big='No companies shared with you'; sub='Figures show here for the companies you’re given access to.'; stamp = ''; }
   const inner = '<div class="top"><span class="lbl">'+lbl+'</span>'+badge(bcls,btxt)+'</div>'+
     '<div class="big">'+esc(big)+'</div><div class="sub">'+esc(sub)+'</div>'+
-    '<div class="stamp">FL API · '+esc(fmtTs(fl.generated_at))+'</div>';
+    '<div class="stamp">'+esc((stamp ? stamp + ' · ' : '') + 'checked ' + fmtTs(fl.generated_at))+'</div>';
   return tileWrap(l, inner, !!l.drilldown);
 }
 
@@ -2068,30 +2170,410 @@ function tileGap(l){
   return tileWrap(l, head+'<div class="big" style="color:var(--teal)">'+sign+gap+'pp</div><div class="mean">'+esc(l.plain||'seasonal stock')+'</div>'+marketTag(l), !!l.drilldown);
 }
 
-/* PORTFOLIO — DealCheck (file absent for v1 → graceful) */
-function tilePortfolio(l){
-  const d = STATE.data.dealcheck;
-  const head = '<div class="top"><span class="lbl" style="color:var(--green)">DEALCHECK · PORTFOLIO</span>'+
-    (d?'<span class="stamp">'+esc(fmtTs(d.scraped_at))+'</span>':'<span class="srcpill src-dc">DEALCHECK</span>')+'</div>';
-  if (!d || !d.properties){
-    return '<button type="button" class="tile accent-green"'+tileOpen(l)+' style="width:100%">'+head+
-      '<div class="big muted" style="margin-top:6px">Awaiting first snapshot</div>'+
-      '<div class="sub">DealCheck portfolio push not wired yet — opens the Deal Analyzer.</div></button>';
+/* PORTFOLIO — the account's own properties and portfolio facts (W2-41). Properties and doors come
+   from GET /api/properties (doors = the units recorded on each property; the facts' door counts
+   only when no property has units); the value is the sum of the asset values in GET
+   /api/portfolio-facts. No cash flow or cap rate is shown: nothing here measures them. A value
+   the server will not share with this person (403) says so; a missing figure is "not entered". */
+function portfolioFigures(props, facts){
+  const out = { properties: null, doors: null, doorsPartial: false, value: null, valuePartial: false, factsAsOf: '' };
+  if (Array.isArray(props)){
+    out.properties = props.length;
+    const known = props.filter(p => p && cNum(p.units));
+    if (known.length){ out.doors = known.reduce((s, p) => s + p.units, 0); out.doorsPartial = known.length < props.length; }
   }
-  const props = d.properties||[];
-  const doors = props.length;
-  const cf = props.reduce((s,p)=>s+(Number(p.cash_flow_monthly)||0),0);
-  const caps = props.map(p=>Number(p.cap_rate)).filter(n=>!isNaN(n));
-  const avgCap = caps.length ? (caps.reduce((a,b)=>a+b,0)/caps.length) : null;
-  return '<button type="button" class="tile accent-green"'+tileOpen(l)+' style="width:100%">'+head+
+  if (Array.isArray(facts)){
+    if (out.doors === null){
+      const fd = facts.filter(f => f && cNum(f.door_count));
+      if (fd.length){ out.doors = fd.reduce((s, f) => s + f.door_count, 0); out.doorsPartial = fd.length < facts.length; }
+    }
+    const fv = facts.filter(f => f && cNum(f.asset_value));
+    if (fv.length){ out.value = fv.reduce((s, f) => s + f.asset_value, 0); out.valuePartial = fv.length < facts.length; }
+    facts.forEach(f => { const d = f && dayOf(f.as_of_date); if (d && d > out.factsAsOf) out.factsAsOf = d; });
+  }
+  return out;
+}
+function tilePortfolio(l){
+  const lbl = '<span class="lbl" style="color:var(--green)">'+esc(l.title || 'PORTFOLIO')+'</span>';
+  const shell = (right, body) => '<button type="button" class="tile accent-green"'+tileOpen(l)+' style="width:100%">'+
+    '<div class="top">'+lbl+right+'</div>'+body+'</button>';
+  const note = (t, sub) => '<div class="big muted" style="margin-top:6px">'+esc(t)+'</div>'+(sub ? '<div class="sub">'+esc(sub)+'</div>' : '');
+  if (!cardSignedIn()) return shell('', note('Sign in to see your properties'));
+  const ps = cardState(PROPS_ROUTE), fs = cardState(FACTS_ROUTE);
+  if (ps.status === 'pending') return shell(badge('b-gray','…'), note('Checking…'));
+  if (ps.status !== 'ok') return shell(badge('b-gray', ps.status === 'refused' ? 'NO ACCESS' : 'UNAVAILABLE'), note(CARD_WORDS[ps.status] || CARD_WORDS.down));
+  const f = portfolioFigures(ps.data, fs.status === 'ok' ? fs.data : null);
+  if (f.properties === null) return shell('', note(CARD_WORDS.down));
+  if (!f.properties) return shell('', note('No properties yet', 'Add your first property in the Property File.'));
+  const valueBig = fs.status === 'ok' && f.value !== null ? fmtMoney(f.value) : '—';
+  const valueSub = fs.status === 'ok' ? (f.value === null ? 'VALUE · not entered' : 'VALUE' + (f.valuePartial ? ' · some missing' : ''))
+    : fs.status === 'pending' ? 'VALUE · checking' : fs.status === 'refused' ? 'VALUE · not shared with you' : 'VALUE · couldn’t read';
+  const stamp = fs.status === 'ok' && f.factsAsOf ? '<span class="stamp">figures as of '+esc(niceDay(f.factsAsOf))+'</span>' : '';
+  const cell = (big, sub) => '<div><div class="big">'+esc(big)+'</div><div class="sub">'+esc(sub)+'</div></div>';
+  return shell(stamp,
     '<div style="display:flex; gap:26px; margin:6px 0 2px">'+
-    '<div><div class="big">'+doors+'</div><div class="sub">DOORS</div></div>'+
-    '<div><div class="big">'+fmtMoney(cf)+'</div><div class="sub">CF/MO</div></div>'+
-    '<div><div class="big">'+pct(avgCap)+'</div><div class="sub">AVG CAP</div></div></div></button>';
+    cell(String(f.properties), 'PROPERTIES')+
+    cell(f.doors === null ? '—' : String(f.doors), f.doors === null ? 'DOORS · not entered' : 'DOORS' + (f.doorsPartial ? ' · some missing' : ''))+
+    cell(valueBig, valueSub)+'</div>');
 }
 
 function tileGeneric(l){
   return tileWrap(l, '<div class="top"><span class="lbl">'+esc(l.title)+'</span></div><div class="big muted">—</div>', !!l.drilldown);
+}
+
+/* ════════════════════════════════════════════════════════════════
+   HOME CARD FIGURES (W2-41) — one live line on each home card.
+   A card whose registry entry says data.type 'fl_summary' names the API route its own tile
+   already reads (data.route) and how to sum it up (data.summary). The board reads each route
+   once (shared between cards, the System tile and the Portfolio tile), at most a few at a time,
+   keeps the answer for a short while, and paints the line from that answer. Every figure is a
+   count or a sum of what the server sent; a read that was refused, failed, or needs a database
+   update says so in plain words, never a made-up number. Money the server withheld stays
+   withheld ("amounts hidden for your role"), never $0.
+   ════════════════════════════════════════════════════════════════ */
+const CARD_TTL_MS = 2 * 60 * 1000;     // a re-render inside this reuses the last answer
+const CARD_CONCURRENCY = 4;            // at most this many card reads in flight
+const DASH_ROUTE = '/api/dashboard/scoped';   // already read by fetchAll: the card reuses STATE.data.fl
+const CONN_ROUTE = '/api/connections/status';
+const PROPS_ROUTE = '/api/properties';
+const FACTS_ROUTE = '/api/portfolio-facts';
+const CARD_ROUTE_RE = /^\/api\/[a-z0-9_\/-]+(\?[a-z0-9_=&-]+)?$/;
+STATE.cards = {};                      // route -> { status, data?, at }
+let cardGen = 0, cardActive = 0;
+let cardQueue = [], cardInflight = {};
+
+function isSummaryCard(l){ return !!(l && l.data && l.data.type === 'fl_summary'); }
+// drawn as a card (artTile), not a value tile: the plain cards and the cards with a live line
+function isCardTile(l){ return !!(l && l.data && (l.data.type === 'static' || l.data.type === 'fl_summary')); }
+function cardRoute(l){
+  const r = l && l.data && l.data.route;
+  return (typeof r === 'string' && CARD_ROUTE_RE.test(r)) ? r : null;
+}
+function cardSignedIn(){ return !!(window.flApi && flApi.callX && flApi.authed && flApi.authed()); }
+
+// What one status-carrying answer means for a card.
+function cardAnswer(r){
+  const at = Date.now();
+  if (r && r.ok) return { status:'ok', data:r.data, at };
+  const code = r ? r.status : 0;
+  const detail = r && r.data && typeof r.data.detail === 'string' ? r.data.detail : '';
+  if (code === 0 && !cardSignedIn()) return { status:'signed_out', at };
+  if (code === 401) return { status:'signed_out', at };
+  if (code === 403) return { status:'refused', at };
+  if (code === 503 && /database update|not been applied|needs_update/i.test(detail)) return { status:'not_set_up', at };
+  if (code === 404) return { status:'missing', at };
+  return { status:'down', at, code };
+}
+
+// The state of one route; asks for it (queued, deduplicated) when it has none or it is old.
+function cardState(route){
+  if (!cardSignedIn()) return { status:'signed_out' };
+  const st = STATE.cards[route];
+  const fresh = st && st.status !== 'pending' && (Date.now() - st.at) < CARD_TTL_MS;
+  if (!fresh && !cardInflight[route]){
+    cardInflight[route] = true;
+    cardQueue.push(route);
+    if (!st) STATE.cards[route] = { status:'pending', at:Date.now() };
+    pumpCards();
+  }
+  return STATE.cards[route] || { status:'pending' };
+}
+function pumpCards(){
+  while (cardActive < CARD_CONCURRENCY && cardQueue.length){
+    const route = cardQueue.shift(), gen = cardGen;
+    cardActive++;
+    new Promise(res => res(flApi.callX('GET', route)))
+      .then(r => r, () => ({ ok:false, status:0, data:null }))
+      .then(r => {
+        cardActive--;
+        if (gen === cardGen){          // an answer from before a reset never lands (TD-266 DE-4)
+          delete cardInflight[route];
+          STATE.cards[route] = cardAnswer(r);
+          refreshDataTiles();
+        }
+        pumpCards();
+      });
+  }
+}
+// Forget every card answer: the access fact changed, or the owner pressed REFRESH.
+function resetCardReads(){
+  cardGen++;
+  cardQueue = []; cardInflight = {};
+  STATE.cards = {};
+}
+
+const CARD_WORDS = {
+  pending: 'Checking…',
+  signed_out: 'Sign in to see live figures',
+  refused: 'Not shared with your account',
+  not_set_up: 'Needs a database update that has not been applied yet',
+  missing: 'Not available on the server yet',
+  down: 'Couldn’t read this just now'
+};
+
+// ── the figures (pure: data in, one line out; null = the answer was not the expected shape) ──
+function isoDay(d){
+  const x = d || new Date();
+  return x.getFullYear() + '-' + String(x.getMonth()+1).padStart(2,'0') + '-' + String(x.getDate()).padStart(2,'0');
+}
+function addDays(day, n){ const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d); }
+function dayOf(v){ return (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) ? v.slice(0,10) : null; }
+function niceDay(v){
+  const d = dayOf(v); if (!d) return '';
+  return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
+}
+function cPlural(n, one, many){ return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+function cNum(v){ return typeof v === 'number' && isFinite(v); }
+function cLine(parts, tone){ return { text: parts.filter(Boolean).join(' · '), tone: tone || '' }; }
+const HIDDEN_MONEY = 'amounts hidden for your role';
+
+const CARD_FIGURES = {
+  // a plain count of the rows: data.noun / data.nouns name them
+  count(rows, l){
+    if (!Array.isArray(rows)) return null;
+    const one = (l.data && l.data.noun) || 'item', many = (l.data && l.data.nouns) || one + 's';
+    return cLine([rows.length ? cPlural(rows.length, one, many) : 'No ' + many + ' yet']);
+  },
+  // GET /api/team: the people on the team. A removed (disabled) account is still listed by the
+  // server but is not a person on the team (team.py _is_disabled: status 'disabled' or active false)
+  team(rows){
+    if (!Array.isArray(rows)) return null;
+    const off = r => r.status === 'disabled' || r.active === false;
+    const gone = rows.filter(r => r && off(r)).length;
+    const n = rows.filter(r => r && !off(r)).length;
+    return cLine([n ? cPlural(n, 'person', 'people') : 'No people yet', gone ? gone + ' removed' : '']);
+  },
+  // GET /api/punch-tasks
+  punch(rows, l, today){
+    if (!Array.isArray(rows)) return null;
+    const open = rows.filter(r => r && r.status !== 'done');
+    if (!open.length) return cLine(['Nothing open']);
+    const high = open.filter(r => r.priority === 'high').length;
+    const late = open.filter(r => dayOf(r.due_date) && dayOf(r.due_date) < today).length;
+    return cLine([open.length + ' open', high ? high + ' high' : '', late ? late + ' overdue' : ''], late ? 'warn' : '');
+  },
+  // GET /api/work-orders
+  work_orders(rows){
+    if (!Array.isArray(rows)) return null;
+    const open = rows.filter(r => r && r.status !== 'done');
+    if (!open.length) return cLine(['No open jobs']);
+    const urgent = open.filter(r => r.priority === 'urgent').length;
+    return cLine([cPlural(open.length, 'open job'), urgent ? urgent + ' urgent' : ''], urgent ? 'warn' : '');
+  },
+  // GET /api/deadlines — open = no completed_at
+  deadlines(rows, l, today){
+    if (!Array.isArray(rows)) return null;
+    const open = rows.filter(r => r && !r.completed_at && dayOf(r.due_date));
+    const late = open.filter(r => dayOf(r.due_date) < today).length;
+    const horizon = addDays(today, 30);
+    const soon = open.filter(r => dayOf(r.due_date) >= today && dayOf(r.due_date) <= horizon).length;
+    if (!late && !soon) return cLine(['Nothing due in the next 30 days']);
+    return cLine([soon ? soon + ' due in 30 days' : '', late ? late + ' overdue' : ''], late ? 'warn' : '');
+  },
+  // GET /api/watchlist — counts.red / yellow / unknown
+  watchlist(d){
+    const c = d && d.counts;
+    if (!c || !cNum(c.total)) return null;
+    if (!c.total) return cLine(['Nothing on the watchlist']);
+    return cLine([c.red ? c.red + ' need action' : '', c.yellow ? c.yellow + ' worth a look' : '',
+                 c.unknown ? c.unknown + ' can’t be measured yet' : ''], c.red ? 'bad' : c.yellow ? 'warn' : '');
+  },
+  // GET /api/goals/progress — counts over active goals
+  goals(d){
+    const c = d && d.counts;
+    if (!c || !cNum(c.active)) return null;
+    if (!c.active) return cLine(['No active goals']);
+    return cLine([cPlural(c.active, 'active goal'), c.on_track ? c.on_track + ' on pace' : '',
+                 c.behind ? c.behind + ' behind' : ''], c.behind ? 'warn' : '');
+  },
+  // GET /api/properties — units are the rentable doors
+  properties(rows){
+    if (!Array.isArray(rows)) return null;
+    if (!rows.length) return cLine(['No properties yet']);
+    const known = rows.filter(p => p && cNum(p.units));
+    const doors = known.reduce((s, p) => s + p.units, 0);
+    return cLine([cPlural(rows.length, 'property', 'properties'),
+                 known.length ? cPlural(doors, 'door') + (known.length < rows.length ? ' recorded' : '') : '']);
+  },
+  // GET /api/rent-roll
+  rent_roll(d){
+    if (!d || !cNum(d.units_total)) return null;
+    if (d.degraded) return cLine([CARD_WORDS.not_set_up]);
+    if (!d.units_total) return cLine(['No doors on the rent roll yet']);
+    const rows = Array.isArray(d.rows) ? d.rows : [];
+    const late = rows.filter(r => r && cNum(r.days_past_due) && r.days_past_due > 0).length;
+    const moneyShown = rows.some(r => r && r.amounts_visible !== false);
+    return cLine([(cNum(d.units_occupied) ? d.units_occupied : 0) + ' of ' + cPlural(d.units_total, 'door') + ' occupied',
+                 moneyShown ? (late ? late + ' behind on rent' : '') : 'rent figures hidden for your role'], late ? 'warn' : '');
+  },
+  // GET /api/portfolio-facts
+  portfolio_facts(rows){
+    if (!Array.isArray(rows)) return null;
+    if (!rows.length) return cLine(['No property figures entered yet']);
+    let newest = '';
+    rows.forEach(f => { const d = f && dayOf(f.as_of_date); if (d && d > newest) newest = d; });
+    return cLine([cPlural(rows.length, 'company', 'companies') + ' with figures', newest ? 'as of ' + niceDay(newest) : '']);
+  },
+  // GET /api/dashboard/scoped (read once by fetchAll)
+  dashboard(d){
+    if (!d || typeof d !== 'object') return null;
+    const f = d.data_freshness || {};
+    const bank = (f.bank_sync || {}).last_export;
+    if (!bank) return cLine(['No bank activity yet']);
+    const h = d.headline_metrics || {};
+    return cLine([cNum(h.total_noi_ytd) ? 'Net operating income this year ' + fmtMoney(h.total_noi_ytd) : '',
+                 'bank data through ' + niceDay(bank)]);
+  },
+  // GET /api/payables/summary
+  payables(d){
+    const u = d && d.unpaid;
+    if (!u || !cNum(u.count)) return null;
+    if (!u.count) return cLine(['Nothing owed']);
+    const late = d.overdue && cNum(d.overdue.count) ? d.overdue.count : 0;
+    const money = d.amounts_visible === false ? HIDDEN_MONEY
+      : cNum(u.total) ? fmtMoney(u.total) + (u.unknown_amount ? ' known' : '') + ' owed' : 'amounts not entered yet';
+    return cLine([cPlural(u.count, 'unpaid bill'), late ? late + ' overdue' : '', money], late ? 'warn' : '');
+  },
+  // GET /api/taxes/summary — the property-tax section
+  taxes(d){
+    const pt = d && d.property_tax;
+    if (!pt || typeof pt !== 'object') return null;
+    if (pt.available === false) return cLine(['Property-tax bills: ' + CARD_WORDS.not_set_up.toLowerCase()]);
+    if (!cNum(pt.count)) return null;
+    if (!pt.count) return cLine(['No property-tax bills due']);
+    return cLine([cPlural(pt.count, 'property-tax bill') + ' due', cNum(pt.total) ? fmtMoney(pt.total) + (pt.unknown_amount ? ' known' : '') : '']);
+  },
+  // GET /api/insurance — renewal_date
+  insurance(rows, l, today){
+    if (!Array.isArray(rows)) return null;
+    if (!rows.length) return cLine(['No policies on file']);
+    const horizon = addDays(today, 60);
+    const past = rows.filter(p => p && dayOf(p.renewal_date) && dayOf(p.renewal_date) < today).length;
+    const soon = rows.filter(p => p && dayOf(p.renewal_date) && dayOf(p.renewal_date) >= today && dayOf(p.renewal_date) <= horizon).length;
+    return cLine([cPlural(rows.length, 'policy', 'policies'), soon ? soon + ' renew within 60 days' : '',
+                 past ? past + ' past renewal' : ''], past ? 'bad' : soon ? 'warn' : '');
+  },
+  // GET /api/reserves/summary — totals
+  reserves(d){
+    const t = d && d.totals;
+    if (!t || !cNum(t.rows)) return null;
+    if (!t.rows) return cLine(['No reserve items yet']);
+    if (d.amounts_visible === false) return cLine([cPlural(t.rows, 'item'), HIDDEN_MONEY]);
+    return cLine([cPlural(t.rows, 'item'), cNum(t.shortfall) ? fmtMoney(t.shortfall) + ' still to fund' : '',
+                 cNum(t.monthly_set_aside) ? fmtMoney(t.monthly_set_aside) + '/mo to set aside' : '']);
+  },
+  // GET /api/deals — data.stage picks the deals at that step
+  deals(rows, l){
+    if (!Array.isArray(rows)) return null;
+    const stage = l.data && l.data.stage;
+    const n = stage ? rows.filter(r => r && r.stage === stage).length : rows.length;
+    return cLine([n ? cPlural(n, 'deal') + ' here' : 'No deals here yet']);
+  },
+  // GET /api/reno-projects
+  reno(rows){
+    if (!Array.isArray(rows)) return null;
+    if (!rows.length) return cLine(['No projects yet']);
+    const by = s => rows.filter(r => r && r.status === s).length;
+    const active = by('active'), planned = by('planned'), held = by('on_hold');
+    if (!active && !planned && !held) return cLine(['No open projects']);
+    return cLine([active ? active + ' active' : '', planned ? planned + ' planned' : '', held ? held + ' on hold' : '']);
+  },
+  // GET /api/legal-matters — open and pending are not closed
+  legal(rows){
+    if (!Array.isArray(rows)) return null;
+    const open = rows.filter(r => r && (r.status === 'open' || r.status === 'pending')).length;
+    return cLine([open ? cPlural(open, 'open matter') : 'No open matters']);
+  },
+  // GET /api/listings
+  listings(rows){
+    if (!Array.isArray(rows)) return null;
+    const pub = rows.filter(r => r && r.status === 'published').length, draft = rows.filter(r => r && r.status === 'draft').length;
+    if (!pub && !draft) return cLine(['No listings yet']);
+    return cLine([pub ? pub + ' published' : '', draft ? cPlural(draft, 'draft') : '']);
+  },
+  // GET /api/applicants — still in progress
+  applicants(rows){
+    if (!Array.isArray(rows)) return null;
+    const n = rows.filter(r => r && ['applied', 'screening', 'approved'].indexOf(r.status) >= 0).length;
+    return cLine([n ? cPlural(n, 'applicant') + ' in progress' : 'No applicants in progress']);
+  },
+  // GET /api/compliance — open items, and the ones past due
+  compliance(rows, l, today){
+    if (!Array.isArray(rows)) return null;
+    const open = rows.filter(r => r && r.status === 'open');
+    if (!open.length) return cLine(['Nothing open']);
+    const late = open.filter(r => dayOf(r.due_date) && dayOf(r.due_date) < today).length;
+    return cLine([open.length + ' open', late ? late + ' overdue' : ''], late ? 'warn' : '');
+  },
+  // GET /api/business-plans
+  plans(rows){
+    if (!Array.isArray(rows)) return null;
+    const active = rows.filter(r => r && r.status === 'active').length, draft = rows.filter(r => r && r.status === 'draft').length;
+    if (!active && !draft) return cLine(['No plans yet']);
+    return cLine([active ? active + ' active' : '', draft ? cPlural(draft, 'draft') : '']);
+  },
+  // GET /api/feedback/summary
+  feedback(d){
+    if (!d || !cNum(d.new) || !cNum(d.triaged)) return null;
+    const open = d.new + d.triaged;
+    return cLine([open ? cPlural(open, 'open report') : 'No open reports',
+                 cNum(d.blockers_open) && d.blockers_open ? d.blockers_open + ' blocking' : ''], d.blockers_open ? 'warn' : '');
+  },
+  // GET /api/connections/status — what is linked
+  connections(d){
+    if (!d || typeof d !== 'object') return null;
+    const g = d.google, p = d.plaid, t = d.text_tars;
+    const parts = [];
+    if (g && g.available !== false) parts.push(g.connected ? 'Google connected' : 'Google not connected');
+    if (p && p.available !== false && p.visible && Array.isArray(p.items)) parts.push(p.items.length ? cPlural(p.items.length, 'bank') + ' linked' : 'No bank linked');
+    if (t && t.available !== false) parts.push(!t.entitled ? 'Text-TARS not on your plan' : t.configured ? 'Text-TARS ready' : 'Text-TARS number not set up');
+    if (!parts.length) return cLine(['Nothing to report for this sign-in']);
+    return cLine(parts);
+  },
+  // GET /api/connections/status — documents.count
+  documents(d){
+    const s = d && d.documents;
+    if (s === undefined) return null;
+    if (s === null) return cLine(['This sign-in is not linked to a business account']);
+    if (s.available === false) return cLine([s.state === 'needs_update' ? CARD_WORDS.not_set_up : CARD_WORDS.down]);
+    if (!cNum(s.count)) return null;
+    return cLine([s.count ? cPlural(s.count, 'document') + ' on file' : 'Nothing uploaded yet']);
+  },
+  // GET /api/connections/status — the server's feature switches
+  switches(d){
+    if (!d || typeof d !== 'object') return null;
+    const sw = d.switches;
+    if (!sw || typeof sw !== 'object') return cLine(['The server did not list its feature switches for this sign-in']);
+    const names = Object.keys(sw), on = names.filter(k => sw[k] && sw[k].on === true).length;
+    return cLine([on + ' of ' + cPlural(names.length, 'feature') + ' switched on']);
+  }
+};
+
+// One card's line: { text, tone, status } for a registry entry with data.type 'fl_summary'.
+function cardFigure(l, now){
+  const route = cardRoute(l);
+  const fn = CARD_FIGURES[l && l.data && l.data.summary];
+  if (!route || !fn) return { text: 'Live figure not set up for this card', tone: '', status: 'config' };
+  let st;
+  if (route === DASH_ROUTE){       // the Capital-Rules read fetchAll already made
+    if (!cardSignedIn()) st = { status:'signed_out' };
+    else st = STATE.status.fl === 'ok' ? { status:'ok', data:STATE.data.fl }
+            : STATE.status.fl === 'refused' ? { status:'refused' }
+            : STATE.status.fl === 'down' ? { status:'down' } : { status:'pending' };
+  } else st = cardState(route);
+  if (st.status !== 'ok') return { text: CARD_WORDS[st.status] || CARD_WORDS.down, tone: 'muted', status: st.status };
+  let out = null;
+  try { out = fn(st.data, l, isoDay(now)); } catch (e) { out = null; }
+  if (!out || !out.text) return { text: CARD_WORDS.down, tone: 'muted', status: 'bad_shape' };
+  return { text: out.text, tone: out.tone, status: 'ok' };
+}
+const CARD_TONE = { warn:'color:var(--yellow,#fbbf24)', bad:'color:var(--red,#f87171)', muted:'color:var(--mut,#9aa3b2);font-weight:600' };
+function paintCardFigure(l){
+  const el = $('card-live-'+l.id); if (!el) return;
+  const f = cardFigure(l);
+  el.textContent = f.text;
+  el.setAttribute('data-live', f.status);
+  el.setAttribute('style', 'margin-top:5px;font-weight:700;' + (CARD_TONE[f.tone] || ''));
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -2100,7 +2582,14 @@ function tileGeneric(l){
 // The figure reads carry an order: each ask is numbered and an answer older than the newest ask is dropped, so a
 // "Healthy" computed before a revoke never lands after the refusal that followed it (TD-266 DE-4).
 let figuresSeq = 0;
-function fetchAll(){
+let fetchAllRuns = 0;
+function fetchAll(opts){
+  // Home-card answers are forgotten on every later run (the access fact changed, REFRESH, a token
+  // came back): an answer read for the person before must not stay on a card after a revoke. The
+  // first run is the board's start, when the cards' first reads are already on their way. The one
+  // exception is recheckAccess asking the refused figures again with nothing about the access
+  // changed ({keepCards:true}): the card answers stand for their TTL (W2-41 fix round 1, C-3).
+  if (fetchAllRuns++ > 0 && !(opts && opts.keepCards)){ resetCardReads(); refreshDataTiles(); }
   // FL API
   const flUrl = (STATE.tenant.data_sources && STATE.tenant.data_sources.fl_api);
   if (flUrl && window.flApi && flApi.call){
@@ -2264,16 +2753,28 @@ function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; STATE.openLay
 // runs. The late answer, if it ever comes, lands only while no newer read has been asked (checkNewOperator). TD-266 DE-1.
 const ACCESS_CHECK_MS = 15000;
 let accessCheck = null, accessAgain = false;
+// What the person may see, as one string: the access kind, the role, and the companies granted (a member's
+// /api/me entity_codes). A company taken away leaves the kind at 'has' but changes this (W2-41 fix round 1, S-1).
+function accessSignature(){
+  const a = STATE.user && STATE.user.access;
+  const codes = a && Array.isArray(a.entity_codes) ? a.entity_codes.map(String).sort().join(',') : '';
+  return [STATE.accessKind, STATE.role, STATE.serverRole, codes].join('|');
+}
 function recheckAccess(){   // every caller is wired by startApp() or lives on the board, so the board has started
   if (accessCheck){ accessAgain = true; return; }
+  const was = STATE.accessKind, sigWas = accessSignature();
   if (window.flAccess && flAccess.forget) flAccess.forget();   // (also forgets the /api/me answer, shared/fl-access.js)
-  loadRole();                                                  // the server role is read again with the access fact
-  const was = STATE.accessKind;
-  const check = Promise.resolve(checkNewOperator()).catch(() => {});
+  const role = Promise.resolve(loadRole()).catch(() => {});    // the server role is read again with the access fact
+  const check = Promise.all([role, Promise.resolve(checkNewOperator()).catch(() => {})]);
   accessCheck = Promise.race([check, new Promise(res => setTimeout(res, ACCESS_CHECK_MS))]).then(() => {
     accessCheck = null;
-    // the figures follow: a grant or a revoke changes what Financial Health may say, and a refusal may have been lifted
-    if (was !== undefined && (STATE.accessKind !== was || STATE.status.fl === 'refused')) fetchAll();
+    // the figures follow: a grant or a revoke (of the kind, the role or one company) changes what Financial Health
+    // and the home cards may say, so every answer is asked again; a refusal with nothing changed may have been lifted,
+    // so the figures are asked again and the card answers stand for their TTL
+    if (was !== undefined){
+      if (accessSignature() !== sigWas) fetchAll();
+      else if (STATE.status.fl === 'refused') fetchAll({ keepCards: true });
+    }
     if (accessAgain){ accessAgain = false; recheckAccess(); }
   });
 }
@@ -2352,7 +2853,8 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 else boot();
 
 /* expose a few internals for the agents module */
-window.TCC = { STATE, layerById, visibleLayers, fmtMoney, fmtTs, esc };
+window.TCC = { STATE, layerById, visibleLayers, fmtMoney, fmtTs, esc,
+  cardFigure, cardFigures: CARD_FIGURES, systemRollup, systemVerdict, portfolioFigures };
 
 /* Phase 3 dual-mode setup API — the TARS chips (agents.js) call THESE to execute setup AS THE
    SIGNED-IN USER (create entities, turn areas on, hire/skip employees, file to Document Navigator).
