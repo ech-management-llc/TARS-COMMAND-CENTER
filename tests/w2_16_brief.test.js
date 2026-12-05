@@ -3,7 +3,8 @@
 
    shared/fl-brief-router.js runs in a vm window with a fake flApi (no network). Pinned here:
      1. signed out -> an empty brief, no API call, no fetch of anything;
-     2. signed in -> exactly one GET /api/brief, with the Maintenance approval knob as wo_approval;
+     2. signed in -> exactly one GET /api/brief, with the browser's own day as as_of and the
+        Maintenance approval knob as wo_approval;
      3. the server items map onto the unchanged {attn, brief} contract: red to Needs-Attention with
         emergencies on top, amber to Today's Brief, leads resolved, unknown tiles dropped;
      4. emergency Text/Email links come from the item's contacts (device sms:/mailto: only), and a
@@ -50,6 +51,11 @@ function load(opts) {
     };
   }
   if (opts.suffix) win.FLState = { suffix: () => opts.suffix };
+  // A fixed local clock: 8 pm on 4 Dec 2026 in the browser's own zone. In the US that is already
+  // 5 Dec in UTC, which is the day the server would otherwise use.
+  const RealDate = Date;
+  const NOW = new RealDate(2026, 11, 4, 20, 0, 0);
+  win.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(NOW.getTime()); } };
   win.window = win;
   vm.runInContext(SRC, vm.createContext(win), { filename: 'fl-brief-router.js' });
   return { R: win.FLBriefRouter, calls, fetches };
@@ -90,7 +96,7 @@ const FEEDS = { watchlist: { status: 'refused' }, deadlines: { status: 'ok' }, r
   {
     const { R, calls, fetches } = load({ authed: true, answer: () => ({ ok: true, status: 200, data: { items: [], feeds: {}, all_clear: true } }) });
     const r = await R.build();
-    eq(calls, ['GET /api/brief'], 'no knob saved: the server default is used');
+    eq(calls, ['GET /api/brief?as_of=2026-12-04'], "no knob saved: the server default is used, and today is the browser's own day");
     eq(fetches, [], 'no file fetched');
     eq([r.live, r.allClear], [true, true], 'an all-clear the server stated is carried through');
     const knob = load({ authed: true, suffix: '::acct-1',
@@ -98,11 +104,11 @@ const FEEDS = { watchlist: { status: 'refused' }, deadlines: { status: 'ok' }, r
         'tcc_tile_settings::maintenance::Other::acct-2': JSON.stringify({ values: { approval_threshold: 9 } }) },
       answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
     await knob.R.build();
-    eq(knob.calls, ['GET /api/brief?wo_approval=2500'], "this person's knob is sent, not another account's");
+    eq(knob.calls, ['GET /api/brief?as_of=2026-12-04&wo_approval=2500'], "this person's knob is sent, not another account's");
     const junk = load({ authed: true, storage: { 'tcc_tile_settings::maintenance::x': JSON.stringify({ values: { approval_threshold: 'lots' } }) },
       answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
     await junk.R.build();
-    eq(junk.calls, ['GET /api/brief'], 'a knob that is not a number is not sent');
+    eq(junk.calls, ['GET /api/brief?as_of=2026-12-04'], 'a knob that is not a number is not sent');
   }
 
   section('3. items map onto the unchanged {attn, brief} contract');

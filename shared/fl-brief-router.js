@@ -16,6 +16,7 @@
    • Emergency recipients come from the account's vendor and team records (TD-100/102). The
      Text / Email buttons open the device's own app (sms: / mailto:), prefilled. Nothing is
      sent by the server (KEEP-GATED).
+   • "Today" is the browser's own day, sent as as_of (the server's clock is UTC).
    • The work-order approval threshold is the Maintenance tile's knob (saved per person), sent
      to the server so the brief and the tile agree.
    ════════════════════════════════════════════════════════════════ */
@@ -50,6 +51,14 @@
     var v=lsValues('tcc_tile_settings::maintenance::')||{};
     var n=(v.approval_threshold!=null && v.approval_threshold!=='') ? Number(v.approval_threshold) : NaN;
     return (isFinite(n) && n>=0 && n<=10000000) ? n : null;   // null: the server's default
+  }
+
+  // 'YYYY-MM-DD' in the browser's own day (the day the person is living in), the same as the
+  // Maintenance tile's wo-logic.js ymd. Sent as as_of so a deadline due today is not called
+  // past due because the server's clock (UTC) has already rolled over to tomorrow.
+  function localDay(d){
+    var m=d.getMonth()+1, day=d.getDate();
+    return d.getFullYear()+'-'+(m<10?'0':'')+m+'-'+(day<10?'0':'')+day;
   }
 
   function empty(feeds, live){ return { attn:[], brief:[], feeds:feeds||{}, allClear:false, live:!!live }; }
@@ -95,7 +104,8 @@
     // Signed out (or no API client): nothing to read and nothing invented.
     if (!(window.flApi && flApi.callX && flApi.authed && flApi.authed())) return Promise.resolve(empty({}, false));
     var n=approvalThreshold();
-    var path='/api/brief'+(n!=null ? ('?wo_approval='+encodeURIComponent(String(n))) : '');
+    var path='/api/brief?as_of='+encodeURIComponent(localDay(new Date()))
+      +(n!=null ? ('&wo_approval='+encodeURIComponent(String(n))) : '');
     return new Promise(function(res){ res(flApi.callX('GET', path)); }).then(function(r){
       if (!r || !r.ok){
         var st=(r && (r.status===401 || r.status===403)) ? 'refused' : 'down';
