@@ -319,5 +319,11 @@
     }
   }
 
-  window.FLQuinn = { mount: mount };
+  // W3-08: the approval inbox (shared/fl-approvals.js) reuses the same proposal/ask card and its
+  // collect(), so a Quinn draft looks and checks the same wherever it is approved. Additive only:
+  // mount() is unchanged. card(d, entities) -> HTML (every value escaped); collect(cardEl) ->
+  // {edits, acks}; KIND_LABEL is a copy, so a caller cannot change Quinn's own words.
+  var kindLabelCopy = {};
+  Object.keys(KIND_LABEL).forEach(function (k) { kindLabelCopy[k] = KIND_LABEL[k]; });
+  window.FLQuinn = { mount: mount, card: card, collect: collect, KIND_LABEL: kindLabelCopy };
 })();
