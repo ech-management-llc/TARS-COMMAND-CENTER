@@ -1,0 +1,622 @@
+/* ════════════════════════════════════════════════════════════════
+   fl-approvals.js — the approval inbox: every AI proposal waiting for a person (W3-08).
+
+   Lives at shared/fl-approvals.js and is in the service worker's precache list (sw.js ASSETS).
+   Load it AFTER shared/fl-api.js (and after shared/quinn.js when Quinn's card should be used).
+   Every call is STATUS-CARRYING through flApi.callX ({ok, status, data}, never throws); no token
+   handling here, the shared helper owns that.
+
+     GET  /api/ai/employees                    names the employee behind each draft
+     GET  /api/ai/pending                      the AI drafts (a Tenant-Owner sees the account's)
+     POST /api/ai/pending/{id}/approve         {edits, acks}   THE commit path, a person's click
+     POST /api/ai/pending/{id}/reject          {}
+     POST /api/ai/pending/{id}/affirm          {kind, entity_code, edits} | {target_type, target_id}
+     GET  /api/calendar/pending                appointment drafts (the Calendar tile's same rows)
+     POST /api/calendar/pending/{id}/approve   no body
+     POST /api/calendar/pending/{id}/reject    no body
+
+   Public API (window.flApprovals, and module.exports for node tests):
+     load()                    -> Promise<{state, items, counts, notes, employees}>
+                                  state 'ok' | 'partial' | 'signed_out' | 'not_set_up' | 'error'
+     count()                   -> Promise<{state, total}>   the home badge read (two GETs, no drawing)
+     normalize(ai, cal, emps)  -> [Item]   pure
+     errorWords(res, verb)     -> string   pure
+     approve(item, {edits, acks}) / reject(item) / affirm(item, body) -> Promise<{ok, status, msg, data}>
+     mount(host, {employee, onChange, onLoad, entities}) -> {reload, setFilter}
+
+   Item (stable for W3-10 and wave 4): {source:'ai'|'calendar', id, status:'pending'|'needs_input',
+     employee_key|null, employee_name, via_tars, tool|null, title, when|null, rationale|null,
+     confidence:{score|null, low_fields:[]}, sensitive_fields:[], args:{}, target:'fl'|'google'|null,
+     tile|null, created_at}. Two extra fields ride along for drawing only: card (the server's plain
+     card, or null) and raw (the row as served).
+
+   L1: nothing here commits on its own. Approve is a person's click and the server re-checks
+   everything. Automatic approval (L2) is not read or written here.
+   ════════════════════════════════════════════════════════════════ */
+(function (root) {
+  'use strict';
+
+  // The ten AI employees (server: src/services/committers/registry.py EMPLOYEE_KEYS), TARS first.
+  var NAMES = { tars: 'TARS', coach: 'Coach', reed: 'Reed', margo: 'Margo', scout: 'Scout',
+    jordan: 'Jordan', dean: 'Dean', iris: 'Iris', quinn: 'Quinn', casey: 'Casey' };
+  var KEYS = Object.keys(NAMES);
+  var NO_NAME = 'your AI team';
+  var AI_WAITING = { pending: 1, needs_input: 1 };
+  var KIND_LABEL = { personal_info: 'Personal Information', bank_account: 'Accounts & Banking',
+    loan: 'Loans & Lenders', vendor: 'Vendors & Professionals' };
+  var KIND_TILE = { personal_info: 'personal-information', bank_account: 'accounts-banking',
+    loan: 'loans-lenders', vendor: 'vendors-professionals' };
+  var TOOL_TILE = { propose_document_link: 'document-navigator' };
+  var TILE_NAME = { 'personal-information': 'Personal Information', 'accounts-banking': 'Accounts & Banking',
+    'loans-lenders': 'Loans & Lenders', 'vendors-professionals': 'Vendors & Professionals',
+    'document-navigator': 'Document Navigator', calendar: 'Calendar' };
+  var CAL_SOURCE_PERSON = { calendar: 'a person on the Calendar screen' };
+  var TOOL_ADMIN = 'propose_admin_record', TOOL_LINK = 'propose_document_link';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function strList(x) { return Array.isArray(x) ? x.filter(function (v) { return typeof v === 'string'; }) : []; }
+  function words(s) {
+    var w = String(s || '').replace(/^propose_/, '').replace(/[_-]+/g, ' ').trim();
+    return w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+  }
+  function kindLabel(kind) {
+    var q = root.FLQuinn && root.FLQuinn.KIND_LABEL;
+    return (q && q[kind]) || KIND_LABEL[kind] || words(kind) || 'admin';
+  }
+  function callX(method, path, body) {
+    var a = root.flApi;
+    if (!a || typeof a.callX !== 'function') return Promise.resolve({ ok: false, status: 0, data: null });
+    try {
+      return Promise.resolve(a.callX(method, path, body)).then(function (r) {
+        return r || { ok: false, status: 0, data: null };
+      }, function () { return { ok: false, status: 0, data: null }; });
+    } catch (e) { return Promise.resolve({ ok: false, status: 0, data: null }); }
+  }
+  function signedIn() {
+    var a = root.flApi;
+    return !!(a && typeof a.authed === 'function' && a.authed());
+  }
+  function pid(x) { return encodeURIComponent(String(x == null ? '' : x)); }
+  function detailOf(res) {
+    var d = res && res.data && res.data.detail;
+    if (typeof d === 'string') return d.trim();
+    if (Array.isArray(d)) {
+      return d.map(function (x) { return x && typeof x.msg === 'string' ? x.msg : ''; }).filter(Boolean).join('; ');
+    }
+    return '';
+  }
+  function sentence(s) {
+    s = String(s || '').trim();
+    if (!s) return '';
+    s = s.charAt(0).toUpperCase() + s.slice(1);
+    return /[.!?]$/.test(s) ? s : s + '.';
+  }
+
+  // ── normalize: server rows -> Items (pure) ─────────────────────────────────
+  function calWhen(row) {
+    var cl = root.flCalLogic;
+    if (cl && typeof cl.draftWhen === 'function') {
+      try { return cl.draftWhen(row); } catch (e) {}
+    }
+    var p = isObj(row.proposed) ? row.proposed : {};
+    if (!p.start_iso) return null;
+    return String(p.start_iso) + (p.end_iso ? ' to ' + String(p.end_iso) : '');
+  }
+  function aiTitle(row, args) {
+    if (typeof row.summary === 'string' && row.summary.trim()) return row.summary.trim();
+    if (row.tool === TOOL_ADMIN) return 'File a ' + kindLabel(args.kind) + ' record';
+    if (row.tool === TOOL_LINK) return 'Link a document';
+    return 'Proposed change: ' + (words(row.tool) || 'unnamed');
+  }
+  function normalizeAi(row, empById) {
+    var args = isObj(row.args) ? row.args : {};
+    var conf = isObj(row.confidence) ? row.confidence : {};
+    var key = (typeof row.employee_key === 'string' && NAMES[row.employee_key]) ? row.employee_key
+      : (empById[String(row.ai_employee_id)] || null);
+    var via = Object.prototype.hasOwnProperty.call(row, 'via') && row.via !== undefined
+      ? row.via === 'tars' : key !== 'tars';
+    var score = (typeof conf.overall === 'number' && isFinite(conf.overall)) ? conf.overall : null;
+    var tile = (typeof row.tile === 'string' && row.tile) ? row.tile
+      : (row.tool === TOOL_ADMIN ? (KIND_TILE[args.kind] || 'document-navigator') : (TOOL_TILE[row.tool] || null));
+    return {
+      source: 'ai', id: row.id, status: row.status,
+      employee_key: key, employee_name: key ? NAMES[key] : NO_NAME, via_tars: !!via,
+      tool: typeof row.tool === 'string' ? row.tool : null,
+      title: aiTitle(row, args), when: null,
+      rationale: (typeof row.gate_rationale === 'string' && row.gate_rationale.trim()) ? row.gate_rationale : null,
+      confidence: { score: score, low_fields: strList(conf.low_fields) },
+      sensitive_fields: strList(conf.sensitive_fields),
+      args: args, target: null, tile: tile, created_at: row.created_at || null,
+      card: isObj(row.card) ? row.card : null, raw: row
+    };
+  }
+  function normalizeCal(row) {
+    var p = isObj(row.proposed) ? row.proposed : {};
+    var src = typeof row.source === 'string' ? row.source.trim().toLowerCase() : '';
+    var key = NAMES[src] ? src : null;
+    var person = !key && CAL_SOURCE_PERSON[src];
+    var target = row.target === 'fl' ? 'fl' : 'google';   // the server treats a row with no target as Google
+    return {
+      source: 'calendar', id: row.id, status: 'pending',
+      employee_key: key, employee_name: key ? NAMES[key] : (person || NO_NAME),
+      via_tars: key ? key !== 'tars' : !person,
+      tool: null,
+      title: (typeof p.summary === 'string' && p.summary.trim()) ? p.summary.trim() : 'An appointment with no title',
+      when: calWhen(row),
+      rationale: (typeof row.gate_rationale === 'string' && row.gate_rationale.trim()) ? row.gate_rationale : null,
+      confidence: { score: null, low_fields: [] }, sensitive_fields: [],
+      args: p, target: target, tile: 'calendar', created_at: row.created_at || null,
+      card: null, raw: row
+    };
+  }
+  function normalize(aiRows, calRows, employees) {
+    var empById = {};
+    (Array.isArray(employees) ? employees : []).forEach(function (e) {
+      if (e && e.id != null && NAMES[e.key]) empById[String(e.id)] = e.key;
+    });
+    var out = [];
+    (Array.isArray(aiRows) ? aiRows : []).forEach(function (r) {
+      if (isObj(r) && AI_WAITING[r.status]) out.push(normalizeAi(r, empById));
+    });
+    (Array.isArray(calRows) ? calRows : []).forEach(function (r) {
+      if (isObj(r) && r.status === 'pending') out.push(normalizeCal(r));
+    });
+    return out.map(function (it, i) { return { it: it, i: i }; }).sort(function (a, b) {
+      var x = String(a.it.created_at || ''), y = String(b.it.created_at || '');
+      return x < y ? -1 : (x > y ? 1 : a.i - b.i);
+    }).map(function (w) { return w.it; });
+  }
+  function countItems(items) {
+    // byEmployee counts everything waiting per employee; aiByEmployee only the AI drafts (the ones an
+    // un-hire turns down, since the server's un-hire cancels ai_pending_actions and not calendar drafts).
+    var c = { ai: 0, calendar: 0, total: 0, byEmployee: {}, aiByEmployee: {} };
+    items.forEach(function (it) {
+      if (it.source === 'ai') c.ai++; else c.calendar++;
+      c.total++;
+      if (it.employee_key) {
+        c.byEmployee[it.employee_key] = (c.byEmployee[it.employee_key] || 0) + 1;
+        if (it.source === 'ai') c.aiByEmployee[it.employee_key] = (c.aiByEmployee[it.employee_key] || 0) + 1;
+      }
+    });
+    return c;
+  }
+
+  // ── outcome words (pure) ───────────────────────────────────────────────────
+  // A 409 means "someone already decided" only when the server says so (or says nothing). Other 409s
+  // (dates that cannot be read, Google not connected, a committer's duplicate) leave the draft waiting.
+  function decided409(res) {
+    if (!res || res.status !== 409) return false;
+    var said = detailOf(res);
+    return !said || /already decided|not approvable|not in an? \w+ state|in flight/i.test(said);
+  }
+  var VERB = { approve: 'approve', reject: 'turn down', affirm: 'confirm', hire: 'change', read: 'read' };
+  function errorWords(res, verb) {
+    var st = res ? res.status : 0;
+    var said = detailOf(res);
+    var v = VERB[verb] || 'change';
+    if (!st) return 'Not saved, you look offline.';
+    if (st === 401) return 'Your sign-in ran out. Sign in again.';
+    if (st === 403) return sentence(said) || ('You are not allowed to ' + v + ' this one.');
+    if (st === 404) return 'That draft is gone. The list was refreshed.';
+    if (st === 409) {
+      if (decided409(res)) return 'Someone already decided this one. The list was refreshed.';
+      if (/unparseable|inverted|cannot be committed/i.test(said)) return 'The times on this appointment cannot be read. Turn it down and ask again.';
+      return sentence(said) + ' Nothing was saved.';
+    }
+    if (st === 422) return sentence(said) || 'The server did not accept that. Nothing was saved.';
+    if (st === 503) {
+      if (/calendar event creation is not enabled/i.test(said)) return 'Google Calendar writes are not turned on yet. Nothing was saved.';
+      if (/not set up|database update|schema patch/i.test(said)) return 'AI drafts are not set up yet, a database update has not been applied. Nothing was saved.';
+      return 'That part is not turned on yet. Nothing was saved.';
+    }
+    if (st === 502 && said) return 'The server could not finish this: ' + sentence(said);
+    return 'Something went wrong. Nothing was saved.';
+  }
+
+  // ── reads ──────────────────────────────────────────────────────────────────
+  function readNote(which, res) {
+    if (res && res.status === 503) {
+      return which === 'ai' ? 'AI drafts are not set up yet, a database update has not been applied.'
+        : 'Calendar drafts are not set up yet.';
+    }
+    if (res && res.status === 401) return 'Your sign-in ran out. Sign in again.';
+    return which === 'ai' ? 'AI drafts could not be read just now.' : 'Calendar drafts could not be read just now.';
+  }
+  function stateOf(a, c) {
+    if ((a && a.status === 401) || (c && c.status === 401)) return 'signed_out';
+    var okN = (a && a.ok ? 1 : 0) + (c && c.ok ? 1 : 0);
+    if (okN === 2) return 'ok';
+    if (okN === 1) return 'partial';
+    if ((a && a.status === 503) || (c && c.status === 503)) return 'not_set_up';
+    return 'error';
+  }
+  function load() {
+    if (!signedIn()) {
+      return Promise.resolve({ state: 'signed_out', items: [], counts: countItems([]), notes: [],
+        employees: null, employeesRes: null });
+    }
+    return Promise.all([
+      callX('GET', '/api/ai/employees'), callX('GET', '/api/ai/pending'), callX('GET', '/api/calendar/pending')
+    ]).then(function (out) {
+      var e = out[0], a = out[1], c = out[2];
+      var emps = (e.ok && Array.isArray(e.data)) ? e.data : null;
+      var items = normalize(a.ok ? a.data : [], c.ok ? c.data : [], emps || []);
+      var notes = [];
+      if (!a.ok) notes.push(readNote('ai', a));
+      if (!c.ok) notes.push(readNote('calendar', c));
+      return { state: stateOf(a, c), items: items, counts: countItems(items), notes: notes,
+        employees: emps, employeesRes: e };
+    });
+  }
+  function count() {
+    if (!signedIn()) return Promise.resolve({ state: 'signed_out', total: 0 });
+    return Promise.all([callX('GET', '/api/ai/pending'), callX('GET', '/api/calendar/pending')]).then(function (out) {
+      var items = normalize(out[0].ok ? out[0].data : [], out[1].ok ? out[1].data : [], []);
+      return { state: stateOf(out[0], out[1]), total: items.length };
+    });
+  }
+
+  // ── the three verbs ────────────────────────────────────────────────────────
+  function finish(res, verb, okMsg) {
+    return { ok: !!(res && res.ok), status: res ? res.status : 0,
+      msg: res && res.ok ? okMsg(res) : errorWords(res, verb), data: res ? res.data : null };
+  }
+  function approve(item, got) {
+    got = got || {};
+    if (!item || item.id == null) return Promise.resolve(finish({ ok: false, status: 404, data: null }, 'approve'));
+    if (item.source === 'calendar') {
+      return callX('POST', '/api/calendar/pending/' + pid(item.id) + '/approve').then(function (res) {
+        return finish(res, 'approve', function (r) {
+          return 'Approved: ' + item.title + '. It is on the calendar now.' +
+            (r.data && r.data.recorded === false ? ' (Its approval note could not be updated; nothing more is needed from you.)' : '');
+        });
+      });
+    }
+    var body = { edits: isObj(got.edits) ? got.edits : null, acks: strList(got.acks) };
+    return callX('POST', '/api/ai/pending/' + pid(item.id) + '/approve', body).then(function (res) {
+      return finish(res, 'approve', function () { return 'Approved: ' + item.title + '. It is saved and logged.'; });
+    });
+  }
+  function reject(item) {
+    if (!item || item.id == null) return Promise.resolve(finish({ ok: false, status: 404, data: null }, 'reject'));
+    var p = item.source === 'calendar'
+      ? callX('POST', '/api/calendar/pending/' + pid(item.id) + '/reject')
+      : callX('POST', '/api/ai/pending/' + pid(item.id) + '/reject', {});
+    return p.then(function (res) {
+      return finish(res, 'reject', function () { return 'Turned down: ' + item.title + '. Nothing was saved.'; });
+    });
+  }
+  function affirm(item, body) {
+    if (!item || item.source !== 'ai') {
+      return Promise.resolve({ ok: false, status: 0, msg: 'Calendar drafts have nothing to confirm.', data: null });
+    }
+    return callX('POST', '/api/ai/pending/' + pid(item.id) + '/affirm', isObj(body) ? body : {}).then(function (res) {
+      return finish(res, 'affirm', function () { return 'Confirmed. It now waits for your OK below.'; });
+    });
+  }
+
+  // ── drawing ────────────────────────────────────────────────────────────────
+  function quinnReady() { return !!(root.FLQuinn && typeof root.FLQuinn.card === 'function' && typeof root.FLQuinn.collect === 'function'); }
+  function editable(k, v) {
+    if (k.charAt(0) === '_' || /_id$/.test(k)) return false;
+    return typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v));
+  }
+  function btn(act, id, label, extra) {
+    return '<button type="button" class="ap-btn ap-' + esc(act) + '" data-apact="' + esc(act) + '" data-apid="' + esc(id) + '"' + (extra || '') + '>' + esc(label) + '</button>';
+  }
+  function openBtn(tile, label) {
+    return '<button type="button" class="ap-btn" data-apopen="' + esc(tile) + '">' + esc(label) + '</button>';
+  }
+  function fieldList(item) {
+    var rows = [];
+    if (item.card && Array.isArray(item.card.fields)) {
+      item.card.fields.forEach(function (f) { if (Array.isArray(f) && f.length >= 2) rows.push([f[0], f[1]]); });
+    } else {
+      Object.keys(item.args).forEach(function (k) {
+        var v = item.args[k];
+        if (v == null || typeof v === 'object') return;
+        rows.push([words(k), v]);
+      });
+    }
+    if (!rows.length) return '';
+    return '<div class="ap-fields">' + rows.map(function (r) {
+      return '<div class="ap-f"><span class="ap-k">' + esc(r[0]) + '</span><span class="ap-v">' + esc(r[1]) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function editForm(item) {
+    var keys = Object.keys(item.args);
+    if (!keys.some(function (k) { return editable(k, item.args[k]); })) {
+      return '<div class="ap-edit" data-apedit="' + esc(item.id) + '" hidden><div class="small dim">Nothing on this one can be changed here.</div></div>';
+    }
+    return '<div class="ap-edit" data-apedit="' + esc(item.id) + '" hidden>' + keys.map(function (k) {
+      var v = item.args[k];
+      if (!editable(k, v)) {
+        if (v == null || typeof v === 'object') return '';
+        return '<div class="ap-f"><span class="ap-k">' + esc(words(k)) + '</span><span class="ap-v">' + esc(v) + ' <span class="small dim">(cannot be changed here)</span></span></div>';
+      }
+      var type = typeof v;
+      var input = type === 'boolean'
+        ? '<input type="checkbox" data-apfield="' + esc(k) + '" data-aptype="boolean"' + (v ? ' checked' : '') + '>'
+        : '<input class="ap-in" data-apfield="' + esc(k) + '" data-aptype="' + esc(type) + '" value="' + esc(v) + '">';
+      return '<label class="ap-f"><span class="ap-k">' + esc(words(k)) + '</span>' + input + '</label>';
+    }).join('') + '<div class="small dim">The server checks every change again before anything is saved.</div></div>';
+  }
+  function acksBlock(item) {
+    if (!item.sensitive_fields.length) return '';
+    return '<div class="ap-acks"><div class="small ap-warn">Sensitive: tick each one after you check it yourself.</div>' +
+      item.sensitive_fields.map(function (f) {
+        return '<label class="small ap-ack"><input type="checkbox" data-apack="' + esc(f) + '"> ' + esc(f) + '</label>';
+      }).join('') + '</div>';
+  }
+  function whoLine(item) {
+    if (item.employee_key === 'tars' && !item.via_tars) return 'From TARS';
+    var name = item.employee_name.charAt(0).toUpperCase() + item.employee_name.slice(1);
+    return name + (item.via_tars ? ', via TARS' : '');
+  }
+  function confLine(item) {
+    if (typeof item.confidence.score !== 'number') return '';
+    var pct = Math.round(Math.max(0, Math.min(1, item.confidence.score)) * 100);
+    var low = item.confidence.low_fields.length ? ' Check these yourself: ' + item.confidence.low_fields.join(', ') + '.' : '';
+    return '<div class="small ap-conf">' + esc('How sure the AI is: ' + pct + '%.') + (low ? ' <span class="ap-warn">' + esc(low) + '</span>' : '') + '</div>';
+  }
+  function reasoning(item) {
+    if (!item.rationale) return '';
+    return '<div class="ap-why"><div class="small ap-why-h">The AI\'s reasoning, check it yourself</div><div class="small">' + esc(item.rationale) + '</div></div>';
+  }
+  // Quinn's company dropdown lists only the companies this sign-in can read, and that list may be empty
+  // (not loaded yet, failed, or the draft's company is not in it). Without the draft's own company as an
+  // option, collect() would send entity_code null and the server would overwrite the draft's company.
+  function withDraftEntity(item, entities) {
+    var list = Array.isArray(entities) ? entities.slice() : [];
+    var code = item && item.args && item.args.entity_code;
+    if (typeof code === 'string' && code && !list.some(function (e) { return e && e.code === code; })) {
+      list.push({ code: code, name: 'The company on the draft' });
+    }
+    return list;
+  }
+  function tileName(t) { return TILE_NAME[t] || words(t); }
+  function cardBody(item, entities) {
+    var id = item.id;
+    if (item.source === 'calendar') {
+      var p = item.args || {};
+      return '<div class="small">' + esc(item.when || 'Time not readable') + (p.location ? esc(' · ' + p.location) : '') + '</div>' +
+        (item.target === 'google' ? '<div class="small dim">This one would go to Google Calendar.</div>' : '') +
+        reasoning(item) +
+        '<div class="ap-btns">' + btn('approve', id, 'Approve') + btn('reject', id, 'Turn down') + '</div>';
+    }
+    if (item.tool === TOOL_ADMIN) {
+      if (quinnReady()) {
+        var html = '';
+        try { html = root.FLQuinn.card(item.raw, withDraftEntity(item, entities)); } catch (e) { html = ''; }
+        if (html) return '<div class="ap-quinn" data-apquinn="' + esc(id) + '">' + html + '</div>';
+      }
+      return fieldList(item) + reasoning(item) +
+        '<div class="small dim">Open Document Navigator to approve this one.</div>' +
+        '<div class="ap-btns">' + openBtn('document-navigator', 'Open Document Navigator') + btn('reject', id, 'Turn down') + '</div>';
+    }
+    if (item.status === 'needs_input') {
+      return fieldList(item) + reasoning(item) +
+        '<div class="small ap-warn">This one needs more from you.</div>' +
+        '<div class="ap-btns">' + (item.tile ? openBtn(item.tile, 'Open ' + tileName(item.tile)) : '') + btn('reject', id, 'Turn down') + '</div>';
+    }
+    var locked = item.sensitive_fields.length ? ' disabled' : '';
+    var canEdit = item.tool !== TOOL_LINK;
+    return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') +
+      '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
+  }
+  function cardHtml(item, entities) {
+    var head = '<div class="ap-who small">' + esc(whoLine(item)) + (item.status === 'needs_input' ? ' <span class="ap-flag">needs your call</span>' : '') + '</div>' +
+      '<div class="ap-title">' + esc(item.title) + '</div>';
+    return '<div class="ap-card" data-apcard="' + esc(item.source + ':' + item.id) + '">' + head + cardBody(item, entities) + '</div>';
+  }
+
+  function inFrame() { try { return !!(root.parent && root.parent !== root); } catch (e) { return false; } }
+  function post(msg) {
+    try {
+      if (inFrame()) root.parent.postMessage(msg, root.location.origin);
+    } catch (e) {}
+  }
+
+  function mount(host, opts) {
+    opts = opts || {};
+    var state = { filter: NAMES[opts.employee] ? opts.employee : null, result: null, msg: '', msgCls: '', entities: opts.entities || [], dirty: false };
+    if (!host) return { reload: function () { return Promise.resolve(null); }, setFilter: function () {} };
+    // Anything typed or ticked on a card marks the inbox as edited, so a late redraw never wipes it.
+    function markDirty() { state.dirty = true; }
+    host.addEventListener('input', markDirty);
+    host.addEventListener('change', markDirty);
+
+    function byKey(it) { return it.source + ':' + it.id; }
+    function findItem(key) {
+      var items = (state.result && state.result.items) || [];
+      for (var i = 0; i < items.length; i++) if (byKey(items[i]) === key) return items[i];
+      return null;
+    }
+    function itemFor(el) {
+      var c = el.closest('[data-apcard]');
+      return c ? findItem(c.getAttribute('data-apcard')) : null;
+    }
+    function say(text, cls) {
+      state.msg = text || ''; state.msgCls = cls || '';
+      var m = host.querySelector('[data-apmsg]');
+      if (m) { m.textContent = state.msg; m.className = 'ap-msg small ' + state.msgCls; }
+    }
+
+    function render() {
+      var r = state.result;
+      var top = '<div class="ap-msg small ' + esc(state.msgCls) + '" data-apmsg="1" role="status" aria-live="polite">' + esc(state.msg) + '</div>';
+      if (!r) { host.innerHTML = top + '<div class="small muted">Loading what is waiting for your OK…</div>'; return; }
+      if (r.state === 'signed_out') {
+        host.innerHTML = top + '<div class="small">Sign in to see what is waiting for your OK.</div>';
+        return;
+      }
+      var notes = r.notes.map(function (n) { return '<div class="small err">' + esc(n) + '</div>'; }).join('');
+      var items = state.filter ? r.items.filter(function (it) { return it.employee_key === state.filter; }) : r.items;
+      var filt = state.filter
+        ? '<div class="small ap-filter">' + esc('Showing only ' + NAMES[state.filter] + '’s proposals.') + ' <button type="button" class="ap-btn" data-apfilter="">Show everyone</button></div>'
+        : '';
+      var body;
+      if (!items.length) {
+        if (r.state === 'ok' || r.state === 'partial') {
+          body = '<div class="small muted">' + esc(state.filter ? 'Nothing from ' + NAMES[state.filter] + ' is waiting for your OK.' : 'Nothing is waiting for your OK.') + '</div>';
+        } else body = '';
+      } else {
+        body = items.map(function (it) { return cardHtml(it, state.entities); }).join('');
+      }
+      state.dirty = false;
+      host.innerHTML = top + notes + filt + body +
+        '<div class="small dim ap-foot">Nothing here happens until a person approves it. Turned down means nothing is saved.</div>';
+      wire();
+    }
+
+    function after(res, verb, b) {
+      if (res.ok) {
+        say(res.msg, 'ok');
+        return reload().then(function (r) {
+          var counts = r ? r.counts : null;
+          if (typeof opts.onChange === 'function') { try { opts.onChange(counts); } catch (e) {} }
+          post({ type: 'tcc:approvals-changed', total: counts ? counts.total : 0 });
+          return res;
+        });
+      }
+      say(res.msg, 'err');
+      if (res.status === 401) post({ type: 'tcc:signin:request' });
+      if (res.status === 404 || decided409(res)) return reload().then(function () { return res; });
+      // Any other refusal keeps the card as the person left it (typed edits, ticks, picks): only the
+      // status line changes, and the clicked button works again so they can fix it and retry.
+      if (b) b.disabled = false;
+      return Promise.resolve(res);
+    }
+
+    function genericEdits(cardEl, item) {
+      var box = cardEl.querySelector('[data-apedit]');
+      if (!box || box.hidden) return null;
+      var edits = {}, n = 0;
+      box.querySelectorAll('[data-apfield]').forEach(function (inp) {
+        var k = inp.getAttribute('data-apfield'), t = inp.getAttribute('data-aptype');
+        if (!Object.prototype.hasOwnProperty.call(item.args, k) || !editable(k, item.args[k])) return;
+        var v;
+        if (t === 'boolean') v = !!inp.checked;
+        else if (t === 'number') { v = Number(inp.value); if (inp.value === '' || !isFinite(v)) v = inp.value; }
+        else v = inp.value;
+        if (v !== item.args[k]) { edits[k] = v; n++; }
+      });
+      return n ? edits : null;
+    }
+    function acksOf(cardEl) {
+      var acks = [];
+      cardEl.querySelectorAll('[data-apack]').forEach(function (cb) { if (cb.checked) acks.push(cb.getAttribute('data-apack')); });
+      return acks;
+    }
+    function relock(cardEl, approveSel) {
+      var all = cardEl.querySelectorAll(approveSel.ack), n = 0;
+      all.forEach(function (cb) { if (cb.checked) n++; });
+      var b = cardEl.querySelector(approveSel.btn);
+      if (b) b.disabled = all.length !== n;
+    }
+    function confirmReject(item) {
+      try { return root.confirm('Turn down "' + item.title + '"? Nothing is saved, and this cannot be undone.'); } catch (e) { return false; }
+    }
+
+    function wire() {
+      host.querySelectorAll('[data-apfilter]').forEach(function (b) {
+        b.addEventListener('click', function () { setFilter(b.getAttribute('data-apfilter') || null); });
+      });
+      host.querySelectorAll('[data-apopen]').forEach(function (b) {
+        b.addEventListener('click', function () { post({ type: 'tcc:open-layer', layer: b.getAttribute('data-apopen') }); });
+      });
+      host.querySelectorAll('[data-apack]').forEach(function (cb) {
+        cb.addEventListener('change', function () { relock(cb.closest('[data-apcard]'), { ack: '[data-apack]', btn: '[data-apact="approve"]' }); });
+      });
+      host.querySelectorAll('[data-apact]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var item = itemFor(b); if (!item) return;
+          var act = b.getAttribute('data-apact'), cardEl = b.closest('[data-apcard]');
+          if (act === 'edit') {
+            var box = cardEl.querySelector('[data-apedit]');
+            if (box) { box.hidden = !box.hidden; b.textContent = box.hidden ? 'Edit' : 'Stop editing'; }
+            return;
+          }
+          if (act === 'reject' && !confirmReject(item)) return;
+          b.disabled = true;
+          say(act === 'approve' ? 'Approving…' : 'Turning it down…', 'muted');
+          var p = act === 'approve'
+            ? approve(item, { edits: item.source === 'ai' ? genericEdits(cardEl, item) : null, acks: acksOf(cardEl) })
+            : reject(item);
+          p.then(function (res) { return after(res, act, b); });
+        });
+      });
+      // Quinn's own card (shared/quinn.js): its approve / reject / affirm buttons and check-offs
+      host.querySelectorAll('[data-apquinn]').forEach(function (wrap) {
+        wrap.querySelectorAll('[data-qack]').forEach(function (cb) {
+          cb.addEventListener('change', function () { relock(wrap, { ack: '[data-qack]', btn: '[data-qact="approve"]' }); });
+        });
+        wrap.querySelectorAll('[data-qact]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var item = itemFor(b); if (!item) return;
+            var act = b.getAttribute('data-qact');
+            var qcard = wrap.querySelector('[data-qcard]') || wrap;
+            var got = root.FLQuinn.collect(qcard);
+            if (act === 'reject' && !confirmReject(item)) return;
+            b.disabled = true;
+            var p;
+            if (act === 'approve') { say('Approving…', 'muted'); p = approve(item, got); }
+            else if (act === 'reject') { say('Turning it down…', 'muted'); p = reject(item); }
+            else if (act === 'affirm') {
+              var ks = qcard.querySelector('[data-qkindsel]');
+              say('Confirming…', 'muted');
+              p = affirm(item, { kind: ks ? ks.value : null, entity_code: got.edits.entity_code, edits: got.edits });
+            } else { b.disabled = false; return; }
+            p.then(function (res) { return after(res, act, b); });
+          });
+        });
+      });
+    }
+
+    function reload() {
+      return load().then(function (r) {
+        state.result = r;
+        render();
+        if (typeof opts.onLoad === 'function') { try { opts.onLoad(r); } catch (e) {} }
+        return r;
+      }, function () {
+        state.result = { state: 'error', items: [], counts: countItems([]), notes: ['What is waiting for your OK could not be read just now.'], employees: null, employeesRes: null };
+        render();
+        return state.result;
+      });
+    }
+    function setFilter(key) {
+      state.filter = NAMES[key] ? key : null;
+      render();
+    }
+
+    render();
+    if (!state.entities.length && root.flEntities && typeof root.flEntities.list === 'function' && signedIn()) {
+      try {
+        Promise.resolve(root.flEntities.list()).then(function (rows) {
+          if (Array.isArray(rows) && rows.length) {
+            state.entities = rows;
+            // redraw for the fuller company list only while nothing on the cards has been touched
+            if (state.result && !state.dirty) render();
+          }
+        }, function () {});
+      } catch (e) {}
+    }
+    reload();
+    return { reload: reload, setFilter: setFilter };
+  }
+
+  var flApprovals = {
+    load: load, count: count, normalize: normalize, errorWords: errorWords,
+    approve: approve, reject: reject, affirm: affirm, mount: mount,
+    KEYS: KEYS.slice(), NAMES: (function () { var o = {}; KEYS.forEach(function (k) { o[k] = NAMES[k]; }); return o; })(),
+    _esc: esc
+  };
+  if (!root.flApprovals) root.flApprovals = flApprovals;
+  if (typeof module !== 'undefined' && module.exports) module.exports = flApprovals;
+})(typeof window !== 'undefined' ? window : globalThis);

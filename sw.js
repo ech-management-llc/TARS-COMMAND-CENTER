@@ -52,6 +52,7 @@ const ASSETS = [
   './shared/fl-api-portfolio.js',
   './shared/fl-api-punch.js',
   './shared/fl-api-reno.js',
+  './shared/fl-approvals.js',
   './shared/fl-auth.js',
   './shared/fl-brief-router.js',
   './shared/fl-calendar-logic.js',
