@@ -122,13 +122,22 @@
     return { days: days, stale: days > STALE_DAYS, months: Math.floor(days / 30.44) };
   }
   // The upsert body from the screen's raw values. Blank is OMITTED (stored NULL = UNKNOWN); 0 is a real zero.
+  // The upsert replaces the whole row, so a field that is NOT blank but cannot be read as a number ("450k") is
+  // refused with { error } and nothing is sent: leaving it out would quietly erase the saved figure.
   function buildPayload(code, v){
-    var p = { entity_code: code };
-    function n(x){ x = String(x == null ? '' : x).replace(/[,$\s]/g, ''); return (x !== '' && isFinite(+x)) ? +x : null; }
-    var d = n(v.door); if (d !== null) p.door_count = Math.round(d);
-    var a = n(v.value); if (a !== null) p.asset_value = a;
+    var p = { entity_code: code }, bad = [];
+    function n(x, label){
+      var raw = String(x == null ? '' : x).trim(), s = raw.replace(/[,$\s]/g, '');
+      if (s === '') return null;
+      if (!isFinite(+s)) { bad.push(label + ' (“' + raw + '”)'); return null; }
+      return +s;
+    }
+    var d = n(v.door, 'Doors / units'); if (d !== null) p.door_count = Math.round(d);
+    var a = n(v.value, 'Market value'); if (a !== null) p.asset_value = a;
     if (v.debtFree) p.loan_balance = 0;
-    else { var l = n(v.loan); if (l !== null) p.loan_balance = l; }
+    else { var l = n(v.loan, 'Loan balance'); if (l !== null) p.loan_balance = l; }
+    if (bad.length) return { error: 'This is not a number the page can read: ' + bad.join(', ') +
+                             '. Type it in plain digits, like 450000, or leave it blank if it is not known.' };
     if (v.asof) p.as_of_date = v.asof;
     var s = String(v.source || '').trim(); if (s) p.source = s;
     var nt = String(v.notes || '').trim(); if (nt) p.notes = nt;
@@ -261,8 +270,10 @@
 
   function save(code, card){
     var btn = q(card,'save'), msg = q(card,'msg');
+    var body = buildPayload(code, values(card));
+    if (body.error) { msg.innerHTML = '<span class="err">Nothing was saved.</span> ' + esc(body.error); return; }
     btn.disabled = true; msg.textContent = 'Saving…';
-    x('POST', '/api/portfolio-facts', buildPayload(code, values(card))).then(function(r){
+    x('POST', '/api/portfolio-facts', body).then(function(r){
       btn.disabled = false;
       if (!r.ok) { msg.innerHTML = '<span class="err">Not saved.</span> ' + esc(refusalWords(r, 'save', authed())); return; }
       var res = r.data || {};

@@ -115,6 +115,13 @@ function isoDaysAgo(n) { const d = new Date(Date.now() - n * 86400000); return d
        /requires edit access/.test(U.refusalWords({ status: 403, data: { detail: 'changing portfolio facts requires edit access' } }, 'save', true)),
       'a 403 says not allowed and carries the server\'s reason');
     ok(/database update/.test(U.refusalWords({ status: 503, data: {} }, 'save', true)), 'a 503 names the database update');
+    // fix round 1, C-3: text that is not a number is refused, never silently left out (the upsert would erase it)
+    const badV = U.buildPayload('RIVERGATE_A', { door: '', value: '450k', loan: '1.2M', debtFree: false, asof: '', source: '', notes: '' });
+    ok(!!badV.error && /Market value \(“450k”\)/.test(badV.error) && /Loan balance \(“1\.2M”\)/.test(badV.error),
+      'an unreadable value is refused and named');
+    ok(!!U.buildPayload('RIVERGATE_A', { door: 'four', value: '', loan: '' }).error, 'an unreadable door count is refused');
+    eq(U.buildPayload('RIVERGATE_A', { door: '', value: '', loan: 'abc', debtFree: true }), { entity_code: 'RIVERGATE_A', loan_balance: 0 },
+      'debt-free ignores the (disabled) loan box');
 
     await settle();
     ok(t.card('RIVERGATE_A') && t.card('RIVERGATE_B'), 'one card per company');
@@ -166,6 +173,19 @@ function isoDaysAgo(n) { const d = new Date(Date.now() - n * 86400000); return d
     await settle();
     ok(/Not saved\./.test(b.querySelector('[data-f="msg"]').textContent) &&
        /greater than or equal to 0/.test(b.querySelector('[data-f="msg"]').textContent), 'a refused save shows the server\'s words');
+  }
+  {
+    // fix round 1, C-3: '450k' over a saved 400000 sends nothing and says why
+    const t = makeFacts();
+    await settle();
+    const a = t.card('RIVERGATE_A');
+    eq(a.querySelector('[data-f="value"]').value, '400000', 'the saved value is shown');
+    a.querySelector('[data-f="value"]').value = '450k';
+    a.querySelector('[data-f="save"]').click();
+    await settle();
+    ok(!t.api.calls.some(c => c.method === 'POST'), 'an unreadable value sends no save (the saved figure is not erased)');
+    ok(/Nothing was saved\./.test(a.querySelector('[data-f="msg"]').textContent) &&
+       /450k/.test(a.querySelector('[data-f="msg"]').textContent), 'and the page names the entry it could not read');
   }
   {
     const t = makeFacts({ routes: { 'GET /api/portfolio-facts': { status: 403, data: { detail: "sensitive financials require the 'financials_sensitive' clearance" } } } });
@@ -327,6 +347,59 @@ function isoDaysAgo(n) { const d = new Date(Date.now() - n * 86400000); return d
     ok(/database update/.test(t.$('tx-due-body').textContent), 'a missing payables table is said plainly');
     eq(t.$('tx-add').style.display, 'none', 'and the bill form is hidden');
     ok(/No bank transactions for 2027/.test(t.$('tx-wo-body').textContent) && !/\$0\.00/.test(t.$('tx-wo-body').textContent), 'no transactions is said in words, not a page of zeros');
+  }
+  {
+    // fix round 1, C-1: a slow answer for an older year is dropped; the paid line names the answer's own year
+    const t = makeTaxes();
+    await settle();
+    const Y = new Date().getFullYear();
+    const held = {};
+    t.api.callX = (method, p) => {
+      t.api.calls.push({ method, path: p });
+      return new Promise(res => { held[p] = res; });
+    };
+    function yearData(y, paidCount) {
+      const s = JSON.parse(JSON.stringify(SUMMARY));
+      s.year = y; s.property_tax.paid_in_year = { count: paidCount, total: 100 * paidCount, unknown_amount: 0 };
+      return { ok: true, status: 200, data: s };
+    }
+    t.$('tx-year').value = String(Y - 1);
+    t.$('tx-year').dispatchEvent(new Event('change', { bubbles: true }));
+    t.$('tx-year').value = String(Y - 2);
+    t.$('tx-year').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    held['/api/taxes/summary?year=' + (Y - 2)](yearData(Y - 2, 2));
+    await settle();
+    held['/api/taxes/summary?year=' + (Y - 1)](yearData(Y - 1, 5));
+    await settle();
+    const dueTxt = t.$('tx-due-body').textContent, woTxt = t.$('tx-wo-body').textContent;
+    ok(new RegExp('Paid during ' + (Y - 2) + ': 2 bills').test(dueTxt), 'the newest request\'s answer is drawn (got: ' + dueTxt.slice(-120) + ')');
+    ok(!/5 bills/.test(dueTxt) && woTxt.indexOf('in ' + (Y - 2)) >= 0 && woTxt.indexOf('in ' + (Y - 1)) < 0,
+      'the older year\'s late answer is dropped, and both sections name the same year');
+  }
+  {
+    // the paid line names the year the server answered for, not the select
+    const s = JSON.parse(JSON.stringify(SUMMARY));
+    const t = makeTaxes({ routes: { 'GET /api/taxes/summary': { status: 200, data: s } } });
+    await settle();
+    ok(/Paid during 2027:/.test(t.$('tx-due-body').textContent), 'the paid line uses the answer\'s year');
+  }
+  {
+    // fix round 1, C-2: a platform account must name the company; the tile offers a picker and sends entity_code
+    const t = makeTaxes({ routes: { 'GET /api/taxes/summary': (body, p) => /entity_code=/.test(p)
+      ? { status: 200, data: SUMMARY }
+      : { status: 422, data: { detail: 'name the company (entity_code): a platform account reads a tax summary one company at a time' } } } });
+    await settle();
+    ok(/Pick a company above to see its tax summary/.test(t.$('tx-wo-body').textContent) &&
+       /Pick a company above/.test(t.$('tx-due-body').textContent), 'the 422 asks for a company, in both sections');
+    ok(!/nothing was saved/i.test(t.$('tx-wo-body').textContent + t.$('tx-due-body').textContent), 'and does not talk about a save on a read');
+    ok(t.doc.querySelector('#tx-ent option[value="RIVERGATE_B"]') !== null, 'the company picker lists the companies');
+    t.$('tx-ent').value = 'RIVERGATE_B';
+    t.$('tx-ent').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    eq(last(t.api, 'GET').path, '/api/taxes/summary?year=' + new Date().getFullYear() + '&entity_code=RIVERGATE_B', 'choosing a company sends entity_code');
+    ok(/\$4,850\.25/.test(t.$('tx-wo-body').textContent), 'and the summary for that company is drawn');
+    eq(t.win.flTaxesUtil.summaryPath('2027', ''), '/api/taxes/summary?year=2027', 'no company: no entity_code');
   }
   {
     const t = makeTaxes({ authed: false });

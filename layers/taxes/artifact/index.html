@@ -43,6 +43,8 @@
   <div class="small" style="margin:4px 2px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <label for="tx-year"><b>Tax year</b></label>
     <select id="tx-year" class="tx-in" style="width:auto"></select>
+    <label for="tx-ent"><b>Company</b></label>
+    <select id="tx-ent" class="tx-in" style="width:auto"><option value="">All companies you can see</option></select>
     <span class="muted" id="tx-scope"></span>
   </div>
 
@@ -204,11 +206,12 @@
     for (var i = 0; i < 3; i++) h += '<option value="' + (y - i) + '">' + (y - i) + '</option>';
     sel.innerHTML = h; sel.value = String(y);
     sel.addEventListener('change', function(){ load(); });
+    $('tx-ent').addEventListener('change', function(){ load(); });
   })();
 
   function propLabel(id){ return id ? (PROPS[id] || 'a property') : ''; }
 
-  function renderDue(pt){
+  function renderDue(pt, year){
     var box = $('tx-due-body');
     if (!pt) { box.textContent = ''; return; }
     if (!pt.available) { box.innerHTML = '<div class="tx-warn">' + esc(pt.detail || 'Property tax bills are not available yet.') + '</div>'; $('tx-add').style.display = 'none'; return; }
@@ -231,7 +234,7 @@
       h += '</tbody></table>';
     }
     var paid = pt.paid_in_year || { count: 0 };
-    h += '<div class="tx-note">Paid during ' + esc($('tx-year').value) + ': ' + (paid.count ? esc(paid.count) + ' bill' + (paid.count === 1 ? '' : 's') + ', ' + esc(groupWords(paid)) : 'none recorded') +
+    h += '<div class="tx-note">Paid during ' + esc(year) + ': ' + (paid.count ? esc(paid.count) + ' bill' + (paid.count === 1 ? '' : 's') + ', ' + esc(groupWords(paid)) : 'none recorded') +
          '. Mark a bill paid in Vendors &amp; Payables.</div>';
     box.innerHTML = h;
   }
@@ -273,11 +276,34 @@
     box.innerHTML = h;
   }
 
+  // The summary path for a year and (optionally) one company. A platform account must name the company.
+  function summaryPath(year, ent){
+    return '/api/taxes/summary?year=' + encodeURIComponent(year) + (ent ? '&entity_code=' + encodeURIComponent(ent) : '');
+  }
+  window.flTaxesUtil.summaryPath = summaryPath;
+
+  var LOAD_SEQ = 0;                                          // only the newest answer is drawn
   function load(){
-    var year = $('tx-year').value;
+    var year = $('tx-year').value, ent = $('tx-ent').value, seq = ++LOAD_SEQ;
     both('Loading…');
-    x('GET', '/api/taxes/summary?year=' + encodeURIComponent(year)).then(function(r){
+    x('GET', summaryPath(year, ent)).then(function(r){
+      // An older answer (the year or company changed while it was on its way) is dropped, so one year's
+      // figures never show under another year's label.
+      if (seq !== LOAD_SEQ || $('tx-year').value !== year || $('tx-ent').value !== ent) return;
       if (!r.ok) {
+        if (r.status === 422 && !ent) {
+          // a platform account reads one company at a time: nothing was saved, nothing is wrong
+          both('<div class="small">Pick a company above to see its tax summary.</div>');
+          $('tx-add').style.display = 'none';
+          return;
+        }
+        if (r.status === 422) {
+          var said422 = serverDetail(r);
+          both('<div class="small err">The server would not read this tax summary.' +
+               (said422 ? ' The server said: “' + esc(said422) + '”.' : '') + '</div>');
+          $('tx-add').style.display = 'none';
+          return;
+        }
         if (r.status === 403) {
           var said = serverDetail(r);
           both('<div class="small">Tax figures are sensitive financial records. <b>Ask the account owner for financial access</b> to see them.' +
@@ -294,7 +320,7 @@
       $('tx-scope').textContent = (s.entity_codes && s.entity_codes.length)
         ? 'Companies: ' + s.entity_codes.map(function(c){ return ENTS[c] || c; }).join(', ')
         : NO_ACCESS;
-      renderDue(s.property_tax);
+      renderDue(s.property_tax, s.year != null ? s.year : year);
       renderWriteOffs(s);
     });
   }
@@ -345,6 +371,7 @@
       var eh = '<option value="">—</option>';
       ents.data.forEach(function(e){ ENTS[e.code] = e.name || e.code; eh += '<option value="' + esc(e.code) + '">' + esc(e.name || e.code) + '</option>'; });
       $('tx-b-ent').innerHTML = eh;
+      $('tx-ent').innerHTML = eh.replace('<option value="">—</option>', '<option value="">All companies you can see</option>');
     } else if (ents.status === 403) {
       $('tx-scope').textContent = NO_ACCESS + ' ' + ASK_OWNER;
     }
