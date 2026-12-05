@@ -96,7 +96,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/watchlist",
+        "summary": "watchlist"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/watchlist/artifact/index.html",
@@ -269,8 +271,8 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "json_file",
-        "source": "./data/DEALCHECK_PORTFOLIO.json"
+        "type": "fl_api",
+        "source": "portfolio"
       },
       "status_rules": "snapshot",
       "drilldown": "./layers/deal-analyzer/artifact/index.html",
@@ -287,7 +289,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/properties",
+        "summary": "properties"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/property-file/artifact/index.html",
@@ -313,7 +317,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/goals/progress",
+        "summary": "goals"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/goals-growth/artifact/index.html",
@@ -339,7 +345,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/deadlines",
+        "summary": "deadlines"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/calendar/artifact/index.html",
@@ -366,7 +374,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/dashboard/scoped",
+        "summary": "dashboard"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/financials/artifact/index.html",
@@ -391,7 +401,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/portfolio-facts",
+        "summary": "portfolio_facts"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/portfolio-facts/artifact/index.html",
@@ -417,7 +429,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/payables/summary",
+        "summary": "payables"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/vendors-payables/artifact/index.html",
@@ -468,7 +482,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/taxes/summary",
+        "summary": "taxes"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/taxes/artifact/index.html",
@@ -494,7 +510,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/insurance",
+        "summary": "insurance"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/insurance/artifact/index.html",
@@ -520,7 +538,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/reserves/summary",
+        "summary": "reserves"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/reserves-capex/artifact/index.html",
@@ -651,7 +671,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/reno-projects",
+        "summary": "reno"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/build-renovate/artifact/index.html",
@@ -677,7 +699,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/legal-matters",
+        "summary": "legal"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/legal/artifact/index.html",
@@ -756,7 +780,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/work-orders",
+        "summary": "work_orders"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/maintenance/artifact/index.html",
@@ -782,7 +808,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/listings",
+        "summary": "listings"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/website-it/artifact/index.html",
@@ -808,7 +836,11 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/team",
+        "summary": "count",
+        "noun": "person",
+        "nouns": "people"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/team-access/artifact/index.html",
@@ -834,7 +866,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/connections/status",
+        "summary": "connections"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/connections/artifact/index.html",
@@ -860,7 +894,11 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/entities",
+        "summary": "count",
+        "noun": "company",
+        "nouns": "companies"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/entities/artifact/index.html",
@@ -912,7 +950,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/rent-roll",
+        "summary": "rent_roll"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/rent-roll/artifact/index.html",
@@ -938,7 +978,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/applicants",
+        "summary": "applicants"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/tenant-screening/artifact/index.html",
@@ -964,7 +1006,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/compliance",
+        "summary": "compliance"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/compliance/artifact/index.html",
@@ -990,7 +1034,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/connections/status",
+        "summary": "documents"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/document-navigator/artifact/index.html",
@@ -1015,7 +1061,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/documents?category=construction",
+        "summary": "count",
+        "noun": "construction file"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/construction-files/artifact/index.html",
@@ -1064,7 +1113,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/connections/status",
+        "summary": "switches"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/system-requirements/artifact/index.html",
@@ -1089,7 +1140,11 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=personal_info",
+        "summary": "count",
+        "noun": "saved entry",
+        "nouns": "saved entries"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/personal-information/artifact/index.html",
@@ -1114,7 +1169,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=bank_account",
+        "summary": "count",
+        "noun": "bank account"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/accounts-banking/artifact/index.html",
@@ -1139,7 +1197,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=loan",
+        "summary": "count",
+        "noun": "loan"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/loans-lenders/artifact/index.html",
@@ -1165,7 +1226,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/admin-records?kind=vendor",
+        "summary": "count",
+        "noun": "vendor"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/vendors-professionals/artifact/index.html",
@@ -1216,7 +1280,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/business-plans",
+        "summary": "plans"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/business-plan/artifact/index.html",
@@ -1242,7 +1308,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/punch-tasks",
+        "summary": "punch"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/punch-list/artifact/index.html",
@@ -1341,7 +1409,10 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/recurring",
+        "summary": "count",
+        "noun": "recurring item"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/recurring/artifact/index.html",
@@ -1367,7 +1438,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/feedback/summary",
+        "summary": "feedback"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/feedback/artifact/index.html",
