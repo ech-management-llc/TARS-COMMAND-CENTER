@@ -54,6 +54,7 @@ const ASSETS = [
   './shared/fl-coach-companion.js',
   './shared/fl-deals-list.js',
   './shared/fl-labels.js',
+  './shared/fl-lender-packet.js',
   './shared/fl-linked-docs.js',
   './shared/fl-records-tile.js',
   './shared/fl-rent-roll.js',
