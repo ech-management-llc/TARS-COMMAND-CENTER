@@ -307,7 +307,8 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     ok(!!t && /Everything checked is working/.test(t.textContent), 'all parts ok -> working: ' + JSON.stringify(t && t.textContent));
     ok(t && !t.querySelector('.spark'), 'no sparkline drawn');
     const v = b.win.TCC.systemRollup().rows.map((r) => r.id + ':' + r.state);
-    eq(v, ['db:ok', 'agent:ok', 'plaid:ok', 'transactions:ok', 'figures:ok'], 'the rows come from the server check and the figures read');
+    eq(v, ['db:ok', 'agent:ok', 'plaid:ok', 'transactions:ok', 'google:off', 'text_tars:off', 'documents:ok', 'team:ok', 'switches:off', 'figures:ok'],
+      'the rows are the System screen rows from the server check, plus the figures read');
 
     const sick = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, {
       '/api/connections/status': Object.assign({}, CONN_OK, { agent: { checked: true, reachable: false } }),
@@ -319,13 +320,7 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     const off = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': { __status: 502 } })) }, OWNER));
     ok(/Server check/.test(off.home.querySelector('[data-tile="system"]').textContent), 'the server check failing is named');
 
-    // the committed market snapshots are judged by their own date
-    const old = { rows: [] };
-    b.win.TCC.STATE.data.reventure = { scraped_at: '2020-01-01T00:00:00Z', counties: {} };
-    const rows = b.win.TCC.systemRollup().rows;
-    const snap = rows.find((r) => r.id === 'reventure');
-    ok(snap && snap.state === 'attention' && /2020/.test(snap.note), 'an old market snapshot needs attention: ' + JSON.stringify(snap));
-    eq(b.win.TCC.systemVerdict(Object.assign(old, { signedOut: false, rows })).badge, 'HEADS UP', 'and the roll-up says so');
+    // (the committed market snapshots are not part of the System roll-up: section 10)
   }
 
   section('8. FINANCIAL HEALTH names rules and freshness; PORTFOLIO reads properties and facts');
@@ -370,6 +365,99 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     const f2 = asks403;
     g2.win.renderHome(); await settle(20);
     eq(asks403, f2, 'a 403 is cached the same way');
+  }
+
+  section('10. fix round 1 (C-1, C-2): the System tile agrees with the System screen');
+  {
+    const ov = require(path.join(ROOT, 'shared/fl-api-overview.js'));
+    const TONE = { rr: 'ATTENTION', ry: 'HEADS UP', rg: 'WORKING', '': 'UNKNOWN' };
+    const probe = Object.assign({}, CONN_OK, {
+      plaid: Object.assign({}, CONN_OK.plaid, { env: 'sandbox' }),
+      text_tars: { available: true, entitled: true, configured: false },
+      google: { available: false, state: 'error' },
+      transactions: { available: false, state: 'needs_update' } });
+    const payloads = {
+      healthy: CONN_OK,
+      reviewer_probe: probe,
+      plaid_hidden: Object.assign({}, CONN_OK, { plaid: { available: true, visible: false } }),
+      no_bank: Object.assign({}, CONN_OK, { plaid: { available: true, visible: true, env: 'production', items: [], needs_review: 0 } }),
+      team_hidden: Object.assign({}, CONN_OK, { team: { available: true, visible: false } }),
+      docs_failed: Object.assign({}, CONN_OK, { documents: { available: false, state: 'error' } }),
+      db_down: Object.assign({}, CONN_OK, { db: { ok: false } }),
+      old_tx: Object.assign({}, CONN_OK, { transactions: { available: true, latest_date: day(-30) } }),
+      host_missing: Object.assign({}, CONN_OK, { host: { stripe_mode: 'live', anthropic_key_set: false, mail_key_set: true } }),
+      mail_on: Object.assign({}, CONN_OK, { mail_sender: { configured: true, sending_on: true } }),
+    };
+    for (const name of Object.keys(payloads)) {
+      const d = payloads[name];
+      const b = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': d })) }, OWNER));
+      ok(!b.win.flOverview, name + ': the board page does not load fl-api-overview.js (the tile builds its own rows)');
+      const now = new Date();
+      const r = b.win.TCC.systemRollup(now);
+      const tile = r.rows.filter((x) => x.id !== 'figures').map((x) => x.id + ':' + x.state);
+      const screen = ov.systemRows(JSON.parse(JSON.stringify(d)), now).map((x) => x.id + ':' + x.state);
+      eq(tile, screen, name + ': the tile\'s rows are the System screen\'s rows');
+      eq(b.win.TCC.systemVerdict(r).badge, TONE[ov.systemOverall(ov.systemRows(JSON.parse(JSON.stringify(d)), now)).tone],
+        name + ': the tile\'s verdict is the System screen\'s verdict');
+    }
+    // the reviewer's probe: never green
+    const pb = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': probe })) }, OWNER));
+    const pt = tileText(pb, 'system') || '';
+    ok(!/Everything checked is working/.test(pt) && /Needs attention/.test(pt) && /Bank links/.test(pt) && /Text-TARS line/.test(pt),
+      'Plaid test mode and Text-TARS not set up need attention on the tile: ' + JSON.stringify(pt));
+    ok(/2 parts can’t be checked/.test(pt), 'Google and bank activity that answered "unavailable" are counted as can\'t check');
+    // C-2: the committed market snapshots do not set the System badge (the System screen has no such row)
+    const b = await makeBoard(Object.assign({ api: answerFrom(DATA) }, OWNER));
+    b.win.TCC.STATE.data.reventure = { scraped_at: '2020-01-01T00:00:00Z', counties: {} };
+    b.win.TCC.STATE.data.census = { scraped_at: '2020-01-01T00:00:00Z' };
+    const rows = b.win.TCC.systemRollup().rows;
+    ok(!rows.some((x) => x.id === 'reventure' || x.id === 'census'), 'no market-snapshot row in the System roll-up');
+    eq(b.win.TCC.systemVerdict(b.win.TCC.systemRollup()).badge, 'WORKING', 'old market snapshots leave a healthy System green');
+  }
+
+  section('11. fix round 1 (C-3): a refused account keeps its card answers for the TTL');
+  {
+    const table = Object.assign({}, DATA, { '/api/dashboard/scoped': { __status: 403, data: { detail: 'no' } } });
+    const b = await makeBoard(Object.assign({ api: answerFrom(table) }, OWNER));
+    const punch = () => b.calls.filter((c) => c === 'GET /api/punch-tasks').length;
+    const dash = () => b.calls.filter((c) => c === 'GET /api/dashboard/scoped').length;
+    eq(punch(), 1, 'the punch card was read once at start');
+    const d0 = dash();
+    for (let i = 0; i < 3; i++) { b.win.recheckAccess(); await settle(30); await new Promise((r) => setTimeout(r, 60)); await settle(30); }
+    eq(punch(), 1, 'three access re-checks (tab focus, tile close, Esc) did not read the punch card again inside the TTL');
+    ok(dash() > d0, 'the refused figures were still asked again (the refusal may have been lifted)');
+    eq(cardLine(b, 'punch-list'), '2 open · 1 high · 1 overdue', 'the card kept its line (no flash back to "Checking…")');
+  }
+
+  section('12. fix round 1 (C-4): the Team card counts only active people');
+  {
+    const b = await makeBoard({});
+    const F = b.win.TCC.cardFigures;
+    const team = REGISTRY.layers.find((l) => l.id === 'team-access');
+    eq(team.data.summary, 'team', 'the Team card uses the team figure');
+    eq(F.team([{ active: true, status: 'active' }, { active: false }, { status: 'disabled' }, { active: true }], team).text,
+      '2 people · 2 removed', 'removed or disabled accounts are not counted as people');
+    eq(F.team([{ active: true }], team).text, '1 person', 'one person');
+    eq(F.team([{ active: false }], team).text, 'No people yet · 1 removed', 'only removed accounts');
+    ok(F.team({ odd: 1 }, team) === null, 'the wrong shape is null');
+    const owner = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/team': DATA['/api/team'].concat([{ id: 'u-3', email: 'gone@example.test', active: false, status: 'disabled' }]) })) }, OWNER));
+    eq(cardLine(owner, 'team-access'), '2 people · 1 removed', 'the drawn card leaves the removed account out');
+  }
+
+  section('13. fix round 1 (S-1): a company taken away drops the card answers');
+  {
+    let codes = ['RIVERGATE_HOLD', 'RIVERGATE_TWO'];
+    const meAnswer = () => ({ ok: true, status: 200, data: { role: 'user', entity_codes: codes.slice() } });
+    const b = await makeBoard(Object.assign({ api: answerFrom(DATA) }, OWNER));
+    b.win.flMe = { read: () => Promise.resolve(meAnswer()) };
+    const punch = () => b.calls.filter((c) => c === 'GET /api/punch-tasks').length;
+    b.win.recheckAccess(); await settle(30); await new Promise((r) => setTimeout(r, 60)); await settle(30);
+    const n0 = punch();
+    b.win.recheckAccess(); await settle(30); await new Promise((r) => setTimeout(r, 60)); await settle(30);
+    eq(punch(), n0, 'the same companies: no new card read');
+    codes = ['RIVERGATE_HOLD'];   // the owner took one company away; the access kind stays 'has'
+    b.win.recheckAccess(); await settle(30); await new Promise((r) => setTimeout(r, 60)); await settle(30);
+    eq(punch(), n0 + 1, 'a company taken away: the card answers are read again');
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

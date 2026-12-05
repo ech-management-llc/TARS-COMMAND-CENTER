@@ -1951,16 +1951,68 @@ function tileWrap(l, inner, linkable){
   return '<button type="button" class="'+cls+'"'+tileOpen(l)+'>'+inner+'</button>';
 }
 
-/* SYSTEM — a real roll-up (W2-41). The server's own check (GET /api/connections/status: the
-   database, the assistant service, bank links and activity, Google, Text-TARS, documents, team),
-   the Capital-Rules read, and the age of the committed market snapshots. Worst state wins; a part
-   nobody could check is named as such and never counted as working. No sparkline: there is no
-   series behind this tile to draw. */
-const SNAPSHOT_STALE_DAYS = 90;
+/* SYSTEM — a real roll-up (W2-41). The same rows as the System screen it opens
+   (layers/system: shared/fl-api-overview.js systemRows, from GET /api/connections/status), plus
+   the Capital-Rules read. Worst state wins; a part nobody could check (a section that answered
+   "unavailable", or one shown only to the owner) is named as such and never counted as working;
+   an optional part that is simply not turned on counts for nothing. The board page does not load
+   fl-api-overview.js, so sysScreenRows below mirrors its states exactly (tests/w2_41_home_cards
+   compares the two on the same payloads); when a page does load it, its own rows are used. The
+   committed market snapshots are not part of it: the System screen has no such row (the Market
+   tiles date their own snapshots). No sparkline: there is no series behind this tile to draw. */
+const SYS_STALE_BANK_DAYS = 7;   // = fl-api-overview.js STALE_BANK_DAYS
 function sysRow(id, name, state, note){ return { id, name, state, note: note || '' }; }
-function snapshotDays(ts, now){
-  const t = ts ? new Date(ts).getTime() : NaN;
-  return isNaN(t) ? null : Math.floor(((now || new Date()).getTime() - t) / 86400000);
+function sysDaysSince(iso, now){   // = fl-api-overview.js daysSince: a bare date is that day, local time
+  if (!iso) return null;
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? new Date(String(iso) + 'T00:00:00') : new Date(String(iso));
+  return isNaN(d.getTime()) ? null : Math.floor((now.getTime() - d.getTime()) / 86400000);
+}
+function sysUnreadable(sec){ return sec === null || sec === undefined || sec.available === false; }
+const SYS_HOST_KEYS = ['anthropic_key_set', 'mail_key_set', 'stripe_webhook_secret_set', 'twilio_platform_set',
+  'sms_encryption_key_set', 'sms_signing_key_set', 'google_oauth_set', 'signup_code_set', 'github_app_set'];
+function sysHostState(h){   // = fl-api-overview.js hostRow's state
+  let read = 0, missing = 0;
+  if (h.stripe_mode === 'none'){ read++; missing++; }
+  else if (h.stripe_mode === 'live' || h.stripe_mode === 'test' || h.stripe_mode === 'unknown') read++;
+  SYS_HOST_KEYS.forEach(k => { if (h[k] === true) read++; else if (h[k] === false){ read++; missing++; } });
+  if (!read) return 'unknown';
+  return (missing || h.stripe_mode === 'unknown') ? 'attention' : 'ok';
+}
+// The System screen's rows (states and names) for one GET /api/connections/status answer.
+function sysScreenRows(s, now){
+  s = s || {};
+  const rows = [];
+  const db = s.db, ag = s.agent;
+  rows.push(sysRow('db', 'Foundation Layer database', db && db.ok === true ? 'ok' : db && db.ok === false ? 'down' : 'unknown'));
+  rows.push(sysRow('agent', 'AI assistant service', !ag || !ag.checked ? 'unknown' : ag.reachable ? 'ok' : 'down'));
+  const pl = s.plaid;
+  let plState;
+  if (sysUnreadable(pl) || !pl.visible) plState = 'unknown';
+  else {
+    const items = Array.isArray(pl.items) ? pl.items : [];
+    if (!items.length) plState = 'attention';
+    else plState = (cNum(pl.needs_review) && pl.needs_review) || (pl.env && pl.env !== 'production') ? 'attention' : 'ok';
+  }
+  rows.push(sysRow('plaid', 'Bank links', plState));
+  const tx = s.transactions;
+  if (sysUnreadable(tx)) rows.push(sysRow('transactions', 'Bank activity', 'unknown'));
+  else {
+    const age = sysDaysSince(tx.latest_date, now);
+    rows.push(sysRow('transactions', 'Bank activity', age === null || age > SYS_STALE_BANK_DAYS ? 'attention' : 'ok'));
+  }
+  const g = s.google;
+  rows.push(sysRow('google', 'Email and calendar (Google)', sysUnreadable(g) ? 'unknown' : g.connected ? 'ok' : 'off'));
+  const t = s.text_tars;
+  rows.push(sysRow('text_tars', 'Text-TARS line', sysUnreadable(t) ? 'unknown' : !t.entitled ? 'off' : !t.configured ? 'attention' : 'ok'));
+  const d = s.documents;
+  rows.push(sysRow('documents', 'Documents', sysUnreadable(d) ? 'unknown' : (cNum(d.count) && d.count) ? 'ok' : 'off'));
+  const tm = s.team;
+  rows.push(sysRow('team', 'Team', sysUnreadable(tm) || !tm.visible ? 'unknown' : 'ok'));
+  const m = s.mail_sender;
+  if (m) rows.push(sysRow('mail', 'Email from the board', m.configured && m.sending_on ? 'ok' : 'off'));
+  if (s.switches && typeof s.switches === 'object') rows.push(sysRow('switches', 'Features waiting to be turned on', 'off'));
+  if (s.host) rows.push(sysRow('host', 'Platform keys', sysHostState(s.host)));
+  return rows;
 }
 function systemRollup(now){
   now = now || new Date();
@@ -1968,23 +2020,8 @@ function systemRollup(now){
   if (!cardSignedIn()) return { signedOut: true, rows };
   const st = cardState(CONN_ROUTE);
   if (st.status === 'ok' && st.data && typeof st.data === 'object'){
-    const d = st.data;
-    if (window.flOverview && flOverview.systemRows){   // the System screen's own rows, when the page has them
-      flOverview.systemRows(d, now).forEach(r => rows.push(sysRow(r.id, r.name, r.state, r.note)));
-    } else {
-      const db = d.db, ag = d.agent;
-      rows.push(sysRow('db', 'Foundation Layer database', db && db.ok === true ? 'ok' : db && db.ok === false ? 'down' : 'unknown'));
-      rows.push(sysRow('agent', 'AI assistant service', !ag || !ag.checked ? 'unknown' : ag.reachable ? 'ok' : 'down'));
-      const pl = d.plaid;
-      if (pl && pl.available !== false && pl.visible && Array.isArray(pl.items)){
-        rows.push(sysRow('plaid', 'Bank links', !pl.items.length || pl.needs_review ? 'attention' : 'ok'));
-      }
-      const tx = d.transactions;
-      if (tx && tx.available !== false){
-        const age = tx.latest_date ? snapshotDays(tx.latest_date, now) : null;
-        rows.push(sysRow('transactions', 'Bank activity', age === null || age > 7 ? 'attention' : 'ok'));
-      }
-    }
+    const screen = (window.flOverview && flOverview.systemRows) ? flOverview.systemRows(st.data, now) : sysScreenRows(st.data, now);
+    screen.forEach(r => rows.push(sysRow(r.id, r.name, r.state, r.note)));
   } else if (st.status === 'pending'){
     rows.push(sysRow('server', 'Server check', 'pending'));
   } else {
@@ -1993,15 +2030,6 @@ function systemRollup(now){
   // the Capital-Rules figures: a refusal is an answer (the source is up) but it is not a green
   const fl = STATE.status.fl;
   rows.push(sysRow('figures', 'Financial figures', fl === 'ok' ? 'ok' : fl === 'down' ? 'down' : fl === 'refused' ? 'unknown' : 'pending'));
-  // the committed market snapshots, by their own date
-  [['reventure', 'Market snapshot (Reventure)'], ['census', 'Market snapshot (Census)']].forEach(([k, name]) => {
-    const snap = STATE.data[k];
-    if (!snap) return;   // not loaded (yet): the Market tiles say so themselves
-    const ts = snap.scraped_at || snap.generated_at;
-    const age = snapshotDays(ts, now);
-    rows.push(sysRow(k, name, age === null ? 'unknown' : age > SNAPSHOT_STALE_DAYS ? 'attention' : 'ok',
-      age === null ? 'no date on the snapshot' : 'from ' + niceDay(String(ts))));
-  });
   return { signedOut: false, rows };
 }
 function systemVerdict(r){
@@ -2306,6 +2334,15 @@ const CARD_FIGURES = {
     const one = (l.data && l.data.noun) || 'item', many = (l.data && l.data.nouns) || one + 's';
     return cLine([rows.length ? cPlural(rows.length, one, many) : 'No ' + many + ' yet']);
   },
+  // GET /api/team: the people on the team. A removed (disabled) account is still listed by the
+  // server but is not a person on the team (team.py _is_disabled: status 'disabled' or active false)
+  team(rows){
+    if (!Array.isArray(rows)) return null;
+    const off = r => r.status === 'disabled' || r.active === false;
+    const gone = rows.filter(r => r && off(r)).length;
+    const n = rows.filter(r => r && !off(r)).length;
+    return cLine([n ? cPlural(n, 'person', 'people') : 'No people yet', gone ? gone + ' removed' : '']);
+  },
   // GET /api/punch-tasks
   punch(rows, l, today){
     if (!Array.isArray(rows)) return null;
@@ -2546,11 +2583,13 @@ function paintCardFigure(l){
 // "Healthy" computed before a revoke never lands after the refusal that followed it (TD-266 DE-4).
 let figuresSeq = 0;
 let fetchAllRuns = 0;
-function fetchAll(){
-  // Home-card answers are forgotten on every later run (the access fact changed, or REFRESH): an
-  // answer read for the person before must not stay on a card after a revoke. The first run is
-  // the board's start, when the cards' first reads are already on their way.
-  if (fetchAllRuns++ > 0){ resetCardReads(); refreshDataTiles(); }
+function fetchAll(opts){
+  // Home-card answers are forgotten on every later run (the access fact changed, REFRESH, a token
+  // came back): an answer read for the person before must not stay on a card after a revoke. The
+  // first run is the board's start, when the cards' first reads are already on their way. The one
+  // exception is recheckAccess asking the refused figures again with nothing about the access
+  // changed ({keepCards:true}): the card answers stand for their TTL (W2-41 fix round 1, C-3).
+  if (fetchAllRuns++ > 0 && !(opts && opts.keepCards)){ resetCardReads(); refreshDataTiles(); }
   // FL API
   const flUrl = (STATE.tenant.data_sources && STATE.tenant.data_sources.fl_api);
   if (flUrl && window.flApi && flApi.call){
@@ -2714,16 +2753,28 @@ function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; STATE.openLay
 // runs. The late answer, if it ever comes, lands only while no newer read has been asked (checkNewOperator). TD-266 DE-1.
 const ACCESS_CHECK_MS = 15000;
 let accessCheck = null, accessAgain = false;
+// What the person may see, as one string: the access kind, the role, and the companies granted (a member's
+// /api/me entity_codes). A company taken away leaves the kind at 'has' but changes this (W2-41 fix round 1, S-1).
+function accessSignature(){
+  const a = STATE.user && STATE.user.access;
+  const codes = a && Array.isArray(a.entity_codes) ? a.entity_codes.map(String).sort().join(',') : '';
+  return [STATE.accessKind, STATE.role, STATE.serverRole, codes].join('|');
+}
 function recheckAccess(){   // every caller is wired by startApp() or lives on the board, so the board has started
   if (accessCheck){ accessAgain = true; return; }
+  const was = STATE.accessKind, sigWas = accessSignature();
   if (window.flAccess && flAccess.forget) flAccess.forget();   // (also forgets the /api/me answer, shared/fl-access.js)
-  loadRole();                                                  // the server role is read again with the access fact
-  const was = STATE.accessKind;
-  const check = Promise.resolve(checkNewOperator()).catch(() => {});
+  const role = Promise.resolve(loadRole()).catch(() => {});    // the server role is read again with the access fact
+  const check = Promise.all([role, Promise.resolve(checkNewOperator()).catch(() => {})]);
   accessCheck = Promise.race([check, new Promise(res => setTimeout(res, ACCESS_CHECK_MS))]).then(() => {
     accessCheck = null;
-    // the figures follow: a grant or a revoke changes what Financial Health may say, and a refusal may have been lifted
-    if (was !== undefined && (STATE.accessKind !== was || STATE.status.fl === 'refused')) fetchAll();
+    // the figures follow: a grant or a revoke (of the kind, the role or one company) changes what Financial Health
+    // and the home cards may say, so every answer is asked again; a refusal with nothing changed may have been lifted,
+    // so the figures are asked again and the card answers stand for their TTL
+    if (was !== undefined){
+      if (accessSignature() !== sigWas) fetchAll();
+      else if (STATE.status.fl === 'refused') fetchAll({ keepCards: true });
+    }
     if (accessAgain){ accessAgain = false; recheckAccess(); }
   });
 }

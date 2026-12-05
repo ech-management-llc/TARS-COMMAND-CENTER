@@ -838,9 +838,7 @@
       "data": {
         "type": "fl_summary",
         "route": "/api/team",
-        "summary": "count",
-        "noun": "person",
-        "nouns": "people"
+        "summary": "team"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/team-access/artifact/index.html",
