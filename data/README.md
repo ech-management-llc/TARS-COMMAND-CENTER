@@ -15,7 +15,7 @@ Until that pipeline ships, these files are absent and each tile shows
 |------|------|-------|
 | `REVENTURE_LATEST.json`      | Reventure — Market      | cap rate + vacancy by county |
 | `CENSUS_VACANCY_LATEST.json` | Census — Rental Vacancy | gross rental vacancy, ACS 5-yr |
-| `DEALCHECK_PORTFOLIO.json`   | DealCheck — Portfolio   | ECH portfolio properties |
+| `DEALCHECK_PORTFOLIO.json`   | DealCheck — Portfolio   | the account's portfolio properties |
 
 ## Behavior
 

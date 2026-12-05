@@ -233,6 +233,8 @@ async function main() {
     eq(w.rec.creates.length, 1, 'one company was created');
     eq(w.rec.creates[0] && w.rec.creates[0].code, 'RIV_HOLD', 'with the corrected code, cleaned to the code shape');
     eq(w.rec.creates[0] && w.rec.creates[0].name, 'Rivergate Holdings LLC', 'and the typed name');
+    // PG4: no bank is asked here, so it is sent blank (left out, the server would fill in its own default)
+    eq(w.rec.creates[0] && w.rec.creates[0].primary_bank, '', 'and no guessed bank (primary_bank sent blank)');
 
     // a correction cleared goes back to the suggested code
     const w2 = makeWorld();

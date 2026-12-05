@@ -32,6 +32,9 @@
   .ta-sub{font-size:12px;color:var(--mut);margin-top:6px;line-height:1.5}
   .ta-mg-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
   .ta-foot li{margin:2px 0}
+  .ta-mine li{margin:4px 0;line-height:1.5}
+  .ta-big{font-size:15px;font-weight:800;margin:4px 0}
+  .ta-link{min-width:260px;flex:1}
 </style>
 </head>
 <body>
@@ -39,19 +42,19 @@
   <div class="art-head">👥 Team &amp; Access</div>
 
   <div class="preview-banner" id="ta-banner">
-    <b>Who is in this company, what each person can see, what they are cleared for, and what changed.</b>
-    Everything here is a <b>live read</b> of the Foundation Layer backend; every button talks to the server and the
-    server decides. Company access is <b>per person</b>, owners included — an owner is not automatically shown every
-    company. <span id="ta-banner-rec"></span>
+    <b>Who is on this account, which companies each person can see, what they are cleared for, and what changed.</b>
+    Everything here comes straight from the Foundation Layer server, and the server decides every change. Company
+    access is given <b>person by person</b>, owners included: an owner is not automatically shown every company.
+    <span id="ta-banner-rec"></span>
   </div>
 
-  <!-- one honest state when the roster cannot be shown (sign-in · member · no tenant · outage) -->
+  <!-- one honest state when the roster cannot be shown (sign-in · a member's own access · no account · outage) -->
   <div class="card" id="ta-state" style="display:none"></div>
 
   <div id="ta-live" style="display:none">
     <div class="card flush" data-view-section="roster">
       <div class="section-label" style="padding:10px 12px 0;display:flex;justify-content:space-between;align-items:center">
-        <span>WHO IS IN THIS COMPANY</span>
+        <span>WHO IS ON THIS ACCOUNT</span>
         <button type="button" class="btn sm" id="ta-refresh">Refresh</button>
       </div>
       <div class="ta-msg" id="ta-roster-note" role="status" style="padding:0 12px"></div>
@@ -59,7 +62,7 @@
         <thead><tr><th scope="col">PERSON</th><th scope="col">ROLE</th><th scope="col">STATUS</th><th scope="col">COMPANIES THEY CAN SEE</th><th scope="col">CLEARED FOR</th><th scope="col"></th></tr></thead>
         <tbody id="ta-roster"><tr><td colspan="6" class="muted small">Loading the roster…</td></tr></tbody>
       </table>
-      <div class="small dim" style="padding:8px 12px">Role and status are the server's words. <b>view</b> = can see the company's records · <b>edit</b> = can change them. Owners hold every clearance implicitly; a <b>user</b> holds only what is granted here. A disabled person stays on the roster so they can be added back.</div>
+      <div class="small dim" style="padding:8px 12px"><b>view</b> = can see a company's records · <b>edit</b> = can also change them. Owners hold every clearance automatically; a <b>member</b> holds only what is given here. A removed person stays on the list (marked disabled) so they can be added back.</div>
     </div>
 
     <div class="card" id="ta-manage" style="display:none" data-view-section="manage"></div>
@@ -67,6 +70,8 @@
     <div class="card" data-view-section="add">
       <div class="section-label">ADD A PERSON</div>
       <div class="ta-form">
+        <div class="ta-field"><label class="ta-lab" for="ta-add-name">Name (optional)</label>
+          <input class="ta-in" id="ta-add-name" type="text" autocomplete="off" maxlength="200" placeholder="e.g. Sam Rivers"></div>
         <div class="ta-field"><label class="ta-lab" for="ta-add-email">Email</label>
           <input class="ta-in" id="ta-add-email" type="email" autocomplete="off" placeholder="name@company.com — required"></div>
         <div class="ta-field"><label class="ta-lab" for="ta-add-level">Access level for the companies below</label>
@@ -75,7 +80,7 @@
         <div class="ta-field full"><label class="ta-lab" for="ta-add-code">A company not listed above — type its code</label>
           <input class="ta-in short" id="ta-add-code" autocomplete="off" placeholder="e.g. a code you were given"></div>
       </div>
-      <div class="ta-sub">No invitation email is sent by this system. A new person signs in at the Command Center sign-in page with <b>Forgot password?</b> and this address. An existing person keeps signing in as before. A tenant owner cannot be added here — use <b>Manage</b> on their row instead.</div>
+      <div class="ta-sub">No invitation email is sent yet. After you add a new person, this page shows a link to send them: they open it and use <b>Forgot password?</b> with this address to set a password. Someone who already has an account keeps signing in as before. An owner of this account cannot be added here; use <b>Manage</b> on their row instead.</div>
       <div class="ta-row"><button type="button" class="btn primary" id="ta-add">Add person</button></div>
       <div class="ta-msg" id="ta-add-msg" role="status"></div>
     </div>
@@ -87,20 +92,20 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>/api/team</code> (roster) · <code>/api/team/{id}/entities</code> and <code>/capabilities</code> (access, grant, revoke) · <code>/api/team/invite</code> · <code>/api/team/{id}</code> (remove) · <code>/api/team/history</code> (the trail). Authorization is decided by the server on every call; this page only shows its answers.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Who can see what is decided by the Foundation Layer server on every request; this page only shows its answers.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>
 (function(){
   'use strict';
-  // a REAL escaper, byte-identical to the shell's TCC.esc (app.js) — never a pass-through (TD-239).
+  // a REAL escaper, the same five characters as the shell's esc (app.js) — never a pass-through (TD-239).
   // Every value from the API that reaches the DOM goes through it; attributes are ALWAYS double-quoted;
   // no API value is ever placed in a URL/scheme attribute or an inline handler.
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   // FastAPI/pydantic 422 detail -> one readable line (field: message); a string passes through. Any OTHER shape
   // (an object, a number, a body with no `detail`) is shown as its JSON, capped — never swallowed (round 2).
   function detail422(data){
@@ -117,7 +122,51 @@
     return '['+attr+'="'+x+'"]';
   }
   function $(id){ return document.getElementById(id); }
-  function serverSays(r){ var d = detail422(r && r.data); return d ? ' The server said: “'+esc(d)+'”' : ''; }
+  // The server's known refusals, in words an owner uses (W2-31 fix round 1, C-2): its details name tables,
+  // fields and roles ("user not found in your tenant", "full_name: Value error, …", "cannot modify the genesis
+  // account"). Each pattern is one sentence routes/team.py actually sends; only a detail matching none of them is
+  // shown as the server's own words (minus pydantic's "Value error, " prefix).
+  var PLAIN = [
+    [/user not found in your tenant/i, 'That person is not on this account any more (someone may have just removed them). Use Refresh.'],
+    [/entity_codes outside your tenant/i, 'That company is not on this account.'],
+    [/your account has no tenant yet/i, 'Your sign-in isn’t linked to an account yet.'],
+    [/that account has no tenant yet/i, 'That person’s sign-in isn’t linked to an account yet.'],
+    [/cannot modify the genesis account/i, 'That person is platform support; their access cannot be changed here.'],
+    [/cannot revoke an owner or genesis/i, 'An owner or platform support cannot be removed here.'],
+    [/cannot revoke your own entity access/i, 'You cannot take away your own access to a company — another owner must do it.'],
+    [/cannot revoke yourself/i, 'You cannot remove yourself.'],
+    [/account is disabled/i, 'That person has been removed from this account.'],
+    [/entity is inactive/i, 'That company is turned off — turn it back on in Entities first.'],
+    [/hold their capabilities implicitly/i, 'Owners and platform support already hold every clearance — nothing to give.'],
+    [/unknown capability/i, 'This server does not know that clearance.'],
+    [/tenant-owner —|is a tenant-owner/i, 'That person is an owner of this account.'],
+    [/only a tenant-owner or genesis/i, 'Only an owner of this account can do that.'],
+    [/genesis must specify tenant_id|tenant_id must be a UUID/i, 'Pick which account first.'],
+    [/already belongs to another account/i, 'That email belongs to someone on a different account.'],
+    [/email is already registered/i, 'That email is already registered.'],
+    [/could not create the invited account/i, 'The account could not be created.'],
+    [/full_name[\s\S]*control characters/i, 'The name has characters that are not allowed.'],
+    [/full_name[\s\S]*at most \d+ characters/i, 'The name is too long.'],
+    [/full_name must be text/i, 'The name could not be read.'],
+    [/valid email is required/i, 'Type a valid email address.'],
+    [/level must be one of/i, 'Pick view or edit.'],
+    [/entity_codes: at most/i, 'Too many companies at once.'],
+    [/blank code/i, 'One of the company codes was blank.'],
+    [/name at least one entity/i, 'Pick at least one company.'],
+    [/before: not a valid cursor|limit must be between/i, 'The page of history asked for was not valid.']
+  ];
+  function plainDetail(d){
+    if(!d) return '';
+    for(var i=0;i<PLAIN.length;i++){ if(PLAIN[i][0].test(d)) return PLAIN[i][1]; }
+    return '';
+  }
+  // one line for the server's detail, already escaped: the plain sentence, or the server's own words for an unknown one
+  function saidHtml(d){
+    if(!d) return '';
+    var p = plainDetail(d);
+    return p ? esc(p) : 'The server said: “'+esc(String(d).replace(/\bValue error, /g, ''))+'”';
+  }
+  function serverSays(r){ var s = saidHtml(detail422(r && r.data)); return s ? ' '+s : ''; }
   function notSignedIn(){ return !(window.flApi && flApi.authed && flApi.authed()); }
   function expired(){ return !!(window.flApi && flApi.authExpired && flApi.authExpired()); }
   // ONE classifier for a failed call, each cause its own sentence (TD-244 lesson). verb: 'read' | 'write'.
@@ -127,7 +176,7 @@
     var st = r ? r.status : 0;
     // a 401 the one reactive refresh could not repair, or a status 0 with the session gone, is a SESSION answer —
     // never "HTTP 401" or "HTTP 0" (round 2)
-    if(st === 401) return 'The server did not accept your sign-in (HTTP 401) — sign in to the Command Center again.'+serverSays(r);
+    if(st === 401) return 'The server did not accept your sign-in — sign in to the Command Center again.'+serverSays(r);
     if(st === 0){
       if(notSignedIn()) return expired() ? 'Your session expired — sign in to the Command Center again.' : 'Not signed in — sign in to the Command Center.';
       return verb === 'write'
@@ -135,17 +184,32 @@
         : 'The service did not answer — nothing was loaded.';
     }
     var lead = verb === 'read'
-      ? (st === 403 ? 'Not allowed.' : 'Could not load (HTTP '+st+').')
-      : (({400:'Not applied.',403:'Not allowed.',404:'Not found.',405:'Not available on this server.',409:'Refused.',422:'Rejected.'})[st] || ('HTTP '+st+'.'));
-    if(st >= 500) lead = 'HTTP '+st+' — the server failed; nothing is assumed.';
+      ? (st === 403 ? 'Not allowed.' : 'Could not load (error '+st+').')
+      : (({400:'Not applied.',403:'Not allowed.',404:'Not found.',405:'This server cannot do that yet.',409:'Refused.',422:'Not accepted.'})[st] || ('Not applied (error '+st+').'));
+    if(st >= 500) lead = 'The server had a problem (error '+st+') — nothing is assumed.';
     return lead + serverSays(r);
   }
   // the session is gone (fl-api cleared the token after a failed refresh): the page shows the sign-in state, not
   // stale rows with "HTTP 0" in them
   function sessionGone(r){ return !!r && (r.status === 401 || r.status === 0) && notSignedIn(); }
   function checkSession(){ if(notSignedIn()){ BUSY = false; boot(); return true; } return false; }
-  // a status for a cell: a real HTTP status, or "no answer" — never "HTTP 0" / "HTTP " (round 2)
-  function stLabel(st){ return st ? 'HTTP '+esc(st) : 'no answer'; }
+  // a status for a cell: an error number, or "no answer" — never "HTTP 0" / "HTTP " (round 2; W2-31 plain words)
+  function stLabel(st){ return st ? 'error '+esc(st) : 'no answer'; }
+  // the server's role names in words an owner uses (W2-31)
+  function roleWord(r){ return ({owner:'Owner', user:'Member', genesis:'Platform support', api_service:'Service account'})[r] || (r ? String(r) : '—'); }
+  // W2-31 calls that fl-api.js's flTeam does not carry yet: through the SHARED authed helper (flApi.callX), never a
+  // hand-rolled fetch. A later flTeam.me / flTeam.rename is used when present.
+  function teamMe(){ return (window.flTeam && flTeam.me) ? flTeam.me() : flApi.callX('GET', '/api/team/me'); }
+  function teamRename(id, name){
+    return (window.flTeam && flTeam.rename) ? flTeam.rename(id, name)
+      : flApi.callX('PATCH', '/api/team/' + encodeURIComponent(id), { full_name: name });
+  }
+  function teamInvite(email, codes, level, name){
+    if(!name) return flTeam.invite(email, codes, level);
+    return flApi.callX('POST', '/api/team/invite', { email: email, entity_codes: codes || [], level: level || 'view', full_name: name });
+  }
+  // the Command Center's own address, for the owner to send a new person (no invitation email yet — W5-08)
+  function signInLink(){ try { return new URL('../../../', location.href).href; } catch(e){ return ''; } }
 
   // ── state ──
   var ME = '', ROSTER = [], ACCESS = Object.create(null), NAMES = Object.create(null), MINE = [], SELECTED = null, BUSY = false;
@@ -264,13 +328,9 @@
       if(seq !== ROSTER_SEQ) return ROSTER_WAIT;   // a newer roster read (a post-write re-read) was issued after this one: it renders, not this
       if(r.ok && Array.isArray(r.data)){ takeRoster(r.data); return loadAll(); }
       if(r.ok){ showState('UNEXPECTED ANSWER', 'The roster did not come back as a list — nothing is shown.', true); return; }
-      if(r.status === 403){
-        showState('TEAM ACCESS IS MANAGED BY A TENANT OWNER',
-          'This screen shows nothing for your account — to see or change who has access, ask an owner.'+serverSays(r));
-        return;
-      }
+      if(r.status === 403){ showMine(); return; }   // not an owner: show what THIS person can see (W2-31)
       if(r.status === 409){
-        showState('NO COMPANY YET', 'Create your first company in <b>Entities</b> first; then people can be given access to it.'+serverSays(r));
+        showState('NOT LINKED TO AN ACCOUNT YET', big('Your sign-in isn’t linked to an account yet.', 'Ask the owner of this account to give you access.'));
         return;
       }
       // the session died while this read was out — whatever the answer says, a 5xx included: the sign-in state,
@@ -279,8 +339,62 @@
       // card with COULD NOT LOAD THE ROSTER until Retry)
       if(notSignedIn()){ boot(); return; }
       if(r.status === 401){ showState('SIGN-IN NOT ACCEPTED', fail(r,'read'), true); return; }   // token kept: Retry (round 4)
-      showState('COULD NOT LOAD THE ROSTER', fail(r,'read')+' <span class="muted">This screen is for a tenant owner of one company.</span>', true);
+      showState('COULD NOT LOAD YOUR TEAM', fail(r,'read'), true);
     });
+  }
+
+  // ── what you can see (W2-31): a member's own access, read from GET /api/team/me ──
+  function big(head, body){ return '<div class="ta-big">'+esc(head)+'</div><div>'+esc(body)+'</div>'; }
+  var MINE_SEQ = 0;                        // the newest own-access read; an older answer is dropped
+  function showMine(){
+    var seq = ++MINE_SEQ;
+    showState('WHAT YOU CAN SEE', '<span class="muted">Loading your access…</span>');
+    return teamMe().then(function(r){
+      if(seq !== MINE_SEQ) return;
+      if(notSignedIn()){ boot(); return; }
+      if(r.ok && r.data && typeof r.data === 'object' && !Array.isArray(r.data)){ renderMine(r.data); return; }
+      if(r.ok){ showState('WHAT YOU CAN SEE', 'Your access came back in an unexpected shape — nothing is shown.', true); return; }
+      if(r.status === 404 || r.status === 405){
+        showState('WHAT YOU CAN SEE', 'This server cannot show your own access yet. To see or change who has access, ask an owner of this account.');
+        return;
+      }
+      if(r.status === 401){ showState('SIGN-IN NOT ACCEPTED', fail(r,'read'), true); return; }
+      showState('WHAT YOU CAN SEE', 'Your access could not be loaded. '+fail(r,'read'), true);
+    });
+  }
+  function renderMine(d){
+    var ents = Array.isArray(d.entities) ? d.entities.filter(function(e){ return e && typeof e === 'object' && e.code != null; }) : null;
+    var cleared = Array.isArray(d.cleared_for) ? d.cleared_for : null;
+    var html = '';
+    if(!d.role){
+      showState('WHAT YOU CAN SEE', big('Your sign-in isn’t linked to an account yet.', 'Ask the owner of this account to give you access.'));
+      return;
+    }
+    if(d.sees_all) html += '<div>Your account sees every company (platform support).</div>';
+    else if(ents === null) html += '<div class="ta-warn">Your companies could not be read from the server’s answer.</div>';
+    else if(!ents.length) html += big('You don’t have access to any companies yet.', 'Ask the owner of this account to give you access.');
+    else {
+      html += '<div class="section-label" style="margin-top:4px">COMPANIES</div><ul class="ta-mine">'+ents.map(function(e){
+        var how = e.level === 'edit' ? 'see and change' : 'see';
+        // no company row was found for this code (active is null): its details are unknown, so access to a working
+        // company is not claimed (W2-31 fix round 1, C-3)
+        if(e.active == null) return '<li><b>'+esc(e.name || e.code)+'</b>'+(e.name ? ' <span class="small muted">'+esc(e.code)+'</span>' : '')+
+          ' — <span class="ta-warn">company details could not be found</span> <span class="small muted">(your access is listed as: '+how+')</span></li>';
+        return '<li><b>'+esc(e.name || e.code)+'</b>'+(e.name ? ' <span class="small muted">'+esc(e.code)+'</span>' : '')+' — '+
+          'you can '+how+' its records'+
+          (e.active === false ? ' <span class="tag b-gray">no longer active</span>' : '')+'</li>';
+      }).join('')+'</ul>';
+    }
+    html += '<div class="section-label" style="margin-top:10px">CLEARED FOR</div>';
+    if(cleared === null) html += '<div class="ta-warn">Your clearances could not be read from the server’s answer.</div>';
+    else {
+      var known = Object.create(null); CAPS.forEach(function(c){ known[c.key] = 1; });
+      html += '<ul class="ta-mine">'+CAPS.map(function(c){
+        return '<li>'+esc(c.label)+': '+(cleared.indexOf(c.key) >= 0 ? '<b>yes</b>' : 'no')+'</li>';
+      }).join('')+cleared.filter(function(k){ return !known[k]; }).map(function(k){ return '<li>'+esc(k)+': <b>yes</b></li>'; }).join('')+'</ul>';
+    }
+    html += '<div class="ta-sub">Signed in as '+esc(d.email || ME || '—')+' · '+esc(roleWord(d.role))+'. Only an owner of this account can change who sees what. If something is missing, ask the owner of this account.</div>';
+    showState('WHAT YOU CAN SEE', html);
   }
   function loadAll(){
     showLive();
@@ -355,14 +469,14 @@
   function levelPill(lv){ return '<span class="pill '+(lv==='edit'?'rg':'')+'">'+esc(lv)+'</span>'; }
   function companiesCell(a){
     if(!a) return '<span class="muted">loading…</span>';
-    if(a.sees_all) return '<span class="muted">every company (genesis)</span>';
+    if(a.sees_all) return '<span class="muted">every company (platform support)</span>';
     if(a.entities===null) return '<span class="ta-err">? ('+stLabel(a.est)+')</span>';
     if(!a.entities.length) return '<span class="muted">— none</span>';
     return a.entities.map(function(x){ return '<span class="ta-acc">'+esc(nameOf(x.code))+' '+levelPill(x.level)+'</span>'; }).join(' ');
   }
   function capsCell(a, p){
     if(!a) return '<span class="muted">loading…</span>';
-    if(a.implicit_all) return '<span class="muted">all — '+esc(p.role||'owner')+' (implicit)</span>';
+    if(a.implicit_all) return '<span class="muted">all — automatically, as '+esc(roleWord(p.role||'owner'))+'</span>';
     if(a.caps===null) return '<span class="ta-err">? ('+stLabel(a.cst)+')</span>';
     if(!a.caps.length) return '<span class="muted">— none</span>';
     return a.caps.map(function(k){ return '<span class="pill pp">'+esc(capLabel(k))+'</span>'; }).join(' ');
@@ -381,7 +495,7 @@
     var rows = ROSTER.map(function(p){
       var s = statusOf(p), you = !!(ME && String(p.email||'').toLowerCase()===ME);
       var person = (p.full_name ? '<b>'+esc(p.full_name)+'</b><br>' : '') + '<span class="small">'+esc(p.email||'—')+'</span>' + (you ? ' <span class="tag b-green">you</span>' : '');
-      return '<tr'+(SELECTED!==null && String(SELECTED)===String(p.id)?' class="ta-sel"':'')+'><td>'+person+'</td><td>'+esc(p.role||'—')+'</td>'+
+      return '<tr'+(SELECTED!==null && String(SELECTED)===String(p.id)?' class="ta-sel"':'')+'><td>'+person+'</td><td>'+esc(roleWord(p.role))+'</td>'+
         '<td><span class="tag '+s.cls+'">'+esc(s.txt)+'</span></td><td>'+companiesCell(ACCESS[p.id])+'</td><td>'+capsCell(ACCESS[p.id], p)+'</td>'+
         '<td><button type="button" class="btn sm" data-manage="'+esc(p.id)+'"'+manageState(p)+'>Manage</button></td></tr>';
     }).join('');
@@ -416,6 +530,13 @@
     var held = Object.create(null); (a.entities||[]).forEach(function(x){ held[x.code]=x.level; });
     var codes = pickerCodes();
     var dis = BUSY ? ' disabled' : '';
+    // a name being typed survives a re-render for the same person (Add person's re-read rebuilds this card)
+    var typed = $('ta-mg-name');
+    var nameVal = (typed && typed.getAttribute('data-for') === String(p.id) && typed.value !== typed.getAttribute('data-orig')) ? typed.value : (p.full_name || '');
+    var nameHtml = p.role === 'genesis' ? '' :
+      '<div class="section-label" style="margin-top:12px">NAME</div>'+
+      '<div class="ta-row"><input class="ta-in short" id="ta-mg-name" autocomplete="off" maxlength="200" placeholder="their name" data-for="'+esc(p.id)+'" data-orig="'+esc(p.full_name||'')+'" value="'+esc(nameVal)+'"'+dis+'> <button type="button" class="btn sm" id="ta-mg-rename"'+dis+'>Save name</button></div>'+
+      '<div class="ta-sub">Shown on this page in place of the email. Leave it blank and save to remove the name.</div>';
     var rows = codes.map(function(code){
       var lv = held[code];
       return '<tr><td>'+esc(nameOf(code))+'</td><td>'+(lv ? levelPill(lv) : '<span class="muted">no access</span>')+'</td><td class="ta-actions">'+
@@ -424,33 +545,34 @@
         (lv ? '<button type="button" class="btn sm ta-danger" data-revoke="'+esc(code)+'"'+dis+'>Revoke</button>' : '')+'</td></tr>';
     }).join('');
     var compHtml = a.sees_all
-      ? '<div class="small muted">This account sees every company (genesis) — nothing to grant.</div>'
-      : (a.entities===null ? '<div class="small ta-err">Access could not be loaded (HTTP '+esc(a.est)+'). Reload.</div>' : '') +
+      ? '<div class="small muted">This account sees every company (platform support) — nothing to give.</div>'
+      : (a.entities===null ? '<div class="small ta-err">Access could not be loaded ('+stLabel(a.est)+'). Use Refresh.</div>' : '') +
         '<table><thead><tr><th scope="col">COMPANY</th><th scope="col">ACCESS</th><th scope="col"></th></tr></thead><tbody>'+
         (rows || '<tr><td colspan="3" class="muted small">No companies are listed yet — type a code below.</td></tr>')+'</tbody></table>'+
         '<div class="ta-sub">Companies you cannot see yourself are not listed — type the code.'+(p.role==='owner' ? ' For an owner, <b>view</b> still allows creating records in that company; <b>edit</b> is needed to change the company itself.' : '')+'</div>'+
         '<div class="ta-row"><input class="ta-in short" id="ta-mg-code" autocomplete="off" placeholder="company code"'+dis+'> <select class="ta-in short" id="ta-mg-level"'+dis+'><option value="view">view</option><option value="edit">edit</option></select> <button type="button" class="btn sm" id="ta-mg-grant-typed"'+dis+'>Grant by code</button></div>';
     var capHtml;
-    if(a.implicit_all) capHtml = '<div class="small muted">Holds every clearance implicitly ('+esc(p.role||'owner')+') — nothing to grant.</div>';
-    else if(a.caps===null) capHtml = '<div class="small ta-err">Clearances could not be loaded (HTTP '+esc(a.cst)+'). Reload.</div>';
+    if(a.implicit_all) capHtml = '<div class="small muted">Holds every clearance automatically, as '+esc(roleWord(p.role||'owner'))+' — nothing to give.</div>';
+    else if(a.caps===null) capHtml = '<div class="small ta-err">Clearances could not be loaded ('+stLabel(a.cst)+'). Use Refresh.</div>';
     else {
       var known = Object.create(null); CAPS.forEach(function(c){ known[c.key]=1; });
       var extra = (a.caps||[]).filter(function(k){ return !known[k]; });
       capHtml = '<table><thead><tr><th scope="col">CLEARANCE</th><th scope="col">HELD</th><th scope="col"></th></tr></thead><tbody>'+
         CAPS.map(function(c){ var has = (a.caps||[]).indexOf(c.key)>=0;
-          return '<tr><td>'+esc(c.label)+' <span class="small muted">'+esc(c.key)+'</span></td><td>'+(has?'<span class="pill pp">yes</span>':'<span class="muted">no</span>')+'</td><td class="ta-actions">'+
+          return '<tr><td>'+esc(c.label)+'</td><td>'+(has?'<span class="pill pp">yes</span>':'<span class="muted">no</span>')+'</td><td class="ta-actions">'+
             (has ? '<button type="button" class="btn sm ta-danger" data-cap-revoke="'+esc(c.key)+'"'+dis+'>Remove</button>' : '<button type="button" class="btn sm" data-cap-grant="'+esc(c.key)+'"'+dis+'>Grant</button>')+'</td></tr>'; }).join('')+
         extra.map(function(k){ return '<tr><td>'+esc(k)+' <span class="small muted">(not named on this page)</span></td><td><span class="pill pp">yes</span></td><td class="ta-actions"><button type="button" class="btn sm ta-danger" data-cap-revoke="'+esc(k)+'"'+dis+'>Remove</button></td></tr>'; }).join('')+
         '</tbody></table>';
     }
     host.style.display='';
     host.innerHTML =
-      '<div class="ta-mg-head"><div class="section-label" style="margin:0">MANAGE — '+esc(p.full_name||p.email||p.id)+(p.full_name?' <span class="small muted">'+esc(p.email||'')+'</span>':'')+' <span class="tag '+statusOf(p).cls+'">'+esc(statusOf(p).txt)+'</span> <span class="small muted">'+esc(p.role||'')+'</span></div>'+
+      '<div class="ta-mg-head"><div class="section-label" style="margin:0">MANAGE — '+esc(p.full_name||p.email||p.id)+(p.full_name?' <span class="small muted">'+esc(p.email||'')+'</span>':'')+' <span class="tag '+statusOf(p).cls+'">'+esc(statusOf(p).txt)+'</span> <span class="small muted">'+esc(roleWord(p.role))+'</span></div>'+
       '<button type="button" class="btn sm" id="ta-mg-close">Close</button></div>'+
+      nameHtml+
       '<div class="section-label" style="margin-top:12px">COMPANIES</div>'+compHtml+
       '<div class="section-label" style="margin-top:14px">CLEARANCES</div>'+capHtml+
       '<div class="section-label" style="margin-top:14px">REMOVE</div>'+
-      '<div class="ta-row"><button type="button" class="btn sm ta-danger" id="ta-mg-remove"'+dis+'>Remove from this company</button><span class="small muted">disables their account and drops every grant and clearance; they can be added back later with the form below</span></div>'+
+      '<div class="ta-row"><button type="button" class="btn sm ta-danger" id="ta-mg-remove"'+dis+'>Remove from this account</button><span class="small muted">turns off their sign-in and takes away every company and clearance; they can be added back later with the form below</span></div>'+
       '<div class="ta-msg" id="ta-mg-msg" role="status">'+LAST_MSG+'</div>';
   }
   // The Manage card is REBUILT after every write (to show the stored access), which also rebuilds the message
@@ -503,6 +625,7 @@
       return doGrant(p, code, lv);
     }
     if(t.id === 'ta-mg-remove') return doRemove(p);
+    if(t.id === 'ta-mg-rename') return doRename(p, ($('ta-mg-name') || {}).value);
     if(t.hasAttribute('data-grant')) return doGrant(p, t.getAttribute('data-grant'), t.getAttribute('data-level'));
     if(t.hasAttribute('data-revoke')) return doRevoke(p, t.getAttribute('data-revoke'));
     if(t.hasAttribute('data-cap-grant')) return doCapGrant(p, t.getAttribute('data-cap-grant'));
@@ -568,10 +691,30 @@
       return settle(p, r, function(){ return afterWrite(p.id); });
     });
   }
+  // W2-31: save (or clear) a person's name — the same write discipline as every Manage-card change (setBusy → the
+  // server's answer → re-read the roster, where the name lives → settle releases the controls)
+  function doRename(p, raw){
+    var name = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if(name.length > 200){ say('<span class="ta-err">A name can be at most 200 characters.</span>'); return; }
+    if(name === (p.full_name || '')){ say('<span class="muted">'+who(p)+' already has that name — nothing changed.</span>'); return; }
+    var label = esc(p.email || p.id);
+    setBusy(true); say('<span class="muted">Saving the name for '+label+'…</span>');
+    var reread = function(){ return reloadRoster(p.id).then(function(){ if(!notSignedIn()) loadHistory(null); }); };
+    teamRename(p.id, name || null).then(function(r){
+      if(sessionGone(r)) return settle(p, r);
+      if(!r.ok){ say('<span class="ta-err">'+label+': '+fail(r,'write')+'</span>'); return settle(p, r, r.status===0 ? reread : null); }
+      var d = r.data || {};
+      say(d.renamed === true
+        ? (d.full_name ? '<span class="ta-ok">✓ Name saved for '+label+': <b>'+esc(d.full_name)+'</b>.</span>' : '<span class="ta-ok">✓ Name removed for '+label+'.</span>')
+        : (d.renamed === false ? '<span class="muted">'+label+' already had that name — nothing changed.</span>'
+          : '<span class="ta-warn">'+label+': accepted — reloading to show what is stored.</span>'));
+      return settle(p, r, reread);
+    });
+  }
   function doRemove(p){
     // a native confirm (the Entities tile's precedent for a destructive action): a second click can never land
     // on the same control, and the person's email is in the question
-    var q = 'Remove '+(p.email||p.id)+' from this company?\n\nTheir account is disabled and every grant and clearance is dropped. You can add them back later.';
+    var q = 'Remove '+(p.email||p.id)+' from this account?\n\nTheir sign-in is turned off and every company and clearance is taken away. You can add them back later.';
     if(!window.confirm(q)){ say('<span class="muted">'+who(p)+' was not removed.</span>'); return; }
     setBusy(true); say('<span class="muted">Removing '+who(p)+'…</span>');
     var reread = function(){ return reloadRoster(p.id).then(function(){ if(!notSignedIn()) loadHistory(null); }); };
@@ -621,22 +764,28 @@
   $('ta-add').addEventListener('click', function(){
     var btn = $('ta-add'), msg = $('ta-add-msg');
     var email = ($('ta-add-email').value||'').trim(), level = $('ta-add-level').value;
+    var name = (($('ta-add-name') || {}).value || '').replace(/\s+/g, ' ').trim();
     var codes = []; $('ta-add-codes').querySelectorAll('input[type=checkbox]').forEach(function(c){ if(c.checked) codes.push(c.value); });
     var typed = ($('ta-add-code').value||'').trim(); if(typed && codes.indexOf(typed)<0) codes.push(typed);
     if(!email){ msg.innerHTML = '<span class="ta-err">An email is required.</span>'; return; }
+    if(name.length > 200){ msg.innerHTML = '<span class="ta-err">A name can be at most 200 characters.</span>'; return; }
     // whether this address may never have set a password: not on the roster, or still 'invited' (nothing marks an
     // invitee active except being added again, so an 'invited' person may or may not have signed in)
     var prior = null; ROSTER.forEach(function(p){ if(String(p.email||'').toLowerCase() === email.toLowerCase()) prior = p; });
     var maybeNoPassword = !prior || prior.status === 'invited';
-    var pwHint = ' If they have not set a password yet, they use <b>Forgot password?</b> on the Command Center sign-in page with this address — no invitation email is sent by this system.';
+    var pwHint = ' If they have not set a password yet, send them the link below: they open it and use <b>Forgot password?</b> with this address. No invitation email is sent yet.';
     btn.disabled = true; msg.innerHTML = '<span class="muted">Adding…</span>';
     SENT_ADD = 'adding '+esc(email); WROTE = '';   // the Add form's write starts here (see WROTE)
-    flTeam.invite(email, codes, level).then(function(r){
+    teamInvite(email, codes, level, name).then(function(r){
       btn.disabled = false; SENT_ADD = '';
       if(sessionGone(r)){ msg.innerHTML = '<span class="ta-err">'+fail(r,'write')+'</span>'; wroteUnanswered(r, 'adding '+esc(email)); BUSY = false; boot(); return; }
       if(!r.ok){
-        var hint = (r.status===409 && /tenant-owner/.test(detail422(r.data)||'')) ? ' Use <b>Manage</b> on that person\'s row instead.' : '';
-        msg.innerHTML = '<span class="ta-err">'+fail(r,'write')+'</span>'+hint; wroteAnswered('adding '+esc(email)+': '+msg.innerHTML, r);
+        // an owner's email: the server's sentence names an API route; the page says it in plain words instead
+        var ownerEmail = r.status===409 && /tenant-owner/.test(detail422(r.data)||'');
+        msg.innerHTML = ownerEmail
+          ? '<span class="ta-err">Refused. That person is an owner of this account.</span> Use <b>Manage</b> on their row to give them companies.'
+          : '<span class="ta-err">'+fail(r,'write')+'</span>';
+        wroteAnswered('adding '+esc(email)+': '+msg.innerHTML, r);
         if(checkSession()) return;   // the sign-in card is up and said this change got no answer: repaint it with the answer (TD-259 R5B-1)
         if(r.status===0){ reloadRoster().then(function(){ if(!notSignedIn()) loadHistory(null); }); }
         return;
@@ -645,18 +794,36 @@
       var res = Array.isArray(d.results) ? d.results.filter(function(g){ return g && typeof g === 'object'; }) : null;
       var changedAny = res ? res.some(function(g){ return g.result !== 'unchanged'; }) : null;
       var line;
-      if(acc==='created') line = '<span class="ta-ok">✓ Account created for '+e+'.</span> No invitation email is sent by this system — tell them to open the Command Center sign-in page and use <b>Forgot password?</b> with this address to set a password.';
+      if(acc==='created') line = '<span class="ta-ok">✓ Account created for '+e+'.</span> No invitation email is sent yet — send them the link below: they open it and use <b>Forgot password?</b> with this address to set a password.';
       else if(acc==='reactivated') line = '<span class="ta-ok">✓ '+e+'\'s account is active again.</span>'+(maybeNoPassword ? pwHint : ' They sign in as before.');
       else if(acc==='existing') line = '<span class="ta-ok">✓ '+e+' already had an account</span> — '+(changedAny === false ? 'nothing changed.' : 'access updated.')+(maybeNoPassword ? pwHint : ' They sign in as before.');
       else line = '<span class="ta-ok">✓ Added '+e+'.</span> <span class="ta-warn">(this server build does not report whether the account was created or already existed)</span>'+(maybeNoPassword ? pwHint : '');
       if(res && res.length) line += ' ' + res.map(function(g){ return esc(nameOf(g.code))+': '+esc(g.result==='unchanged' ? 'already '+g.level : g.result+' ('+g.level+')'); }).join(' · ');
       else if(!res) line += codes.length ? ' <span class="muted">Companies sent: '+esc(codes.map(nameOf).join(', '))+' ('+esc(level)+').</span>' : ' <span class="muted">No company was included.</span>';
       else if(!codes.length) line += ' <span class="muted">No company was included.</span>';
+      if(name){
+        if(d.full_name_set === true) line += ' <span class="muted">Name saved: <b>'+esc(name)+'</b>.</span>';
+        else if(acc && acc !== 'created') line += ' <span class="muted">Their name was not changed (they already had an account) — use <b>Manage</b> on their row to rename them.</span>';
+        else line += ' <span class="ta-warn">The name was not saved by this server — use <b>Manage</b> on their row to set it.</span>';
+      }
+      var link = (acc === 'created' || maybeNoPassword) ? signInLink() : '';
+      if(link) line += '<div class="ta-row"><input class="ta-in ta-link" id="ta-add-link" readonly value="'+esc(link)+'" aria-label="Link to send"> <button type="button" class="btn sm" id="ta-add-copy">Copy link</button></div>';
       msg.innerHTML = line; wroteAnswered(line, r);
-      $('ta-add-email').value=''; $('ta-add-code').value=''; $('ta-add-codes').querySelectorAll('input[type=checkbox]').forEach(function(c){ c.checked=false; });
+      $('ta-add-name').value=''; $('ta-add-email').value=''; $('ta-add-code').value=''; $('ta-add-codes').querySelectorAll('input[type=checkbox]').forEach(function(c){ c.checked=false; });
       if(checkSession()) return;   // the sign-in card is up: repaint it with the answer; nothing is re-read on a dead session (TD-259 R5B-1)
       reloadRoster().then(function(){ if(!notSignedIn()) loadHistory(null); });
     });
+  });
+
+  // the link row's Copy button (the row is rebuilt with each answer, so the listener sits on the message slot)
+  $('ta-add-msg').addEventListener('click', function(ev){
+    var b = ev.target.closest('#ta-add-copy'); if(!b) return;
+    var inp = $('ta-add-link'); if(!inp) return;
+    var done = function(){ b.textContent = 'Copied'; }, manual = function(){ if(inp.select) inp.select(); b.textContent = 'Select and copy'; };
+    try {
+      if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(inp.value).then(done, manual); }
+      else manual();
+    } catch(e){ manual(); }
   });
 
   // ── history ──
@@ -677,7 +844,7 @@
           HIST.next_before = r.data.next_before || null; HIST.older_err = '';
         } else {
           HIST.older_err = 'Older entries could not be loaded ('+(r.ok ? 'unexpected answer' : stLabel(r.status))+
-            (detail422(r.data) ? ' — '+detail422(r.data) : '')+') — the list above is complete only down to its last row. Load older tries again.';
+            (detail422(r.data) ? ' — '+(plainDetail(detail422(r.data)) || detail422(r.data)) : '')+') — the list above is complete only down to its last row. Load older tries again.';
         }
         renderHistory(); return;
       }
@@ -720,13 +887,16 @@
         return has('capability') ? 'clearance removed: <b>'+esc(capLabel(d.capability))+'</b>' : none;
       case 'TEAM_INVITE':
         if(!has('account') && !Array.isArray(d.entity_codes)) return none;
-        return 'added to the company — account '+esc(d.account||'(not recorded)')+(d.previous_status?' (was '+esc(d.previous_status)+')':'')+
+        return 'added to the account'+(has('full_name')?' as <b>'+esc(d.full_name)+'</b>':'')+' — '+esc(({created:'new account', reactivated:'account turned back on', existing:'existing account'})[d.account] || d.account || 'account (not recorded)')+(d.previous_status?' (was '+esc(d.previous_status)+')':'')+
           (Array.isArray(d.entity_codes)&&d.entity_codes.length?' · '+esc(d.entity_codes.map(nameOf).join(', '))+(d.level?' ('+esc(d.level)+')':''):'');
       case 'TEAM_REVOKE_USER':
-        if(!Array.isArray(d.dropped)) return 'removed from the company'+(d.account_disabled===true?' · account disabled':'')+' <span class="muted">— the grants dropped were not recorded</span>';
+        if(!Array.isArray(d.dropped)) return 'removed from the account'+(d.account_disabled===true?' · sign-in turned off':'')+' <span class="muted">— what was taken away was not recorded</span>';
         var dr = d.dropped.filter(function(x){ return x && typeof x === 'object'; }), bad = d.dropped.length - dr.length;
-        return 'removed from the company — '+dr.length+' grant'+(dr.length===1?'':'s')+' dropped'+(dr.length?': '+esc(dr.map(function(x){ return (x.scope_type==='capability'?capLabel(x.scope_key):nameOf(x.scope_key))+(x.level&&x.scope_type!=='capability'?' ('+x.level+')':''); }).join(', ')):'')+
-          (bad ? ' <span class="ta-warn">(+'+bad+' unreadable)</span>' : '')+(d.account_disabled===true?' · account disabled':'');
+        return 'removed from the account — '+dr.length+' access item'+(dr.length===1?'':'s')+' taken away'+(dr.length?': '+esc(dr.map(function(x){ return (x.scope_type==='capability'?capLabel(x.scope_key):nameOf(x.scope_key))+(x.level&&x.scope_type!=='capability'?' ('+x.level+')':''); }).join(', ')):'')+
+          (bad ? ' <span class="ta-warn">(+'+bad+' unreadable)</span>' : '')+(d.account_disabled===true?' · sign-in turned off':'');
+      case 'TEAM_RENAME':   // W2-31: recorded today, shown here once the server's history carries it
+        var nn = has('full_name') ? d.full_name : ((d.after && typeof d.after === 'object') ? d.after.full_name : null);
+        return nn ? 'name set to <b>'+esc(nn)+'</b>' : 'name changed';
       default:
         return '<span class="muted">'+esc(act)+'</span>';   // never hidden: an unknown action is shown by name
     }
@@ -736,7 +906,7 @@
     var box = $('ta-history'), foot = $('ta-history-foot');
     if(HIST.status === 200){
       if(!HIST.events.length){
-        box.innerHTML = '<div class="small muted">No team changes recorded yet for this company'+(HIST.covers.length?' <span class="dim">(history covers: '+esc(HIST.covers.join(', '))+')</span>':'')+'.</div>';
+        box.innerHTML = '<div class="small muted">No team changes recorded yet for this account.</div>';
       } else {
         box.innerHTML = '<table class="ta-hist"><thead><tr><th scope="col">WHEN</th><th scope="col">WHO</th><th scope="col">WHAT</th><th scope="col">FOR WHOM</th></tr></thead><tbody>'+
           HIST.events.map(function(ev){
@@ -744,7 +914,7 @@
             var w = ev.actor_email ? esc(ev.actor_email) : '<span class="muted">(no email on record)</span>';
             if(ev.actor_channel) w += ' <span class="tag b-gray">via '+esc(ev.actor_channel)+'</span>';
             var fw = ev.target_email ? esc(ev.target_email) : '<span class="muted">—</span>';
-            return '<tr><td class="ta-when">'+fmtWhen(ev.at)+'</td><td>'+w+'</td><td>'+whatOf(ev)+'</td><td>'+fw+(ev.target_role?' <span class="small muted">'+esc(ev.target_role)+'</span>':'')+'</td></tr>';
+            return '<tr><td class="ta-when">'+fmtWhen(ev.at)+'</td><td>'+w+'</td><td>'+whatOf(ev)+'</td><td>'+fw+(ev.target_role?' <span class="small muted">'+esc(roleWord(ev.target_role))+'</span>':'')+'</td></tr>';
           }).join('')+'</tbody></table>'+
           (HIST.older_err ? '<div class="small ta-err" style="margin-top:6px">'+esc(HIST.older_err)+'</div>' : '')+
           (HIST.has_more && HIST.next_before ? '<div class="ta-row"><button type="button" class="btn sm" id="ta-older">Load older</button></div>' : '');
@@ -758,22 +928,26 @@
     if(HIST.status === 405 || HIST.status === 404){
       // the server that predates the history route DOES record grants, revokes and clearance changes (TD-254);
       // only invitations and removals go unrecorded there (round 2: the first wording said none were)
-      box.innerHTML = '<div class="small"><span class="ta-warn">THIS SERVER CANNOT SHOW THE HISTORY YET.</span> Grants, revokes and clearance changes you make now are recorded and will appear here once the server update is deployed; people added or removed now will not be.'+(HIST.detail?' <span class="muted">(HTTP '+esc(HIST.status)+': '+esc(HIST.detail)+')</span>':'')+'</div>';
+      box.innerHTML = '<div class="small"><span class="ta-warn">THIS SERVER CANNOT SHOW THE HISTORY YET.</span> Companies and clearances you give or take away now are recorded and will appear here once the server is updated; people added or removed now will not be.</div>';
     } else if(HIST.status === 403){
-      box.innerHTML = '<div class="small"><span class="ta-err">History is managed by a tenant owner.</span>'+(HIST.detail?' The server said: “'+esc(HIST.detail)+'”':'')+'</div>';
+      box.innerHTML = '<div class="small"><span class="ta-err">Only an owner of this account can see the history.</span></div>';
     } else if(HIST.status === -1){
       box.innerHTML = '<div class="small ta-warn">History came back in an unexpected shape — this is not a complete record.'+histRetry()+'</div>';
     } else if(HIST.status === 0){
       box.innerHTML = '<div class="small ta-err">History could not be loaded (no answer) — this is not a complete record.'+histRetry()+'</div>';
     } else if(HIST.status !== null){
-      box.innerHTML = '<div class="small ta-err">History could not be loaded (HTTP '+esc(HIST.status)+(HIST.detail?' — '+esc(HIST.detail):'')+') — this is not a complete record.'+histRetry()+'</div>';
+      box.innerHTML = '<div class="small ta-err">History could not be loaded ('+stLabel(HIST.status)+(HIST.detail?' — '+esc(plainDetail(HIST.detail) || HIST.detail):'')+') — this is not a complete record.'+histRetry()+'</div>';
     }
     var hr = $('ta-hist-retry'); if(hr) hr.addEventListener('click', function(){ hr.disabled = true; loadHistory(null); });
   }
   function renderBanner(){
     var el = $('ta-banner-rec'); if(!el) return;
-    if(HIST.status === 200) el.innerHTML = 'Changes made here are <b>recorded in the history below</b>, with who made them.';
-    else if(HIST.status === 405 || HIST.status === 404) el.innerHTML = 'This server records grants, revokes and clearance changes but <b>not yet who was added or removed</b> — see the history card.';
+    // the full sentence only once the history carries name changes (`covers` lists TEAM_RENAME); until then a rename
+    // made on this page is not in that card, and the banner says so (W2-31 fix round 1, C-1)
+    if(HIST.status === 200) el.innerHTML = HIST.covers.indexOf('TEAM_RENAME') >= 0
+      ? 'Changes made here are <b>recorded in the history below</b>, with who made them.'
+      : 'Changes to companies, clearances and who is on the account are <b>recorded in the history below</b>, with who made them. Name changes are recorded too, but are not shown there yet.';
+    else if(HIST.status === 405 || HIST.status === 404) el.innerHTML = 'This server records changes to companies and clearances but <b>not yet who was added or removed</b> — see the history card.';
     else el.innerHTML = '';
   }
 

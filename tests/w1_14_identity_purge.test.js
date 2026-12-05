@@ -37,7 +37,9 @@ function section(t) { console.log(t); }
 const tick = () => new Promise(r => setImmediate(r));
 
 const TILES = ['deal-analyzer', 'deal-finder', 'deal-screener', 'compliance', 'build-renovate', 'inbox',
-  'lender-packet', 'sign', 'business-plan', 'entities'];
+  'lender-packet', 'sign', 'business-plan', 'entities',
+  // wave 2a fix round (B2, PG1, PG5, PG8): the tiles that still carried first-customer rows or examples
+  'sell-exit', 'taxes', 'rent-roll', 'calendar', 'accounts-banking', 'loans-lenders'];
 const ART = (t) => 'layers/' + t + '/artifact/index.html';
 
 // ── 1. purge guard ──────────────────────────────────────────────────
@@ -78,6 +80,7 @@ ok(!/[0-9a-f]{16}","[0-9a-f]{16}/.test(read('tests/w1_14_identity_purge.test.js'
 const SCANNED = TILES.map(ART)
   .concat(TILES.filter(t => exists('layers/' + t + '/learning/EMPLOYEE.md')).map(t => 'layers/' + t + '/learning/EMPLOYEE.md'))
   .concat(['config/tenant.json', 'shared/fl-tile-settings.js'])
+  .concat(['agents.js', 'shared/fl-text-tars.js', 'onboarding/index.html'])   // B2
   .concat(['STUB_CONNECTIONS', 'STUB_PERMITS', 'STUB_MATERIALS', 'STUB_DOCUMENTS', 'STUB_PROPERTIES',
     'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS', 'STUB_CAPITAL_PROFILES',
     'STUB_RENT_ROLL', 'STUB_DEADLINES', 'STUB_WORKORDERS', 'STUB_GOALS', 'STUB_INSURANCE', 'STUB_RECURRING'].map(f => 'data/' + f + '.json'));
@@ -139,7 +142,8 @@ const build = read(ART('build-renovate'));
 ok(!/sendEstimate\('est-[^']*',\s*\d/.test(build), 'Build & Renovate: no hard-coded budget sent to the Analyzer');
 ok(!/<input[^>]*\bvalue="/.test(build), 'Build & Renovate: no pre-filled property inputs');
 const plan = read(ART('business-plan'));
-ok(/st\.mode=\(m==='auto'\|\|m==='manual'\)\?m:'manual';/.test(plan), 'Business Plan: a new plan starts in Manual mode');
+const plansJs = read('shared/fl-api-plans.js');
+ok(/function emptyState\(\) \{ return \{ mode: 'manual', sections: \{\} \}; \}/.test(plansJs) && /FLPlanScreen\.mount\(\)/.test(plan), 'Business Plan: a new plan starts in Manual mode');
 ok(!/auto-synced \(sample\)/.test(plan), 'Business Plan: no canned "auto-synced" text');
 
 // ── 4. Entities error state (TD-242) ────────────────────────────────
@@ -250,6 +254,70 @@ async function mountSettings(storage, opts) {
   const everything = [conn.tars_line].concat(conn.applications);
   ok(everything.every(x => x.connected === false), 'nothing claims to be connected');
   ok(Object.keys(conn.tools).filter(k => k !== '_note').every(k => conn.tools[k].connected.length === 0), 'no tool claims to be connected');
+
+  // ── 8. wave 2a fix round: examples, guessed banks, canned owner rows, the boot file ──
+  // Structural only: the identifying words themselves are not written into this public test.
+  section('8. public examples are fictitious, no bank is guessed, no canned owner rows, no private file (B2, PG1, PG2, PG4, PG5, PG8)');
+  {
+    const PH = [
+      ['agents.js', /id="su-biz" placeholder="([^"]*)"/],
+      ['agents.js', /id="su-owner" placeholder="([^"]*)"/],
+      ['agents.js', /id="su-ents" rows="2" placeholder="([^"]*)"/],
+      ['onboarding/index.html', /id="ent_code" placeholder="([^"]*)"/],
+      ['onboarding/index.html', /id="ent_name" placeholder="([^"]*)"/],
+      ['onboarding/index.html', /id="bk_label" placeholder="([^"]*)"/],
+      ['onboarding/index.html', /id="ln_label" placeholder="([^"]*)"/],
+      ['layers/calendar/artifact/index.html', /id="cal_item" placeholder="([^"]*)"/],
+      ['layers/accounts-banking/artifact/index.html', /key: 'institution'[^}]*ph: '([^']*)'/],
+      ['layers/loans-lenders/artifact/index.html', /key: 'lender'[^}]*ph: '([^']*)'/],
+    ];
+    PH.forEach(function (x) {
+      const m = x[1].exec(read(x[0]));
+      ok(!!m && /rivergate/i.test(m[1]), x[0] + ': the example ' + JSON.stringify(m && m[1]) + ' is from the fictitious "Rivergate" set');
+    });
+    ok(/<input id="ent_bank"(?![^>]*\bvalue=)[^>]*>/.test(read('onboarding/index.html')), 'onboarding: the primary bank box is not pre-filled');
+    // PG4: the server fills in its own default bank when the field is missing, so a create that asks
+    // no bank sends it blank; no create path names a bank of its own
+    ok(/'\/api\/entities', \{ code: code, name: name, legal_form: 'LLC', primary_bank: '' \}/.test(read('app.js')), 'app.js: the first-company card sends primary_bank blank');
+    ok(/var payload=\{ code:code, name:name, legal_form:'LLC', primary_bank:'' \};/.test(read('agents.js')), 'agents.js: the setup walkthrough sends primary_bank blank');
+    ['app.js', 'agents.js', 'onboarding/index.html'].forEach(function (rel) {
+      const src = read(rel);
+      ok(!/primary_bank\s*:\s*'[^']+'/.test(src) && !/primary_bank\s*:[^,}\n]*\|\|\s*'[^']+'/.test(src),
+        rel + ': no create path names a bank of its own (neither as the value nor as a fallback)');
+    });
+    ok(!/Ask ECH /.test(read('shared/fl-text-tars.js')), 'Text-TARS: the switched-off words name the product, not the first customer');
+    // PG1: the Sell / Exit and Taxes tiles hold no table rows and no figures of their own
+    ['sell-exit', 'taxes'].forEach(function (t) {
+      const page = read(ART(t));
+      ok(!/<td>/.test(page), t + ': no hard-coded table rows');
+      ok(!/\$\s?\d/.test(page.replace(/<script[\s\S]*?<\/script>/g, '')), t + ': no dollar figures in the page');
+      ok(!/PREVIEW|illustrative|Sample data\./.test(page), t + ': no "sample data" preview figures');
+    });
+    ok(/id="rr-opacct">not connected yet</.test(read(ART('rent-roll'))), 'Rent Roll: the operating account says it is not connected (PG5)');
+    // PG2: the private boot file is not in the public repo, and no real-looking address is either
+    ok(!exists('TARS_BOOT_COMMAND.txt'), 'the private boot file is not in the public board repo');
+    const files = [];
+    (function walk(dir) {
+      fs.readdirSync(path.join(ROOT, dir)).forEach(function (n) {
+        if (n === '.git' || n === 'node_modules') return;
+        const rel = dir ? dir + '/' + n : n;
+        if (fs.statSync(path.join(ROOT, rel)).isDirectory()) walk(rel);
+        else if (/\.(js|html|json|md|txt|yml|yaml|css)$/i.test(n)) files.push(rel);
+      });
+    })('');
+    // the deploy workflow's own committer address is the owner's to decide (listed for him), so it is left out here
+    const SKIP = new Set(['.github/workflows/auto-deploy.yml']);
+    const EMAIL = /[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})\b/g;
+    const OK_DOMAIN = /(?:^|\.)(?:example|test|invalid|localhost)$|(?:^|\.)example\.(?:com|org|net)$|^rivergate\.|(?:^|\.)foundationlayerhq\.com$|^(?:company|yourcompany|acme)\.com$/i;
+    ok(!OK_DOMAIN.test('somebody.services') && OK_DOMAIN.test('rivergate.example'), 'the address check can fail (a real-looking domain is caught)');
+    const bad = [];
+    files.filter(f => !SKIP.has(f)).forEach(function (rel) {
+      const t = read(rel); let m;
+      EMAIL.lastIndex = 0;
+      while ((m = EMAIL.exec(t))) { if (!OK_DOMAIN.test(m[1])) bad.push(rel + ': ' + m[1]); }
+    });
+    eq(bad.join(' | '), '', 'no file carries an email address outside the placeholder and product domains');
+  }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

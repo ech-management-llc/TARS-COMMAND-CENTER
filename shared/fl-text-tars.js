@@ -7,6 +7,9 @@
      "not turned on yet, nothing was charged" and no server call.
    - Active -> wizard: (1) connect Twilio, (2) register team phones (each syncs the
      per-seat Stripe quantity), (3) test (talks to the same L0 advisor the texts reach).
+     Steps 1 and 2 ask the server through flApi.callX (W2-30), so a full list (409), a refusal
+     (403) and a server that does not answer each get their own plain words, and a registered
+     phone is shown by its last four digits only, the way the Connections screen shows it.
    - Honest fallbacks: signed out -> prompt sign-in; an endpoint returning null ->
      plain "not available / sign in" — never a fabricated subscription/seat state.
    Mount: FLTextTars.mount(elementOrId).
@@ -46,6 +49,79 @@
 
   function row(el, html) { var d = document.createElement('div'); d.innerHTML = html; el.appendChild(d); return d; }
 
+  // ── setup steps 1 and 2: status-carrying calls, plain words per answer (W2-30) ──
+  // Every call goes through the shared authed path (flApi.callX) and always resolves to
+  // { ok, status, data }: status 0 = no answer (server down, or the session is gone).
+  var NO_ANSWER = { ok: false, status: 0, data: null };
+  function api(method, path, body) {
+    var a = window.flApi;
+    if (!(a && typeof a.callX === 'function')) return Promise.resolve(NO_ANSWER);
+    try {
+      return Promise.resolve(a.callX(method, path, body)).then(
+        function (r) { return (r && typeof r === 'object') ? r : NO_ANSWER; },
+        function () { return NO_ANSWER; });
+    } catch (e) { return Promise.resolve(NO_ANSWER); }
+  }
+  function detail(r) { var d = r && r.data && r.data.detail; return typeof d === 'string' ? d : ''; }
+
+  // A phone is shown by its last four digits only (the Connections screen does the same).
+  function lastFour(p) {
+    var d = String(p == null ? '' : p).replace(/\D/g, '');
+    return d.length >= 4 ? d.slice(-4) : '';
+  }
+  function maskPhone(p) {
+    var end = lastFour(p);
+    return end ? 'Phone ending in ' + end : 'Phone (number hidden)';
+  }
+  // What is typed -> the +1 format the server matches texts against; null when it cannot be read.
+  // Same rule as the Connections screen, so one phone is never saved two ways.
+  function toE164(raw) {
+    var s = String(raw == null ? '' : raw).trim(), plus = s.charAt(0) === '+', d = s.replace(/\D/g, '');
+    if (!plus && d.length === 10) return '+1' + d;
+    if (!plus && d.length === 11 && d.charAt(0) === '1') return '+' + d;
+    if (plus && d.length >= 8 && d.length <= 15) return '+' + d;
+    return null;
+  }
+
+  var NOT_ACTIVE = 'Text-TARS is not active on this account';
+  function listProblem(r) {
+    if (r.status === 403) return 'Phones cannot be shown: ' + NOT_ACTIVE + '.';
+    if (r.status === 0) return 'No answer from the server, so the phone list could not be loaded. Try again.';
+    return 'The phone list could not be loaded just now (error ' + r.status + ').';
+  }
+  function addProblem(r) {
+    if (r.status === 409) return 'The list is full. Remove a phone before adding another.';
+    if (r.status === 403) return /tenant/i.test(detail(r))
+      ? 'That phone can only be added for someone on your own team.'
+      : 'Phones cannot be added: ' + NOT_ACTIVE + '.';
+    if (r.status === 422) return 'That phone number was not accepted. Check it and try again.';
+    if (r.status === 0) return 'No answer from the server, so the phone was not added. Try again.';
+    return 'The phone could not be added just now (error ' + r.status + ').';
+  }
+  function removeProblem(r) {
+    if (r.status === 403) return 'Phones cannot be removed: ' + NOT_ACTIVE + '.';
+    if (r.status === 0) return 'No answer from the server, so the phone was not removed. Try again.';
+    return 'The phone could not be removed just now (error ' + r.status + ').';
+  }
+  function twilioState(r) {
+    if (r.ok) {
+      var t = r.data || {}, end = lastFour(t.inbound_number);
+      if (!end) return t.token_set ? 'Token saved. No Twilio number saved yet.' : 'Not connected yet.';
+      return 'Connected: your number ending in ' + end + (t.token_set ? ' (token saved)' : ' (no token saved yet)');
+    }
+    if (r.status === 404) return 'Not connected yet.';
+    if (r.status === 403) return 'Twilio cannot be set up here: ' + NOT_ACTIVE + '.';
+    if (r.status === 0) return 'No answer from the server, so we cannot tell if Twilio is connected. Try again.';
+    return 'Twilio could not be checked just now (error ' + r.status + ').';
+  }
+  function twilioSaveProblem(r) {
+    if (r.status === 403) return 'Not saved: ' + NOT_ACTIVE + '.';
+    if (r.status === 503) return 'Not saved: the server is not set up to keep the token safely yet.';
+    if (r.status === 422) return 'Not saved: those details were not accepted. Check them and try again.';
+    if (r.status === 0) return 'No answer from the server, so nothing was saved. Try again.';
+    return 'Twilio could not be saved just now (error ' + r.status + '). Nothing was saved.';
+  }
+
   async function mount(target) {
     var el = typeof target === 'string' ? document.getElementById(target) : target;
     if (!el) return;
@@ -76,14 +152,14 @@
       if (window.FL_BILLING_LIVE !== true) {
         // switched off: ask the server nothing, charge nothing, say so plainly
         msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
-          + 'Ask ECH to turn it on for your account.';
+          + 'Ask Foundation Layer to turn it on for your account.';
         return;
       }
       var res = await window.flBilling.subscribe();
       var go = checkoutTarget(res, window);
       if (go) { window.location.href = go; return; }
       msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
-        + 'Ask ECH to turn it on for your account.';
+        + 'Ask Foundation Layer to turn it on for your account.';
     };
   }
 
@@ -105,46 +181,80 @@
       + '<input class="setup-mini-in" id="tt-num" placeholder="Your Twilio number (+1…)">'
       + '<button type="button" class="echip" id="tt-tw-save">Save Twilio config</button>'
       + '<span class="su-dim" id="tt-tw-msg"></span>';
-    window.flSms.getTelephony().then(function (t) {
-      if (t && t.inbound_number) el.querySelector('#tt-tw-msg').textContent =
-        'Connected: ' + t.inbound_number + (t.token_set ? ' (token set)' : '');
+    var msg = el.querySelector('#tt-tw-msg'), touched = false;
+    api('GET', '/api/sms/telephony').then(function (r) {
+      if (!touched) msg.textContent = twilioState(r);   // a save in progress keeps its own words
     });
     el.querySelector('#tt-tw-save').onclick = async function () {
-      var msg = el.querySelector('#tt-tw-msg'); msg.textContent = 'Saving…';
-      var res = await window.flSms.setTelephony({
-        twilio_account_sid: el.querySelector('#tt-sid').value.trim(),
-        twilio_auth_token: el.querySelector('#tt-tok').value.trim(),
-        inbound_number: el.querySelector('#tt-num').value.trim(),
-      });
-      msg.textContent = res ? 'Saved (token encrypted server-side).'
-        : 'Couldn’t save — check sign-in / that Text-TARS is active.';
-      if (res) el.querySelector('#tt-tok').value = '';   // never keep the token in the DOM
+      touched = true;
+      var sid = String(el.querySelector('#tt-sid').value || '').trim();
+      var tok = String(el.querySelector('#tt-tok').value || '').trim();
+      var rawNum = String(el.querySelector('#tt-num').value || '').trim();
+      if (!sid && !tok && !rawNum) { msg.textContent = 'Fill in at least one box, then save.'; return; }
+      // Only what was typed is sent: a box left empty keeps what is already saved (a blank sent
+      // to the server would wipe the saved Account SID or number).
+      var cfg = {};
+      if (sid) cfg.twilio_account_sid = sid;
+      if (tok) cfg.twilio_auth_token = tok;
+      if (rawNum) {
+        var num = toE164(rawNum);
+        if (!num) {
+          msg.textContent = 'Type your Twilio number in full with its area code, for example +1 and ten digits.';
+          return;
+        }
+        cfg.inbound_number = num;
+      }
+      msg.textContent = 'Saving…';
+      var r = await api('POST', '/api/sms/telephony', cfg);
+      if (!r.ok) { msg.textContent = twilioSaveProblem(r); return; }
+      el.querySelector('#tt-tok').value = '';   // never keep the token in the DOM
+      msg.textContent = 'Saved.' + (tok ? ' The token is stored encrypted and is not shown again.' : '');
     };
   }
 
   function renderNumbers(el) {
+    function say(t) { el.querySelector('#tt-nums-msg').textContent = t || ''; }
+    // The list shows each phone by its last four digits; the full number never reaches the page.
     function refresh() {
-      window.flSms.listNumbers().then(function (rows) {
-        var list = Array.isArray(rows) ? rows : [];
-        el.querySelector('#tt-list').innerHTML = list.length
+      return api('GET', '/api/sms/numbers').then(function (r) {
+        var box = el.querySelector('#tt-list');
+        if (!r.ok) { box.innerHTML = '<div class="su-dim">' + esc(listProblem(r)) + '</div>'; return; }
+        var list = Array.isArray(r.data) ? r.data : [];
+        box.innerHTML = list.length
           ? list.map(function (n) {
-              return '<div class="tt-num">' + esc(n.phone) + ' <span class="su-dim">'
-                + esc(n.label || '') + '</span> <button type="button" class="echip" data-id="'
-                + esc(n.id) + '">remove</button></div>'; }).join('')
+              return '<div class="tt-num">' + esc(maskPhone(n && n.phone)) + ' <span class="su-dim">'
+                + esc((n && n.label) || '') + '</span> <button type="button" class="echip" data-id="'
+                + esc(n && n.id) + '">remove</button></div>'; }).join('')
           : '<div class="su-dim">No phones registered yet.</div>';
         el.querySelectorAll('[data-id]').forEach(function (b) {
-          b.onclick = async function () { await window.flSms.removeNumber(b.getAttribute('data-id')); refresh(); };
+          b.onclick = function () { return removeNumber(b.getAttribute('data-id')); };
         });
       });
+    }
+    async function removeNumber(id) {
+      say('Removing…');
+      var r = await api('DELETE', '/api/sms/numbers/' + encodeURIComponent(id));
+      if (r.ok) say('Phone removed.');
+      else if (r.status === 404) say('That phone was already removed.');
+      else { say(removeProblem(r)); return; }           // not removed: the list stays as it is
+      await refresh();
     }
     el.innerHTML = '<input class="setup-mini-in" id="tt-phone" placeholder="Team phone (+1…)">'
       + '<input class="setup-mini-in" id="tt-label" placeholder="Label (e.g. Foreman)">'
       + '<button type="button" class="echip" id="tt-add">Register phone</button>'
-      + '<div class="su-dim">Each registered phone is one billed seat.</div><div id="tt-list"></div>';
+      + '<div class="su-dim">Each registered phone is one billed seat.</div>'
+      + '<div class="su-dim" id="tt-nums-msg"></div><div id="tt-list"></div>';
     el.querySelector('#tt-add').onclick = async function () {
-      var p = el.querySelector('#tt-phone').value.trim(); if (!p) return;
-      await window.flSms.addNumber({ phone: p, label: el.querySelector('#tt-label').value.trim(), scope: 'all' });
-      el.querySelector('#tt-phone').value = ''; el.querySelector('#tt-label').value = ''; refresh();
+      var raw = String(el.querySelector('#tt-phone').value || '').trim(); if (!raw) return;
+      var p = toE164(raw);
+      if (!p) { say('Type the full phone number with its area code, for example +1 and ten digits.'); return; }
+      var label = String(el.querySelector('#tt-label').value || '').trim();
+      say('Adding…');
+      var r = await api('POST', '/api/sms/numbers', { phone: p, label: label || null, scope: 'all' });
+      if (!r.ok) { say(addProblem(r)); return; }         // what was typed stays, to try again
+      el.querySelector('#tt-phone').value = ''; el.querySelector('#tt-label').value = '';
+      say('Phone added (ending in ' + p.slice(-4) + ').');
+      await refresh();
     };
     refresh();
   }

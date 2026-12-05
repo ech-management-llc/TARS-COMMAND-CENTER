@@ -29,31 +29,55 @@
   </div>
 
   <div class="card" data-view-section="roadmap">
-    <div class="section-label">YOUR FIRST-DEAL ROADMAP — you are on step 2</div>
+    <div class="section-label" id="rm-head">YOUR FIRST-DEAL ROADMAP</div>
     <table>
       <thead><tr><th>STEP</th><th>WHAT IT MEANS</th><th></th></tr></thead>
-      <tbody>
-        <tr><td>1 · Find</td><td>Get a property under contract</td><td><span class="tag b-green">done</span></td></tr>
-        <tr><td>2 · Analyze</td><td>Make sure the numbers work</td><td><span class="tag b-yellow">here</span></td></tr>
-        <tr><td>3 · Fund</td><td>Line up the loan</td><td><span class="tag b-gray">next</span></td></tr>
-        <tr><td>4 · Close</td><td>Sign and take ownership</td><td><span class="tag b-gray">—</span></td></tr>
-        <tr><td>5 · Fix</td><td>Renovate to rent-ready</td><td><span class="tag b-gray">—</span></td></tr>
-        <tr><td>6 · Lease</td><td>Get a paying tenant in</td><td><span class="tag b-gray">—</span></td></tr>
-      </tbody>
+      <tbody id="rm-body"></tbody>
     </table>
-    <div class="small dim" style="margin-top:6px">Roadmap step reads from your actual progress — a deal under contract marks step 1 done. Sample state.</div>
+    <div class="small dim" id="rm-basis" style="margin-top:6px"></div>
   </div>
 
   <div class="card" data-view-section="glossary">
     <div class="section-label">PLAIN-ENGLISH GLOSSARY — tap a term</div>
-    <div class="filt">
-      <button class="btn" id="term-cap-rate-btn" onclick="toggleTerm('cap-rate')">Cap rate</button>
-      <button class="btn" onclick="alert('ARV = After Repair Value — what the home is worth once you fix it up. You buy and borrow against this number.')">ARV</button>
-      <button class="btn" onclick="alert('DSCR = does the rent cover the mortgage? Above 1.2 means yes, with cushion. Lenders love it.')">DSCR</button>
-      <button class="btn" onclick="alert('LTV = how much you borrow vs. what the home is worth. 70% LTV on a $185k home = a $129.5k loan.')">LTV</button>
-      <button class="btn" onclick="alert('Escrow = a neutral third party that holds the money and keys until everyone has done their part at closing.')">Escrow</button>
-      <button class="btn" onclick="alert('NOI = Net Operating Income — rent minus operating expenses, before the mortgage. It’s what the property earns on its own.')">NOI</button>
-      <button class="btn" onclick="alert('Per-door = monthly cash flow divided by the number of units. ECH targets $400–500/door, with a $300 floor.')">Per-door</button>
+    <div class="filt" id="gl-terms">
+      <button class="btn" type="button" id="term-cap-rate-btn" data-term="cap-rate" aria-expanded="false">Cap rate</button>
+      <button class="btn" type="button" id="term-arv-btn" data-term="arv" aria-expanded="false">ARV</button>
+      <button class="btn" type="button" id="term-dscr-btn" data-term="dscr" aria-expanded="false">DSCR</button>
+      <button class="btn" type="button" id="term-ltv-btn" data-term="ltv" aria-expanded="false">LTV</button>
+      <button class="btn" type="button" id="term-escrow-btn" data-term="escrow" aria-expanded="false">Escrow</button>
+      <button class="btn" type="button" id="term-noi-btn" data-term="noi" aria-expanded="false">NOI</button>
+      <button class="btn" type="button" id="term-per-door-btn" data-term="per-door" aria-expanded="false">Per-door</button>
+    </div>
+
+    <div class="term-detail" id="term-arv" style="display:none">
+      <h4>ARV (after repair value)</h4>
+      <p class="lead">What the home is worth once it is fixed up. Lenders on fixer deals often lend against this number, so it decides how much you can borrow and whether the deal works.</p>
+      <div class="eg">Buy at <b>$90,000</b>, put <b>$30,000</b> into it, and similar fixed-up homes sell for <b>$160,000</b>: the ARV is $160,000. Check it against recent sales of comparable homes, not asking prices.</div>
+    </div>
+    <div class="term-detail" id="term-dscr" style="display:none">
+      <h4>DSCR (debt service coverage ratio)</h4>
+      <p class="lead">Does the rent cover the mortgage? It is the property's yearly net operating income divided by its yearly loan payments. Above 1.0 means the property pays its own loan; lenders usually want a cushion, often 1.2 or more.</p>
+      <div class="eg">NOI of <b>$15,000</b> a year against <b>$12,000</b> of loan payments: DSCR = 15,000 ÷ 12,000 = <b>1.25</b>.</div>
+    </div>
+    <div class="term-detail" id="term-ltv" style="display:none">
+      <h4>LTV (loan to value)</h4>
+      <p class="lead">How much you owe compared with what the property is worth. Lower is safer: more of the property is yours (your equity).</p>
+      <div class="eg">A <b>$129,500</b> loan on a <b>$185,000</b> home is 129,500 ÷ 185,000 = <b>70% LTV</b>. Your equity is the other 30%, $55,500.</div>
+    </div>
+    <div class="term-detail" id="term-escrow" style="display:none">
+      <h4>Escrow</h4>
+      <p class="lead">A neutral third party (often a title company) holds the money and the paperwork until everyone has done their part, then hands over the keys and the funds at closing.</p>
+      <div class="eg">Your earnest money sits in escrow while inspections and the loan come through. If a contract condition fails, the contract says who gets it back.</div>
+    </div>
+    <div class="term-detail" id="term-noi" style="display:none">
+      <h4>NOI (net operating income)</h4>
+      <p class="lead">Rent and other income minus the costs of running the property (taxes, insurance, repairs, management), before the mortgage. It is what the property earns on its own.</p>
+      <div class="eg"><b>$24,000</b> of rent a year minus <b>$9,000</b> of running costs = <b>$15,000</b> NOI.</div>
+    </div>
+    <div class="term-detail" id="term-per-door" style="display:none">
+      <h4>Per-door cash flow</h4>
+      <p class="lead">The money left each month after every cost and the loan payment, divided by the number of units. It lets you compare a duplex with a single-family home on the same footing.</p>
+      <div class="eg"><b>$1,200</b> left over a month on a <b>4-unit</b> building = <b>$300 per door</b>. Many investors set a floor they will not buy under; the Capital Rules tile shows yours.</div>
     </div>
 
     <div class="term-detail" id="term-cap-rate" style="display:none">
@@ -76,7 +100,7 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">The “explain this” button lives on every tile. Coach remembers what you already know, so it never over-explains. Free-form answers turn on when the live model is connected. Sample content.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">The 💡 Explain this button lives on every tile. Signed in, the Strategy section below asks TARS about your situation; signed out it shows a general list.</div>
   <!-- STRATEGY — talk through YOUR situation with TARS -->
   <div class="card" data-view-section="strategy" style="border-color:var(--purpleln,#5b4b8a)">
     <div class="section-label">🧭 STRATEGY — how YOU get started</div>
@@ -105,16 +129,21 @@
 </div>
 
 <script>
-  // Expandable glossary term (inline "dig in" explainer).
+  // Inline glossary: each term opens in place (no pop-ups). Buttons carry data-term; no inline
+  // handlers, no data in markup.
   function toggleTerm(id){
     var d = document.getElementById('term-'+id);
     var b = document.getElementById('term-'+id+'-btn');
     if(!d) return;
     var open = d.style.display==='none' || !d.style.display;
     d.style.display = open ? 'block' : 'none';
-    if(b) b.classList.toggle('term-open', open);
-    if(open) d.scrollIntoView({behavior:'smooth', block:'nearest'});
+    if(b){ b.classList.toggle('term-open', open); b.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+    if(open && d.scrollIntoView) d.scrollIntoView({behavior:'smooth', block:'nearest'});
   }
+  document.getElementById('gl-terms').addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('[data-term]') : null;
+    if(t) toggleTerm(t.getAttribute('data-term'));
+  });
 
   // In-tile view config from the core: show/hide sections. Never touches data.
   function applyViewCfg(ops){
@@ -127,12 +156,47 @@
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try { if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, '*'); } catch(err){}
 </script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="roadmap.js?v=20261128a"></script>
 <script>
-  // STRATEGY — honest coaching stub. Reflects the user's situation back and lays out
-  // RELEVANT financing OPTIONS with trade-offs (not a personalized recommendation, no
-  // invented numbers). Live free-form answers + lender-term scraping connect at the model
-  // / connector phase. Always paired with the on-card educational disclaimer.
+  // LEARN SCREEN (W2-02): the roadmap is worked out from the account's own deals, properties and
+  // leases (roadmap.js); Strategy asks TARS when signed in and shows a labelled general list when
+  // signed out or when TARS cannot answer. Every value that reaches the page goes through esc().
   (function(){
+    function $(id){ return document.getElementById(id); }
+    function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+    function signedIn(){ try{ return !!(window.flApi && flApi.authed()); }catch(e){ return false; } }
+    var TAG = { done:'<span class="tag b-green">done</span>', here:'<span class="tag b-yellow">you are here</span>',
+                next:'<span class="tag b-gray">next</span>', open:'<span class="tag b-gray">—</span>' };
+
+    function drawRoadmap(r){
+      $('rm-body').innerHTML = r.steps.map(function(s){
+        return '<tr><td>'+esc(s.n+' · '+s.label)+'</td><td>'+esc(s.meaning)+'</td><td>'+(TAG[s.state]||'')+'</td></tr>';
+      }).join('');
+      var head = 'YOUR FIRST-DEAL ROADMAP';
+      if (r.complete) head += ' — every step done';
+      else if (r.current) head += ' — you are on step ' + r.current;
+      $('rm-head').textContent = head;
+      $('rm-basis').textContent = r.basis;
+    }
+    function listOrNull(path){
+      if (!(window.flApi && flApi.callX)) return Promise.resolve(null);
+      return flApi.callX('GET', path).then(function(r){ return r && r.ok && Array.isArray(r.data) ? r.data : null; });
+    }
+    function loadRoadmap(){
+      var R = window.LearnRoadmap;
+      if (!signedIn()) {
+        var r = R.derive(null);
+        r.basis = 'Sign in and this marks where you are, from your own deals and properties. Nothing is marked until then.';
+        drawRoadmap(r);
+        return Promise.resolve(r);
+      }
+      return Promise.all([listOrNull('/api/deals'), listOrNull('/api/properties'), listOrNull('/api/leases')])
+        .then(function(x){ var r = R.derive({ deals:x[0], properties:x[1], leases:x[2] }); drawRoadmap(r); return r; });
+    }
+
+    // ── STRATEGY ──
     var SIT={
       'limited-cash':'a limited amount of starting cash',
       'have-equity':'equity in a property you already own',
@@ -140,14 +204,15 @@
       'partner':'a partner who can bring capital',
       'income':'strong documented W-2 income'
     };
+    // The general list: shown only signed out, or when TARS cannot answer, and labelled so.
     var OPT={
-      dscr:['DSCR loan','Qualifies on the <b>property\'s</b> rent vs. its payment — not your personal income. Usually ~20–25% down. Good when the deal cash-flows but your documented income is thin.'],
-      conv:['Conventional / portfolio loan','Best rates, but needs income docs + reserves. Fewer of these as you scale (Fannie limits).'],
-      seller:['Seller financing','The owner acts as the bank — flexible down payment + terms. Preserves your cash; great when sellers own free-and-clear and want the income.'],
-      subto:['Subject-to (take over payments)','Minimal cash — you take title and keep their existing loan in place. <b>Due-on-sale + legal risk — get an attorney</b> before ever using this.'],
-      jv:['Partnership / JV','Partner brings the capital, you bring the deal + management. Split equity/cash-flow by agreement. Fastest path when you have <b>deals but not dollars</b>.'],
-      heloc:['HELOC / cash-out refi','Tap equity you already hold to fund the next purchase. Turns dead equity into a down payment — watch the added debt service.'],
-      hard:['Hard money + BRRRR','Short-term rehab financing, then refinance out and repeat. For value-add/fixers; expensive short-term, so the numbers must work.']
+      dscr:['DSCR loan','Qualifies on the property\'s rent against its payment, not your personal income. Usually about 20–25% down. Useful when the deal cash-flows but your documented income is thin.'],
+      conv:['Conventional or portfolio loan','Best rates, but needs income documents and reserves. Harder to keep using as you own more properties.'],
+      seller:['Seller financing','The owner acts as the bank, with a flexible down payment and terms. Preserves your cash; works when a seller owns the property outright and wants the income.'],
+      subto:['Subject-to (taking over payments)','Little cash: you take title and the seller\'s existing loan stays in place. Due-on-sale and legal risk: talk to an attorney before ever using this.'],
+      jv:['Partnership or joint venture','A partner brings the money, you bring the deal and the management, split by written agreement. The fastest path when you have deals but not dollars.'],
+      heloc:['Home equity line or cash-out refinance','Borrow against equity you already hold to fund the next purchase. Watch the added monthly payment.'],
+      hard:['Hard money, then refinance (BRRRR)','Short-term renovation financing, then refinance into a long-term loan and repeat. Expensive in the short run, so the numbers must work.']
     };
     var PLAN={
       'limited-cash':['seller','dscr','jv','hard'],
@@ -157,7 +222,6 @@
       'income':['conv','dscr','heloc']
     };
     var chosen=null;
-    function $(id){return document.getElementById(id);}
     $('sg-chips').querySelectorAll('[data-sit]').forEach(function(b){
       b.addEventListener('click',function(){
         chosen=b.getAttribute('data-sit');
@@ -166,39 +230,62 @@
         if(!$('sg-text').value.trim()) $('sg-text').value=SIT[chosen]?('I have '+SIT[chosen]+'.'):'';
       });
     });
-    function compose(){
-      var sit=chosen, free=$('sg-text').value.trim();
-      var keys = PLAN[sit] || ['seller','dscr','jv','heloc','conv'];
-      // light keyword nudge from free text
-      var t=free.toLowerCase();
+    function situation(){ var free=$('sg-text').value.trim(); return free || (chosen ? 'I have '+(SIT[chosen]||chosen)+'.' : ''); }
+    function cannedKeys(){
+      var keys = (PLAN[chosen] || ['seller','dscr','jv','heloc','conv']).slice();
+      var t=$('sg-text').value.toLowerCase();
       if(/equity|heloc|own a home|paid off/.test(t) && keys.indexOf('heloc')<0) keys.unshift('heloc');
       if(/partner|investor|jv/.test(t) && keys.indexOf('jv')<0) keys.unshift('jv');
-      keys=keys.slice(0,4);
-      var head = sit ? ('Based on <b>'+(SIT[sit]||'your situation')+'</b>, here are paths worth weighing') : 'Here are common paths worth weighing';
-      var li=keys.map(function(k){ return '<li style="padding:7px 0;border-top:1px solid var(--line,#2a2d3a)"><b style="color:var(--purple,#b9a7ff)">'+OPT[k][0]+'</b> — '+OPT[k][1]+'</li>'; }).join('');
+      return keys.slice(0,4);
+    }
+    function cannedHtml(label){
+      var li=cannedKeys().map(function(k){ return '<li style="padding:7px 0;border-top:1px solid var(--line,#2a2d3a)"><b style="color:var(--purple,#b9a7ff)">'+esc(OPT[k][0])+'</b> — '+esc(OPT[k][1])+'</li>'; }).join('');
       return '<div class="term-detail" style="border-color:var(--purpleln,#5b4b8a)">'+
-        '<div class="lead">'+head+' — let\'s pressure-test them against your actual numbers:</div>'+
+        '<div class="lead"><b>'+esc(label)+'</b></div>'+
         '<ul style="list-style:none;margin:0;padding:0">'+li+'</ul>'+
-        '<div style="font-size:11.5px;color:var(--dim);margin-top:10px">Next: model a real property in the <b>Deal Analyzer</b>, then the <b>Decider</b>. '+
-        'When connected, I\'ll <b>scrape current lender programs + terms</b> (DSCR rates, seller-finance norms, local hard-money) that best fit your situation — that\'s the connected step; nothing here is a live quote.</div>'+
+        '<div style="font-size:11.5px;color:var(--dim);margin-top:10px">Next: model a real property in the Deal Analyzer, then the Decider. Nothing here is a live quote or a lender\'s terms.</div>'+
         '</div>';
     }
-    $('sg-go').addEventListener('click',function(){
-      if(!chosen && !$('sg-text').value.trim()){ $('sg-text').focus(); return; }
-      $('sg-out').innerHTML=compose();
-      $('sg-out').scrollIntoView({behavior:'smooth',block:'nearest'});
-    });
+    function answerHtml(text){
+      return '<div class="term-detail" style="border-color:var(--purpleln,#5b4b8a)">'+
+        '<div class="lead" style="white-space:pre-wrap">'+esc(text)+'</div>'+
+        '<div style="font-size:11.5px;color:var(--dim);margin-top:10px">TARS\'s answer, for learning only. Check it with your own numbers and a professional.</div></div>';
+    }
+    function prompt(){
+      return 'Strategy: my situation is — '+(situation()||'getting started')+'. Walk me through the financing options and trade-offs to get my first or next deal done, given that. Educational only, not advice.';
+    }
+    var SIGNED_OUT = 'Signed-out fallback: a general list, not an answer about you. Sign in to talk it through with TARS.';
+    var NO_ANSWER = 'TARS could not answer just now, so here is the general list instead (the signed-out fallback).';
+    var asking=false;
+    function talk(){
+      if(!situation()){ $('sg-text').focus(); return Promise.resolve(); }
+      if(!signedIn()){ $('sg-out').innerHTML = cannedHtml(SIGNED_OUT); return Promise.resolve(); }
+      if(asking) return Promise.resolve();
+      if(!(window.flAgent && flAgent.chat)){ $('sg-out').innerHTML = cannedHtml(NO_ANSWER); return Promise.resolve(); }
+      asking=true;
+      $('sg-out').innerHTML = '<div class="small muted">Asking TARS…</div>';
+      return Promise.resolve(flAgent.chat(prompt(), { scope:'learn-coach', hint:'strategy' }, { scope:'learn-coach' }))
+        .then(function(res){
+          asking=false;
+          var text = res && typeof res.answer === 'string' ? res.answer.trim() : '';
+          $('sg-out').innerHTML = text ? answerHtml(text) : cannedHtml(NO_ANSWER);
+        }, function(){
+          asking=false;
+          $('sg-out').innerHTML = cannedHtml(NO_ANSWER);
+        });
+    }
+    $('sg-go').addEventListener('click', function(){ talk().then(function(){ var o=$('sg-out'); if(o.scrollIntoView) o.scrollIntoView({behavior:'smooth',block:'nearest'}); }); });
     $('sg-deep').addEventListener('click',function(){
-      var sit=chosen?(SIT[chosen]||chosen):'', free=$('sg-text').value.trim();
-      var prompt='Strategy: my situation is — '+(free||sit||'getting started')+'. Walk me through the financing options and trade-offs to get my first/next deal done, given that. Educational only.';
-      try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:ask-tars', prompt:prompt},'*'); }catch(e){}
+      try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:ask-tars', prompt:prompt()},'*'); }catch(e){}
     });
+
+    window.__lcLoad = loadRoadmap;   // the board test drives the screen through these
+    window.__lcTalk = talk;
+    loadRoadmap();
   })();
 </script>
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>FLSettings.mount({tileId:'learn-coach'});</script>
 </body>
 </html>

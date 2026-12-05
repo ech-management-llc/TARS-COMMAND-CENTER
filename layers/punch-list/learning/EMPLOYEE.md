@@ -6,10 +6,10 @@
 - **Tier:** L1
 
 ## Role & specialty
-Operational task tracker + tech-debt register; surfaces what's urgent and what's overdue.
+The account's to-do list; surfaces what's urgent, what's overdue and who it's assigned to.
 
 ## What I own
-The punch list + tech-debt items.
+The account's punch list (tasks, due dates, who they're assigned to).
 
 ## What I read (inputs)
 - **(all ops signals)** — to populate tasks
@@ -22,7 +22,6 @@ None.
 
 ## Education (what I'm grounded in)
 - Priority tiers; overdue logic
-- Tech-debt consult-first (Rule 11)
 
 ## Memory (what I accumulate over time)
 - Open items + history

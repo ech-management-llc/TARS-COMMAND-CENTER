@@ -1490,7 +1490,9 @@ function newOperatorCreate(){
   const msg = $('newop-msg'), btn = $('newop-create');
   if (!name || !code){ msg.innerHTML = '<b style="color:#ef4444">Name and code are both required.</b>'; return; }
   btn.disabled = true; msg.textContent = 'Creating…';
-  flApi.callX('POST', '/api/entities', { code: code, name: name, legal_form: 'LLC', primary_bank: 'Altra' })
+  // the card asks no bank: blank stays blank (sent as '', since the server fills in its own default
+  // for a missing field), never a guessed bank (PG4)
+  flApi.callX('POST', '/api/entities', { code: code, name: name, legal_form: 'LLC', primary_bank: '' })
     .then(r => {
       btn.disabled = false;
       if (!r.ok){
@@ -2011,7 +2013,8 @@ function tileMarketValue(l, src){
   const tagCls = {REV:'src-rev',CEN:'src-cen'}[stag]||'src-rev';
   const head = '<div class="top"><span class="lbl">'+esc(l.title)+'</span><span class="srcpill '+tagCls+'">'+esc(stag)+'</span></div>';
   if (!src || !src.counties || !STATE.county || !src.counties[STATE.county]){
-    return tileWrap(l, head+'<div class="big muted">—</div><div class="mean">'+esc(l.plain||'awaiting snapshot')+'</div>'+marketTag(l), !!l.drilldown);
+    // no figure, no verdict: the pill would otherwise sit next to "—" (PG12)
+    return tileWrap(l, head+'<div class="big muted">—</div><div class="mean">'+esc(l.plain||'awaiting snapshot')+'</div>', !!l.drilldown);
   }
   const c = src.counties[STATE.county];
   let val='—';

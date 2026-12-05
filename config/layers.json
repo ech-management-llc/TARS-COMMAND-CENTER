@@ -170,10 +170,10 @@
       "id": "cap-rate",
       "title": "Rental yield (cap rate)",
       "icon": "％",
-      "plain": "Typical return for rentals in your area.",
+      "plain": "Typical return for rentals in the county you picked.",
       "tag": {
-        "label": "In range",
-        "tone": "good"
+        "label": "County figure",
+        "tone": "fyi"
       },
       "group": "market",
       "enabled": true,
@@ -192,7 +192,7 @@
       "id": "vacancy-all",
       "title": "Empty homes — all types",
       "icon": "🏚️",
-      "plain": "Mostly seasonal lake homes — your rental vacancy is ~8%.",
+      "plain": "Counts every empty home, seasonal and vacation homes too: not the same as rental vacancy.",
       "tag": {
         "label": "Just context",
         "tone": "fyi"
@@ -214,10 +214,10 @@
       "id": "rental-vacancy",
       "title": "Rental vacancy",
       "icon": "🔑",
-      "plain": "Fairly low — decent pricing power.",
+      "plain": "Share of the county's rental homes that stand empty (Census).",
       "tag": {
-        "label": "Healthy",
-        "tone": "good"
+        "label": "County figure",
+        "tone": "fyi"
       },
       "group": "market",
       "enabled": true,
@@ -251,7 +251,7 @@
       },
       "status_rules": "neutral",
       "drilldown": "./layers/market-info/artifact/index.html?m=census_rev_gap",
-      "note": "Reventure shows TOTAL housing vacancy (incl. seasonal lake stock). Census ACS shows RENTAL-specific vacancy — what ECH actually operates against. The gap = seasonal / vacation housing not in the rental pool."
+      "note": "Reventure shows TOTAL housing vacancy (incl. seasonal lake stock). Census ACS shows RENTAL-specific vacancy — the market your rentals actually operate in. The gap = seasonal / vacation housing not in the rental pool."
     },
     {
       "id": "portfolio",
@@ -289,7 +289,7 @@
         "avatar": "R"
       },
       "chips": [
-        "Summarize 415 Skiles",
+        "Summarize this property",
         "What needs attention here?",
         "Pull every document for this property"
       ],
@@ -299,7 +299,7 @@
       "id": "goals-growth",
       "title": "Goals & Growth",
       "icon": "🎯",
-      "desc": "net worth · cash flow · next deal",
+      "desc": "goals · cash flow · next deal",
       "group": "overview",
       "tier": "L1",
       "enabled": true,
@@ -317,7 +317,7 @@
       "chips": [
         "Am I on track?",
         "When can I buy my next property?",
-        "What is my net worth?"
+        "How much equity do I have?"
       ],
       "section_lead": "tars"
     },
@@ -421,7 +421,7 @@
       "chips": [
         "What is due this week?",
         "Total current liabilities",
-        "Link an invoice to an account"
+        "Which bills are overdue?"
       ],
       "section_lead": "financials"
     },
@@ -496,7 +496,7 @@
         "avatar": "M"
       },
       "chips": [
-        "Pull the policy for 415 Skiles",
+        "Pull the policy for my rental",
         "Does it cover water damage?",
         "What renews this month?"
       ],
@@ -575,7 +575,7 @@
         "avatar": "S"
       },
       "chips": [
-        "Find me deals in Mabank under $150k",
+        "Find me deals in my area under $150k",
         "Send the best one to Deal Analyzer",
         "Set my buy box"
       ],
@@ -681,8 +681,8 @@
       "chips": [
         "Explain a lease clause",
         "Eviction process in Texas?",
-        "Draft a notice to vacate",
-        "Where are we on the 415 Skiles closing?"
+        "What legal matters are open?",
+        "What is due next?"
       ],
       "section_lead": "legal"
     },
@@ -706,9 +706,9 @@
         "avatar": "D"
       },
       "chips": [
-        "Send the 102 Remington lease",
-        "What is out for signature?",
-        "Resend the closing docs reminder"
+        "Find a signed lease",
+        "What signed documents are filed?",
+        "How do I file a signed copy?"
       ],
       "section_lead": "legal"
     },
@@ -732,7 +732,7 @@
         "avatar": "M"
       },
       "chips": [
-        "Should I sell or refi 103 Mary Beth?",
+        "Should I sell or refinance this property?",
         "How much equity could I pull?",
         "Explain a 1031 exchange"
       ],
@@ -759,7 +759,7 @@
       },
       "chips": [
         "What's open and urgent?",
-        "Dispatch a vendor for 408 E Kaufman",
+        "Dispatch a vendor for an open job",
         "Anything awaiting a vendor?"
       ],
       "section_lead": "operations"
@@ -811,7 +811,7 @@
       },
       "chips": [
         "Invite a field supervisor",
-        "What can Ashley see?",
+        "What can each person see?",
         "Add a read-only viewer"
       ],
       "section_lead": "admin"
@@ -864,7 +864,7 @@
       "chips": [
         "List my entities and their doors",
         "Which annual reports are due?",
-        "What does ECH Mabank LLC own?"
+        "What does each company own?"
       ],
       "section_lead": "legal"
     },
@@ -915,7 +915,7 @@
       },
       "chips": [
         "Who is late this month?",
-        "Show the lease for 415 Skiles",
+        "Show the lease for a unit",
         "Add a late-fee column"
       ],
       "section_lead": "portfolio"
@@ -941,8 +941,8 @@
       },
       "chips": [
         "Screen the new applicants",
-        "Why is D. Pham flagged?",
-        "Approve K. Alvarez and start the lease"
+        "Who is still waiting on a signed consent?",
+        "Which approved applicants are ready for a lease?"
       ],
       "section_lead": "legal"
     },
@@ -967,8 +967,8 @@
       },
       "chips": [
         "What compliance is due?",
-        "Is 102 Remington ready to lease?",
-        "Smoke detector status"
+        "What is overdue?",
+        "What repeats this year?"
       ],
       "section_lead": "operations"
     },
@@ -976,7 +976,7 @@
       "id": "document-navigator",
       "title": "Document Navigator",
       "icon": "📁",
-      "desc": "vault search · the VIEW",
+      "desc": "Find, sort and correct your documents",
       "group": "admin",
       "tier": "L2",
       "enabled": true,
@@ -992,7 +992,7 @@
         "avatar": "Q"
       },
       "chips": [
-        "Find the current lease for 415 Skiles",
+        "Find the current lease for Unit 4",
         "Show that tenant driver license"
       ],
       "section_lead": "admin"
@@ -1017,8 +1017,8 @@
         "avatar": "Q"
       },
       "chips": [
-        "Upload the 412 Oakmont blueprints",
-        "Show permits for the Mabank build"
+        "Upload the blueprints for a build",
+        "Show the permits for a build"
       ]
     },
     {
@@ -1228,7 +1228,7 @@
       "id": "punch-list",
       "title": "Punch List",
       "icon": "📋",
-      "desc": "open & tech debt",
+      "desc": "open items · what to fix next",
       "group": "brief",
       "tier": "L1",
       "enabled": true,

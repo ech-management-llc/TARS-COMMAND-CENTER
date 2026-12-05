@@ -11,6 +11,7 @@
   .pf-field{display:flex;flex-direction:column}.pf-field.full{grid-column:1/-1}
   .pf-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
   .pf-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}
+  textarea.pf-in{min-height:64px;resize:vertical}
   .pf-in:focus{outline:none;border-color:#6366f1}
   .pf-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .pf-save:hover{filter:brightness(1.06)}.pf-save:disabled{opacity:.6;cursor:default}
@@ -19,14 +20,21 @@
   .pf-del:hover{background:#fee2e2;border-color:#f87171}
   .pf-apply{background:#10211b;border:1.5px solid #1c4d3e;color:#34d399;border-radius:6px;padding:4px 12px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit}
   .pf-apply:hover{filter:brightness(1.1)}
-  /* TD-252 — edit a property in place: the Edit button on each row, the Cancel beside Save, the locked company, the row being edited */
-  .pf-edit{background:#eef2ff;border:1.5px solid #c7d2fe;color:#4338ca;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-right:6px}
-  .pf-edit:hover{background:#e0e7ff;border-color:#a5b4fc}
+  /* TD-252 — edit a property in place: the Edit button on each row, the Cancel beside Save, the row being edited */
+  .pf-edit,.pf-open{background:#eef2ff;border:1.5px solid #c7d2fe;color:#4338ca;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-right:6px}
+  .pf-edit:hover,.pf-open:hover{background:#e0e7ff;border-color:#a5b4fc}
   .pf-cancel{margin-top:12px;margin-left:8px;background:transparent;border:1.5px solid #cbd5e0;color:var(--mut,#64748b);border-radius:6px;padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
   .pf-cancel:hover{border-color:#94a3b8}.pf-cancel:disabled{opacity:.6;cursor:default}
   .pf-in:disabled{background:#f1f5f9;color:#475569;cursor:not-allowed}
   .pf-editnote{font-size:12px;margin-top:4px;color:var(--mut,#64748b)}
   tr.pf-editing td{background:rgba(99,102,241,.08)}
+  .pf-hidden{font-size:12px;font-style:italic;color:var(--mut,#64748b)}
+  .pf-warn{background:#fffbeb;border:1.5px solid #fcd34d;color:#92400e;border-radius:6px;padding:8px 10px;font-size:12.5px;margin:8px 0}
+  .pf-back{background:transparent;border:1.5px solid #cbd5e0;color:var(--mut,#64748b);border-radius:6px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:10px}
+  .pf-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 14px;margin-top:6px}
+  .pf-fact .k{font-size:11px;font-weight:600;color:var(--dim,#8a8a93)}.pf-fact .v{font-size:14px;font-weight:700}
+  .pf-notes{white-space:pre-wrap;font-size:13px}
+  .pf-sechead{display:flex;justify-content:space-between;align-items:center;gap:8px}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
@@ -34,11 +42,10 @@
 <div class="art-wrap">
   <div class="art-head">🏡 Property File</div>
 
-  <div class="preview-banner">
-    <b>One page per property — the hub.</b> Every row is a <b>live read</b> from your account
-    (<code>/api/properties</code>, RLS-scoped). Address, entity, status, units, value and purchase
-    are <b>real</b>. Rent, cash flow and lender LTV come from other sources (RentRedi / Plaid /
-    lender) and show <b>“—” (UNKNOWN)</b> until those are wired — never faked.
+  <div class="preview-banner" id="pf-banner">
+    <b>One page per property.</b> Every property you can see is listed here. Open one to see its doors,
+    rent, repairs, insurance, due dates, loans, documents and punch list in one place. A figure that is
+    not on file shows a dash; a figure your role is not allowed to see says <b>hidden for your role</b>.
   </div>
 
   <!-- Sign-in required -->
@@ -50,64 +57,83 @@
     <div class="card">
       <div class="section-label">ALL PROPERTIES</div>
       <div id="pf-loading" class="small muted" style="padding:6px 2px">Loading…</div>
-      <table><thead><tr><th>ADDRESS</th><th>ENTITY</th><th>STATUS</th><th>UNITS</th><th>VALUE</th><th>RENT</th><th></th></tr></thead>
+      <table><thead><tr><th>ADDRESS</th><th>COMPANY</th><th>STATUS</th><th>DOORS</th><th>VALUE</th><th>RENT</th><th></th></tr></thead>
         <tbody id="pf-rows"></tbody>
       </table>
-      <div class="small dim" style="margin-top:8px">RENT/cash-flow/LTV come from Rent Roll / Financials / Lender (cross-source) — “—” until wired.</div>
+      <div class="small dim" style="margin-top:8px" id="pf-rentnote">Rent is the monthly rent of the let doors, from the Rent Roll.</div>
+      <div class="pf-msg" id="pf-listmsg"></div>
     </div>
 
     <!-- Roll up to Portfolio Facts (operator confirms; never auto-overwrites manual facts) -->
     <div class="card" id="pf-rollup" style="display:none">
       <div class="section-label">↗ ROLL UP TO PORTFOLIO FACTS</div>
-      <div class="small muted" style="margin-bottom:8px">Suggested from your properties: <b>door_count = Σ units</b>, <b>asset_value = Σ market value</b> per entity. This <b>suggests</b> — it never overwrites a value you typed (loan balance is left untouched). Review, then apply per entity.</div>
+      <div class="small muted" style="margin-bottom:8px">Suggested from your properties: the number of doors and the total market value for each company. Nothing changes until you press Apply, and your loan balance is never touched.</div>
       <div id="pf-rollup-rows"></div>
       <div class="pf-msg" id="pf-rollup-msg"></div>
     </div>
 
     <div class="card pf-form" id="pf-form-card">
       <div class="section-label" id="pf-form-label">ADD A PROPERTY</div>
-      <!-- TD-252: the same form re-opens an existing property; this line says which one and that the company stays as it is -->
+      <!-- TD-252: the same form re-opens an existing property; this line says which one -->
       <div class="pf-editnote" id="pf-editnote" style="display:none"></div>
       <div class="pf-grid">
         <div class="pf-field full"><span class="pf-lab">Address *</span><input class="pf-in" id="pf_address" placeholder="required"></div>
-        <div class="pf-field"><span class="pf-lab">Owning entity <span id="pf_entity_note" style="display:none;font-weight:400">— can't be changed here</span></span><select class="pf-in" id="pf_entity"><option value="">— unassigned —</option></select></div>
+        <div class="pf-field"><span class="pf-lab">Owning company <span id="pf_entity_note" style="display:none;font-weight:400">— changing it moves the property</span></span><select class="pf-in" id="pf_entity"><option value="">— unassigned —</option></select></div>
         <div class="pf-field"><span class="pf-lab">Status</span><select class="pf-in" id="pf_status"><option value="">—</option><option value="occupied">occupied</option><option value="vacant">vacant</option><option value="rehab">rehab</option><option value="listed">listed</option></select></div>
-        <div class="pf-field"><span class="pf-lab">Units / doors</span><input class="pf-in" id="pf_units" inputmode="numeric" placeholder="default 1"></div>
-        <div class="pf-field"><span class="pf-lab">Market value ($)</span><input class="pf-in" id="pf_value" inputmode="decimal" placeholder="blank = unknown"></div>
-        <div class="pf-field"><span class="pf-lab">Purchase price ($)</span><input class="pf-in" id="pf_price" inputmode="decimal" placeholder="blank = unknown"></div>
+        <div class="pf-field"><span class="pf-lab">Doors</span><input class="pf-in" id="pf_units" inputmode="numeric" placeholder="blank = not known yet"></div>
+        <div class="pf-field"><span class="pf-lab">Market value ($)</span><input class="pf-in" id="pf_value" inputmode="decimal" placeholder="blank = not known yet"></div>
+        <div class="pf-field"><span class="pf-lab">Purchase price ($)</span><input class="pf-in" id="pf_price" inputmode="decimal" placeholder="blank = not known yet"></div>
         <div class="pf-field"><span class="pf-lab">Purchase date</span><input class="pf-in" id="pf_pdate" type="date"></div>
         <div class="pf-field"><span class="pf-lab">Beds</span><input class="pf-in" id="pf_beds" inputmode="decimal" placeholder=""></div>
         <div class="pf-field"><span class="pf-lab">Baths</span><input class="pf-in" id="pf_baths" inputmode="decimal" placeholder=""></div>
         <div class="pf-field"><span class="pf-lab">Sqft</span><input class="pf-in" id="pf_sqft" inputmode="numeric" placeholder=""></div>
+        <div class="pf-field full"><span class="pf-lab">Notes</span><textarea class="pf-in" id="pf_notes" placeholder="anything worth remembering about this property"></textarea></div>
       </div>
       <button type="button" class="pf-save" id="pf-savebtn">Save property</button><button type="button" class="pf-cancel" id="pf-cancelbtn" style="display:none">Cancel</button>
       <div class="pf-msg" id="pf-msg"></div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>/api/properties</code> (live, RLS-scoped). Rent/tenants arrive via RentRedi; cash flow via Plaid; LTV via lender — later phases.</div>
+  <!-- One property: everything that hangs off it -->
+  <div id="pf-view" style="display:none">
+    <button type="button" class="pf-back" data-view-back="1">← All properties</button>
+    <div id="pf-view-body"></div>
+  </div>
+
+  <div class="wire-note" style="text-align:center;margin-top:14px">Your properties are saved to your account. Rent comes from the Rent Roll; repairs, insurance, due dates and loans come from their own tiles.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261204a"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
 <script>
   var PROPS = [], ENTITIES = [], FACTS = [];
   var EDIT_ID = null, EDIT_BUSY = false;   // TD-252: the id (as a string) of the property open in the form, null while adding; true from Save pressed until the answer
+  var ROLL = null, ROLL_STATUS = 'loading'; // rent per property from the Rent Roll ('ok' | 'loading' | 'error' | 'missing' | 'denied')
+  var ROLL_DIRTY = false;                  // a door was added, changed or removed on a property page: re-read the Rent Roll on the way back
+  var VIEW_ID = null, VIEW = null;         // the property open on its own page, and what the server sent for it
+  var UNIT_EDIT_ID = null, UNIT_BUSY = false;
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function dash(v){ return (v==null||v==='') ? '—' : esc(v); }
   function money(n){ if(n==null||n===''||isNaN(n)) return '—'; n=Number(n); return '$'+n.toLocaleString('en-US'); }
+  var HIDDEN = '<span class="pf-hidden">hidden for your role</span>';
+  // a dollar figure: withheld for the caller's role reads "hidden for your role", never a dash or $0
+  function moneyOr(n, visible){ return (visible===false && (n==null||n==='')) ? HIDDEN : money(n); }
   function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
   function num(id){ var v=(($(id)&&$(id).value)||'').trim(); if(v==='') return undefined; var n=+v; return isFinite(n)?n:undefined; }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function xref(label,id){ return '<button class="xref" type="button" onclick="flOpen(\''+id+'\')" title="Open '+esc(label)+'">'+esc(label)+'</button>'; }
+  function xref(label,id){ return '<button class="xref" type="button" data-flopen="'+esc(id)+'" title="Open '+esc(label)+'">'+esc(label)+'</button>'; }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function entName(code){ for(var i=0;i<ENTITIES.length;i++){ if(ENTITIES[i].code===code) return ENTITIES[i].name; } return code; }
+  function P(){ return window.flPortfolio; }
+  function refusal(res, what){ return P() ? P().util.refusal(res, what, isAuthed()) : 'Something went wrong. Reload and try again.'; }
 
   function showAuth(){
     var expired = window.flApi && flApi.authExpired && flApi.authExpired();
-    $('pf-live').style.display='none';
+    $('pf-live').style.display='none'; $('pf-view').style.display='none';
     var box=$('pf-auth'); box.style.display='block';
     box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
       '<div class="small">'+(expired
@@ -115,60 +141,101 @@
         : 'Your properties are saved to your account. <b>Sign in to the Command Center</b> to view and manage them.')+'</div>';
   }
 
+  function anyHidden(){ return PROPS.some(function(p){ return p.amounts_visible===false; }); }
+
   function renderKpis(){
     var n=PROPS.length;
-    var units=PROPS.reduce(function(s,p){ return s+(Number(p.units)||0); },0);
+    var listed=PROPS.reduce(function(s,p){ return s+(Number(p.units)||0); },0);
     var occ=PROPS.filter(function(p){ return p.status==='occupied'; }).length;
     var val=PROPS.reduce(function(s,p){ return s+(Number(p.market_value)||0); },0);
     var hasVal=PROPS.some(function(p){ return p.market_value!=null; });
+    // the live door count (doors set up on the Rent Roll) is preferred over the number typed on each property
+    var live=null;
+    if(ROLL_STATUS==='ok'&&ROLL){ live=0; PROPS.forEach(function(p){ var g=ROLL[String(p.id)]; if(g) live+=g.doors; }); }
+    var doorsV = live!==null ? live : listed;
+    var doorsT = live!==null ? (live===listed ? 'doors set up' : 'doors set up · '+listed+' listed on the properties') : 'listed on the properties';
+    var valV = anyHidden() ? '<span class="pf-hidden">hidden for your role</span>' : (hasVal?money(val):'—');
     $('pf-kpis').innerHTML=
       '<div class="rule rg"><div class="rn">PROPERTIES</div><div class="rv">'+n+'</div><div class="rt">on file</div></div>'+
-      '<div class="rule rg"><div class="rn">TOTAL UNITS</div><div class="rv">'+units+'</div><div class="rt">doors</div></div>'+
-      '<div class="rule rg"><div class="rn">OCCUPIED</div><div class="rv">'+occ+'</div><div class="rt">of '+n+'</div></div>'+
-      '<div class="rule rg"><div class="rn">PORTFOLIO VALUE</div><div class="rv">'+(hasVal?money(val):'—')+'</div><div class="rt">Σ market value</div></div>';
+      '<div class="rule rg"><div class="rn">DOORS</div><div class="rv">'+doorsV+'</div><div class="rt">'+esc(doorsT)+'</div></div>'+
+      '<div class="rule rg"><div class="rn">OCCUPIED</div><div class="rv">'+occ+'</div><div class="rt">of '+n+' properties</div></div>'+
+      '<div class="rule rg"><div class="rn">PORTFOLIO VALUE</div><div class="rv">'+valV+'</div><div class="rt">total market value</div></div>';
   }
+
+  function rentCell(p){
+    if(ROLL_STATUS==='loading') return '<span class="small muted">…</span>';
+    if(ROLL_STATUS!=='ok'||!ROLL) return xref('—','rent-roll');
+    var g=ROLL[String(p.id)];
+    if(!g) return '<span class="small muted">no doors set up</span>';
+    if(g.hidden) return HIDDEN;
+    if(!g.occupied) return '<span class="small muted">none let</span>';
+    return (g.rent==null ? '<span class="small muted">rent not on file</span>' : money(g.rent))+' <span class="small muted">'+g.occupied+' of '+g.doors+' let</span>';
+  }
+  function rentNote(){
+    var t={ ok:'Rent is the monthly rent of the let doors, from the Rent Roll.',
+            loading:'Loading rent from the Rent Roll…',
+            error:'Rent couldn\'t be loaded right now. Reload to try again.',
+            missing:'Rent needs a database update that hasn\'t been applied yet.',
+            denied:'Your role can\'t see the Rent Roll.' }[ROLL_STATUS] || '';
+    if($('pf-rentnote')) $('pf-rentnote').textContent=t;
+  }
+  function valueCell(p){ return moneyOr(p.market_value, p.amounts_visible); }
 
   function renderRows(){
     $('pf-loading').style.display='none';
     // TD-252: if the property being edited is gone (deleted from this screen), the form goes back to "add".
     if(EDIT_ID!==null && !findProp(EDIT_ID)) resetForm();
+    rentNote();
     if(!PROPS.length){ $('pf-rows').innerHTML='<tr><td colspan="7" class="small muted" style="padding:8px 2px">No properties yet. Add one below.</td></tr>'; return; }
     $('pf-rows').innerHTML=PROPS.map(function(p){
       return '<tr'+(EDIT_ID!==null&&String(p.id)===EDIT_ID?' class="pf-editing"':'')+'><td style="font-weight:700">'+esc(p.address)+'</td>'+
-        '<td class="small muted">'+dash(p.entity_code)+'</td>'+
+        '<td class="small muted">'+(p.entity_code?esc(entName(p.entity_code)):'—')+'</td>'+
         '<td>'+dash(p.status)+'</td>'+
         '<td>'+dash(p.units)+'</td>'+
-        '<td>'+money(p.market_value)+'</td>'+
-        '<td>'+xref('—','rent-roll')+'</td>'+
-        '<td style="white-space:nowrap"><button type="button" class="pf-edit" data-edit="'+esc(p.id)+'" title="Change this property">Edit</button><button type="button" class="pf-del" data-del="'+esc(p.id)+'" title="Delete">🗑</button></td></tr>';
+        '<td>'+valueCell(p)+'</td>'+
+        '<td>'+rentCell(p)+'</td>'+
+        '<td style="white-space:nowrap"><button type="button" class="pf-open" data-open-prop="'+esc(p.id)+'" title="Open this property\'s page">Open</button><button type="button" class="pf-edit" data-edit="'+esc(p.id)+'" title="Change this property">Edit</button><button type="button" class="pf-del" data-del="'+esc(p.id)+'" title="Delete this property">🗑</button></td></tr>';
     }).join('');
   }
 
   function renderRollup(){
-    // group properties by entity_code; suggest door_count=Σunits, asset_value=Σmarket_value
+    // group properties by company; suggest the door count and the total market value
     var byEnt={};
-    PROPS.forEach(function(p){ if(!p.entity_code) return; var g=byEnt[p.entity_code]||(byEnt[p.entity_code]={units:0,val:0,hasVal:false}); g.units+=(Number(p.units)||0); if(p.market_value!=null){ g.val+=Number(p.market_value); g.hasVal=true; } });
+    PROPS.forEach(function(p){ if(!p.entity_code) return; var g=byEnt[p.entity_code]||(byEnt[p.entity_code]={units:0,val:0,hasVal:false,hidden:false}); g.units+=(Number(p.units)||0); if(p.amounts_visible===false) g.hidden=true; if(p.market_value!=null){ g.val+=Number(p.market_value); g.hasVal=true; } });
     var codes=Object.keys(byEnt);
     if(!codes.length){ $('pf-rollup').style.display='none'; return; }
     $('pf-rollup').style.display='block';
     $('pf-rollup-rows').innerHTML=codes.map(function(code){
       var g=byEnt[code];
       var cur=null; for(var i=0;i<FACTS.length;i++){ if(FACTS[i].entity_code===code){ cur=FACTS[i]; break; } }
-      var curTxt = cur ? ('current: doors '+(cur.door_count==null?'—':cur.door_count)+' · value '+(cur.asset_value==null?'—':money(cur.asset_value))) : 'no facts row yet';
+      var curTxt = cur ? ('now: doors '+(cur.door_count==null?'—':cur.door_count)+' · value '+(cur.asset_value==null?'—':money(cur.asset_value))) : 'no facts saved yet';
+      // a withheld value is never suggested: the sum would be of figures this person cannot see
+      var useVal = g.hasVal && !g.hidden;
       return '<div class="rec-dl" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dotted var(--line,#e2e8f0)">'+
         '<div><b>'+esc(entName(code))+'</b> <span class="small muted">('+esc(code)+')</span>'+
-        '<div class="small muted">suggest: doors <b>'+g.units+'</b> · value <b>'+(g.hasVal?money(g.val):'—')+'</b> · <span style="opacity:.8">'+esc(curTxt)+'</span></div></div>'+
-        '<button type="button" class="pf-apply" data-rollup="'+esc(code)+'" data-units="'+g.units+'" data-val="'+(g.hasVal?g.val:'')+'">Apply</button></div>';
+        '<div class="small muted">suggest: doors <b>'+g.units+'</b> · value <b>'+(g.hidden?'hidden for your role':(useVal?money(g.val):'—'))+'</b> · <span style="opacity:.8">'+esc(curTxt)+'</span></div></div>'+
+        '<button type="button" class="pf-apply" data-rollup="'+esc(code)+'" data-units="'+g.units+'" data-val="'+(useVal?g.val:'')+'">Apply</button></div>';
     }).join('');
   }
 
-  function boot(){
-    fillSelects();
-    renderKpis(); renderRows(); renderRollup();
-  }
+  function renderList(){ renderKpis(); renderRows(); renderRollup(); }
+  function boot(){ fillSelects(); renderList(); }
   function fillSelects(){
     var opts='<option value="">— unassigned —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
     if($('pf_entity')) $('pf_entity').innerHTML=opts;
+  }
+
+  // Rent per property, from ONE read of the Rent Roll.
+  function loadRoll(){
+    if(!P()){ ROLL_STATUS='error'; return Promise.resolve(); }
+    ROLL_STATUS='loading';
+    return P().rentRoll().then(function(r){
+      ROLL_DIRTY=false;
+      // a degraded answer (200, rows [], degraded:true) means the rent tables are missing: not "no doors"
+      if(r&&r.ok&&r.data&&r.data.degraded===true){ ROLL=null; ROLL_STATUS='missing'; }
+      else if(r&&r.ok&&r.data&&Array.isArray(r.data.rows)){ ROLL=P().util.rentByProperty(r.data.rows); ROLL_STATUS='ok'; }
+      else { ROLL=null; ROLL_STATUS = !r ? 'error' : r.status===503 ? 'missing' : r.status===403 ? 'denied' : 'error'; }
+    }, function(){ ROLL=null; ROLL_STATUS='error'; });
   }
 
   function save(){
@@ -181,27 +248,39 @@
     var st=$('pf_status').value; if(st) payload.status=st;
     [['units','pf_units'],['market_value','pf_value'],['purchase_price','pf_price'],['beds','pf_beds'],['baths','pf_baths'],['sqft','pf_sqft']].forEach(function(p){ var v=num(p[1]); if(v!==undefined) payload[p[0]]=v; });
     var pd=txt('pf_pdate'); if(pd) payload.purchase_date=pd;
+    var nt=txt('pf_notes'); if(nt) payload.notes=nt;
     var btn=$('pf-savebtn'); btn.disabled=true; $('pf-msg').innerHTML='Saving…';
     window.flProperties.create(payload).then(function(res){
       btn.disabled=false;
-      if(!res){ $('pf-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — sign in again, then retry.':'Save failed — confirm your access scope, then retry.')+'</span>'; return; }
+      if(!res){ $('pf-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Your session expired. Sign in again, then try again.':'The property wasn\'t saved. Check that you can add properties to that company, then try again.')+'</span>'; return; }
       $('pf-msg').innerHTML='<span class="ok">✓ Saved.</span> '+esc(res.address)+' added.';
       PROPS.unshift(res);
-      ['pf_address','pf_units','pf_value','pf_price','pf_pdate','pf_beds','pf_baths','pf_sqft'].forEach(function(id){ if($(id)) $(id).value=''; });
+      FORM_IDS.forEach(function(id){ if($(id)) $(id).value=''; });
       $('pf_status').selectedIndex=0; $('pf_entity').selectedIndex=0;
-      renderKpis(); renderRows(); renderRollup();
+      renderList();
     });
   }
 
-  function del(id){
+  // Delete through the status-carrying call, so each refusal says the right thing (409 lease history,
+  // 403 not yours to delete, 404 already gone, 0 no session or no answer).
+  function delX(id){
     if(!id) return;
-    var p=null; for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id){ p=PROPS[i]; break; } }
+    var p=findProp(id);
     if(!window.confirm('Delete '+((p&&p.address)||'this property')+'? This removes it from your account.')) return;
-    window.flProperties.del(id).then(function(res){
-      if(!res){ $('pf-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — nothing was deleted.':'Delete failed — only the creator or an admin can delete it.')+'</span>'; return; }
-      PROPS=PROPS.filter(function(x){ return x.id!==id; });
-      renderKpis(); renderRows(); renderRollup();
-      $('pf-msg').innerHTML='<span class="ok">✓ Deleted.</span>';
+    var msg=$('pf-listmsg');
+    if(!P()){ msg.innerHTML='<span class="err">Couldn\'t delete:</span> this screen didn\'t load fully. Reload and try again.'; return; }
+    msg.innerHTML='Deleting…';
+    P().properties.delX(id).then(function(res){
+      if(res&&res.ok){
+        PROPS=PROPS.filter(function(x){ return String(x.id)!==String(id); });
+        if(VIEW_ID===String(id)) closeView();
+        renderList();
+        msg.innerHTML='<span class="ok">✓ Deleted.</span> '+esc((p&&p.address)||'The property')+' was removed.';
+        return;
+      }
+      if(res&&res.status===0&&!isAuthed()){ showAuth(); return; }
+      if(res&&res.status===404){ PROPS=PROPS.filter(function(x){ return String(x.id)!==String(id); }); renderList(); }
+      msg.innerHTML='<span class="err">Couldn\'t delete:</span> '+esc(refusal(res,'property.delete'));
     });
   }
 
@@ -212,28 +291,28 @@
     if(val!=='') patch.asset_value=Number(val);
     if(!window.confirm('Set '+code+' portfolio facts to doors '+units+(val!==''?(' · value $'+Number(val).toLocaleString('en-US')):'')+'?\n\n(Your loan balance is left untouched.)')) return;
     msg.innerHTML='Applying…';
-    // PATCH if a row exists (preserves loan_balance); else create one with just these fields.
+    // PATCH if a row exists (keeps the loan balance); else create one with just these fields.
     var p = cur ? window.flPortfolioFacts.update(code, patch)
                 : window.flPortfolioFacts.upsert(Object.assign({entity_code:code, source:'property-rollup'}, patch));
     p.then(function(res){
-      if(!res){ msg.innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — nothing changed.':'Apply failed — confirm entity access, then retry.')+'</span>'; return; }
-      // refresh facts cache so the "current" line updates
+      if(!res){ msg.innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Your session expired. Nothing changed.':'Nothing changed. Your role may not be allowed to change portfolio facts for that company.')+'</span>'; return; }
       window.flPortfolioFacts.list().then(function(rows){ FACTS=rows||[]; renderRollup(); });
-      msg.innerHTML='<span class="ok">✓ Applied to '+esc(code)+'.</span> LTV/per-door recompute on the dashboard.';
+      msg.innerHTML='<span class="ok">✓ Applied to '+esc(code)+'.</span> The dashboard recalculates loan-to-value and per-door figures from these.';
     });
   }
 
   // ── TD-252: edit a property in place ─────────────────────────────────────────────────────────
-  // ADD A PROPERTY is the only form. Edit on a row re-opens it filled with that row; the company (owning
-  // entity) is shown but locked and is never sent. Save sends PATCH /api/properties/{id} with ONLY the
-  // fields that changed — a field blanked that had a value goes as null (clear it). The row on screen is
-  // then replaced by the row the server sends back, so what you see is what the server holds.
-  var EDIT_TEXT = [['address','pf_address'],['status','pf_status'],['purchase_date','pf_pdate']];
+  // ADD A PROPERTY is the only form. Edit on a row re-opens it filled with that row. Save sends PATCH
+  // /api/properties/{id} with ONLY the fields that changed — a field blanked that had a value goes as null
+  // (clear it). A different company is a MOVE, confirmed first; the server checks both sides and its own
+  // words come back on a refusal. The row on screen is then replaced by the row the server sends back.
+  var FORM_IDS = ['pf_address','pf_units','pf_value','pf_price','pf_pdate','pf_beds','pf_baths','pf_sqft','pf_notes'];
+  var EDIT_TEXT = [['address','pf_address'],['status','pf_status'],['purchase_date','pf_pdate'],['notes','pf_notes']];
   var EDIT_NUMS = [['units','pf_units'],['market_value','pf_value'],['purchase_price','pf_price'],['beds','pf_beds'],['baths','pf_baths'],['sqft','pf_sqft']];
-  var FIELD_WORDS = { address:'Address', entity_code:'Owning entity', status:'Status', units:'Units / doors', market_value:'Market value', purchase_price:'Purchase price', purchase_date:'Purchase date', beds:'Beds', baths:'Baths', sqft:'Sqft' };
+  var FIELD_WORDS = { address:'Address', entity_code:'Owning company', status:'Status', units:'Doors', market_value:'Market value', purchase_price:'Purchase price', purchase_date:'Purchase date', beds:'Beds', baths:'Baths', sqft:'Sqft', notes:'Notes' };
   function findProp(id){ for(var i=0;i<PROPS.length;i++){ if(String(PROPS[i].id)===String(id)) return PROPS[i]; } return null; }
   // what the server holds, in the form's own terms: '' for blank, a date's first ten characters, a number as it prints
-  function normText(v,key){ if(v==null) return ''; v=String(v); return key==='purchase_date' ? v.slice(0,10) : v; }
+  function normText(v,key){ if(v==null) return ''; v=String(v); return key==='purchase_date' ? v.slice(0,10) : (key==='notes' ? v.trim() : v); }
   function normNum(v){ return (v==null||v==='') ? '' : String(Number(v)); }
   function trimDot(s){ return String(s||'').replace(/[.\s]+$/,''); }
   // A select must SHOW the row's value even when it is not one of its choices (a company outside this person's
@@ -249,7 +328,7 @@
     }
   }
   // The server's own words on a refusal: a plain sentence passes through; a list of field problems becomes
-  // "Units / doors: …" named as the form names them. Any other shape -> '' and the caller's plain fallback speaks.
+  // "Doors: …" named as the form names them. Any other shape -> '' and the caller's plain fallback speaks.
   function serverWords(data){
     var d=data&&data.detail;
     if(typeof d==='string') return d;
@@ -274,8 +353,12 @@
       if(raw!=='' && !isFinite(+raw)) return {error:FIELD_WORDS[key]+' must be a number.'};
       now=(raw==='') ? '' : String(+raw);
       was=normNum(p[key]);
+      // a withheld figure (hidden for this role) arrives blank: leaving it blank is not "clear it"
+      if(p.amounts_visible===false && (key==='market_value'||key==='purchase_price') && raw==='' && p[key]==null) continue;
       if(now!==was) patch[key] = (raw==='') ? null : +raw;
     }
+    var ent=($('pf_entity')&&$('pf_entity').value)||'';
+    if(ent!==(p.entity_code==null?'':String(p.entity_code))) patch.entity_code = ent==='' ? null : ent;
     return {patch:patch};
   }
   function hasUnsavedEdit(){
@@ -288,9 +371,8 @@
     var editing=!!p, note=$('pf-editnote');
     $('pf-form-label').textContent = editing ? 'EDIT A PROPERTY' : 'ADD A PROPERTY';
     note.style.display = editing ? '' : 'none';
-    note.innerHTML = editing ? 'Editing <b>'+esc(p.address)+'</b>. Change what you need, then press Save changes. The company it belongs to stays as it is.' : '';
+    note.innerHTML = editing ? 'Editing <b>'+esc(p.address)+'</b>. Change what you need, then press Save changes.'+(p.amounts_visible===false?' The value and purchase price are hidden for your role; leave them blank to keep them as they are.':'') : '';
     $('pf_entity_note').style.display = editing ? '' : 'none';
-    $('pf_entity').disabled = editing;
     $('pf-savebtn').textContent = editing ? 'Save changes' : 'Save property';
     $('pf-cancelbtn').style.display = editing ? '' : 'none';
   }
@@ -299,11 +381,12 @@
     showChoice($('pf_entity'), p.entity_code);
     showChoice($('pf_status'), p.status);
     $('pf_pdate').value = normText(p.purchase_date,'purchase_date');
+    $('pf_notes').value = (p.notes==null) ? '' : String(p.notes);
     EDIT_NUMS.forEach(function(f){ var v=p[f[0]]; $(f[1]).value = (v==null||v==='') ? '' : String(v); });
   }
   function resetForm(){
     EDIT_ID=null;
-    ['pf_address','pf_units','pf_value','pf_price','pf_pdate','pf_beds','pf_baths','pf_sqft'].forEach(function(id){ if($(id)) $(id).value=''; });
+    FORM_IDS.forEach(function(id){ if($(id)) $(id).value=''; });
     showChoice($('pf_status'), ''); showChoice($('pf_entity'), '');
     setFormMode(null);
   }
@@ -315,6 +398,7 @@
       var cur=findProp(EDIT_ID);
       if(!window.confirm('You changed '+((cur&&cur.address)||'a property')+' but haven\'t saved. Drop those changes and edit '+(p.address||'this one')+' instead?')) return;
     }
+    if(VIEW_ID!==null) closeView();
     EDIT_ID=String(p.id);
     fillForm(p); setFormMode(p);
     $('pf-msg').innerHTML='';
@@ -339,6 +423,10 @@
     if(r.error){ $('pf-msg').innerHTML='<span class="err">'+esc(r.error)+'</span> Nothing was sent.'; return; }
     var patch=r.patch;
     if(!Object.keys(patch).length){ $('pf-msg').innerHTML='Nothing changed, so nothing was saved.'; return; }
+    if('entity_code' in patch){
+      var to = patch.entity_code==null ? 'no company' : entName(patch.entity_code);
+      if(!window.confirm('Move '+(p.address||'this property')+' to '+to+'? Its repairs, insurance and due dates move with it.')){ $('pf-msg').innerHTML='Nothing was saved.'; return; }
+    }
     var btn=$('pf-savebtn'), cbtn=$('pf-cancelbtn');
     EDIT_BUSY=true; btn.disabled=true; cbtn.disabled=true; $('pf-msg').innerHTML='Saving…';
     function done(){ EDIT_BUSY=false; btn.disabled=false; cbtn.disabled=false; }
@@ -349,7 +437,7 @@
         var row = (res.data && res.data.id!=null) ? res.data : Object.assign({}, p, patch);
         for(var k=0;k<PROPS.length;k++){ if(String(PROPS[k].id)===id){ PROPS[k]=row; break; } }
         resetForm();
-        renderKpis(); renderRows(); renderRollup();
+        renderList();
         $('pf-msg').innerHTML='<span class="ok">✓ Saved.</span> '+esc(row.address)+' updated.';
         return;
       }
@@ -367,10 +455,284 @@
     });
   }
 
+  // ── One property's page: GET /api/properties/{id}/file, its Rent Roll rows, its punch tasks ────────
+  function openView(id){
+    if(!P()){ $('pf-listmsg').innerHTML='<span class="err">This screen didn\'t load fully.</span> Reload and try again.'; return; }
+    VIEW_ID=String(id); VIEW=null; UNIT_EDIT_ID=null;
+    $('pf-live').style.display='none'; $('pf-view').style.display='';
+    $('pf-view-body').innerHTML='<div class="card small muted">Loading this property…</div>';
+    return loadView();
+  }
+  function closeView(){
+    VIEW_ID=null; VIEW=null; UNIT_EDIT_ID=null;
+    $('pf-view').style.display='none'; $('pf-live').style.display='';
+  }
+  function loadView(){
+    var id=VIEW_ID;
+    return Promise.all([
+      P().file(id),
+      P().rentRoll({property_id:id}),
+      P().punchTasks.list({property_id:id}),
+    ]).then(function(out){
+      if(VIEW_ID!==id) return;        // the person moved on while this was loading
+      var f=out[0];
+      if(!(f&&f.ok&&f.data&&f.data.property)){
+        if(f&&f.status===0&&!isAuthed()){ showAuth(); return; }
+        if(f&&f.status===404){ PROPS=PROPS.filter(function(x){ return String(x.id)!==id; }); }
+        $('pf-view-body').innerHTML='<div class="card"><div class="err" style="margin-bottom:4px">Couldn\'t open this property.</div><div class="small">'+esc(refusal(f,'property.file'))+'</div></div>';
+        return;
+      }
+      VIEW={ file:f.data, roll:out[1], punch:out[2] };
+      renderView();
+    });
+  }
+
+  function section(label, tileId, tileLabel, body){
+    return '<div class="card"><div class="pf-sechead"><div class="section-label">'+esc(label)+'</div>'+(tileId?xref(tileLabel+' ↗',tileId):'')+'</div>'+body+'</div>';
+  }
+  function emptyLine(t){ return '<div class="small muted" style="padding:4px 2px">'+esc(t)+'</div>'; }
+  function table(head, rows){ return '<table><thead><tr>'+head.map(function(h){ return '<th>'+esc(h)+'</th>'; }).join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'; }
+  function d10(v){ return v==null||v==='' ? '—' : esc(String(v).slice(0,10)); }
+  function det(r,keys){ var d=(r&&r.details)||{}; for(var i=0;i<keys.length;i++){ var v=d[keys[i]]; if(v!=null&&v!=='') return v; } return null; }
+
+  function rollByUnit(){
+    var m={}, r=VIEW&&VIEW.roll;
+    if(r&&r.ok&&r.data&&Array.isArray(r.data.rows)) r.data.rows.forEach(function(x){ m[String(x.unit_id)]=x; });
+    return m;
+  }
+  // this property's Rent Roll answer: 'ok', 'missing' (database update not applied: 503, or 200 degraded) or 'error'
+  function viewRollState(){
+    var r=VIEW&&VIEW.roll;
+    if(r&&r.ok&&r.data&&r.data.degraded===true) return 'missing';
+    if(r&&r.ok) return 'ok';
+    return (r&&r.status===503) ? 'missing' : 'error';
+  }
+
+  function factsHtml(f){
+    var p=f.property, vis=p.amounts_visible!==false;
+    var facts=[
+      ['Company', p.entity_code?esc(entName(p.entity_code)):'—'],
+      ['Status', dash(p.status)],
+      ['Doors', esc(f.units_count)+(f.units_count_cached!=null&&!f.units_count_matches?' set up · '+esc(f.units_count_cached)+' listed':'')],
+      ['Beds / baths', dash(p.beds)+' / '+dash(p.baths)],
+      ['Sqft', dash(p.sqft)],
+      ['Market value', moneyOr(p.market_value, vis)],
+      ['Purchase price', moneyOr(p.purchase_price, vis)],
+      ['Purchase date', d10(p.purchase_date)],
+    ];
+    return '<div class="pf-facts">'+facts.map(function(x){ return '<div class="pf-fact"><div class="k">'+esc(x[0])+'</div><div class="v">'+x[1]+'</div></div>'; }).join('')+'</div>'+
+      (p.notes ? '<div class="pf-lab" style="margin-top:10px">Notes</div><div class="pf-notes">'+esc(p.notes)+'</div>' : '');
+  }
+
+  function doorsHtml(f){
+    var drift=P().util.driftWords(f);
+    var byUnit=rollByUnit(), vis=f.amounts_visible!==false;
+    var rollState=viewRollState(), rollOk=rollState==='ok';
+    var rows=(f.units||[]).map(function(u){
+      var rr=byUnit[String(u.id)];
+      var who = !rollOk ? '<span class="small muted">—</span>'
+        : !rr ? '<span class="small muted">—</span>'
+        : rr.occupancy==='occupied' ? esc(rr.occupant_name||'let')+' · '+(rr.amounts_visible===false?HIDDEN:money(rr.rent_amount))
+        : rr.occupancy==='committed' ? 'let from '+d10(rr.committed_from)
+        : '<span class="small muted">vacant</span>';
+      return '<tr'+(UNIT_EDIT_ID===String(u.id)?' class="pf-editing"':'')+'><td style="font-weight:700">'+esc(u.label)+'</td><td>'+dash(u.status)+'</td>'+
+        '<td>'+dash(u.beds)+' / '+dash(u.baths)+'</td><td>'+moneyOr(u.market_rent, vis)+'</td><td>'+who+'</td>'+
+        '<td style="white-space:nowrap"><button type="button" class="pf-edit" data-unit-edit="'+esc(u.id)+'">Edit</button><button type="button" class="pf-del" data-unit-del="'+esc(u.id)+'" title="Remove this door">🗑</button></td></tr>';
+    });
+    var editing = UNIT_EDIT_ID!==null;
+    return (drift?'<div class="pf-warn">'+esc(drift)+'</div>':'')+
+      (rows.length ? table(['DOOR','STATUS','BEDS / BATHS','ASKING RENT','WHO IS IN IT',''],rows) : emptyLine('No doors set up yet. Add the first one below.'))+
+      (!rollOk ? '<div class="small muted" style="margin-top:6px">'+(rollState==='missing'
+        ? 'Who is in each door needs a database update that hasn\'t been applied yet.'
+        : 'Who is in each door couldn\'t be loaded from the Rent Roll.')+'</div>' : '')+
+      '<div class="pf-lab" style="margin-top:12px" id="pf-unit-formlabel">'+(editing?'EDIT THIS DOOR':'ADD A DOOR')+'</div>'+
+      '<div class="pf-grid">'+
+        '<div class="pf-field"><span class="pf-lab">Label *</span><input class="pf-in" id="pu_label" placeholder="A, 2B, Main"></div>'+
+        '<div class="pf-field"><span class="pf-lab">Status</span><select class="pf-in" id="pu_status"><option value="">—</option><option value="vacant">vacant</option><option value="occupied">occupied</option><option value="down">down</option><option value="rehab">rehab</option></select></div>'+
+        '<div class="pf-field"><span class="pf-lab">Beds</span><input class="pf-in" id="pu_beds" inputmode="decimal"></div>'+
+        '<div class="pf-field"><span class="pf-lab">Baths</span><input class="pf-in" id="pu_baths" inputmode="decimal"></div>'+
+        '<div class="pf-field"><span class="pf-lab">Sqft</span><input class="pf-in" id="pu_sqft" inputmode="numeric"></div>'+
+        '<div class="pf-field"><span class="pf-lab">Asking rent ($)</span><input class="pf-in" id="pu_rent" inputmode="decimal" placeholder="blank = not set"></div>'+
+        '<div class="pf-field full"><span class="pf-lab">Notes</span><input class="pf-in" id="pu_notes"></div>'+
+      '</div>'+
+      '<button type="button" class="pf-save" data-unit-save="1">'+(editing?'Save door':'Add door')+'</button>'+(editing?'<button type="button" class="pf-cancel" data-unit-cancel="1">Cancel</button>':'')+
+      '<div class="pf-msg" id="pu-msg"></div>'+
+      '<div class="small muted">Tenants and leases for each door are added on the Rent Roll.</div>';
+  }
+
+  function rentHtml(f){
+    var r=f.rent;
+    if(!r) return emptyLine('Rent isn\'t available for this property yet.');
+    // active_leases null = the rent books were not read (their tables are missing), whatever amounts_visible says
+    if(r.active_leases==null) return emptyLine('Rent needs a database update that hasn\'t been applied yet.');
+    var leases=Number(r.active_leases)||0;
+    if(!leases) return emptyLine('No active leases on this property yet.');
+    if(r.amounts_visible===false) return '<div class="small">'+leases+' active lease'+(leases===1?'':'s')+'. Rent amounts are hidden for your role.</div>';
+    return '<div class="pf-facts">'+
+      '<div class="pf-fact"><div class="k">Active leases</div><div class="v">'+leases+'</div></div>'+
+      '<div class="pf-fact"><div class="k">Rent expected each month</div><div class="v">'+money(r.expected_rent_monthly)+'</div></div>'+
+      '<div class="pf-fact"><div class="k">Collected this month</div><div class="v">'+money(r.collected_mtd)+'</div></div>'+
+      '<div class="pf-fact"><div class="k">Owed</div><div class="v">'+money(r.delinquent_total)+'</div></div></div>'+
+      '<div class="small muted" style="margin-top:6px">From the books on the Rent Roll. No money moves from this page.</div>';
+  }
+
+  function workHtml(f){
+    var rows=(f.work_orders||[]).map(function(w){
+      return '<tr><td>'+dash(det(w,['title','summary','issue'])||w.notes||'Work order')+'</td><td>'+dash(w.status)+'</td><td>'+dash(w.priority)+'</td><td>'+d10(w.due)+'</td></tr>';
+    });
+    return rows.length ? table(['JOB','STATUS','PRIORITY','DUE'],rows) : emptyLine('No work orders for this property.');
+  }
+  function insuranceHtml(f){
+    var vis=f.amounts_visible!==false;
+    var rows=(f.insurance||[]).map(function(i){
+      return '<tr><td>'+dash(i.carrier)+'</td><td>'+dash(i.coverage_type)+'</td><td>'+d10(i.renewal_date)+'</td><td>'+moneyOr(i.premium, vis)+'</td></tr>';
+    });
+    return rows.length ? table(['CARRIER','COVERAGE','RENEWS','PREMIUM'],rows) : emptyLine('No insurance policies for this property.');
+  }
+  function deadlineRows(list){
+    return list.map(function(d){ return '<tr><td>'+dash(d.item)+'</td><td>'+d10(d.due_date)+'</td><td>'+dash(d.type)+'</td><td>'+(d.hard?'hard':'—')+'</td></tr>'; });
+  }
+  function deadlinesHtml(f){
+    var rows=deadlineRows((f.deadlines||[]).filter(function(d){ return d.type!=='tax'; }));
+    return rows.length ? table(['WHAT','DUE','KIND','DEADLINE'],rows) : emptyLine('No due dates for this property.');
+  }
+  function taxesHtml(f){
+    var rows=deadlineRows(f.taxes||[]);
+    return rows.length ? table(['WHAT','DUE','KIND','DEADLINE'],rows) : emptyLine('No tax due dates for this property.');
+  }
+  function loansHtml(f){
+    // loans_visible false (or, from an older server, no flag and money withheld) = hidden for this role, not "none"
+    var hidden = f.loans_visible===false || (f.loans_visible==null && f.amounts_visible===false && !(f.loans||[]).length);
+    if(hidden) return '<div class="small"><span class="pf-hidden">Loan details are hidden for your role.</span></div>';
+    var rows=(f.loans||[]).map(function(l){
+      // BALANCE is the current balance only (0 = paid off). A blank current balance is unknown; the original
+      // figure is never shown in its place without saying so.
+      var bal=det(l,['current_balance']), orig=det(l,['original_balance']);
+      var balCell = bal!=null ? money(bal)
+        : orig!=null ? 'not on file <span class="small muted">(original '+money(orig)+')</span>' : '—';
+      var rate=det(l,['rate']);
+      var rateCell = rate==null ? '—' : esc(String(rate))+(isFinite(Number(rate)) ? '%' : '');
+      return '<tr><td>'+dash(l.label)+'</td><td>'+dash(det(l,['lender']))+'</td><td>'+balCell+'</td><td>'+rateCell+'</td><td>'+d10(det(l,['maturity']))+'</td></tr>';
+    });
+    return rows.length ? table(['LOAN','LENDER','BALANCE','RATE','MATURES'],rows) : emptyLine('No loans recorded for this property.');
+  }
+  function punchHtml(){
+    var r=VIEW.punch;
+    if(!(r&&r.ok&&Array.isArray(r.data))){
+      var st=r?r.status:0;
+      return emptyLine(st===503 ? 'The punch list needs a database update that hasn\'t been applied yet.'
+        : st===403 ? 'Your role can\'t see the punch list.'
+        : 'The punch list couldn\'t be loaded right now. Reload to try again.');
+    }
+    var rows=r.data.map(function(t){ return '<tr><td>'+dash(t.title)+'</td><td>'+dash(t.priority)+'</td><td>'+dash(t.status)+'</td><td>'+d10(t.due_date)+'</td></tr>'; });
+    return rows.length ? table(['TASK','PRIORITY','STATUS','DUE'],rows) : emptyLine('No punch tasks for this property.');
+  }
+
+  function renderView(){
+    var f=VIEW.file, p=f.property;
+    $('pf-view-body').innerHTML=
+      '<div class="card"><div class="section-label">PROPERTY</div><div style="font-size:17px;font-weight:800;margin:2px 0 6px">'+esc(p.address)+'</div>'+factsHtml(f)+
+        '<div style="margin-top:10px"><button type="button" class="pf-edit" data-edit="'+esc(p.id)+'">Edit this property</button></div></div>'+
+      section('DOORS', 'rent-roll', 'Rent Roll', doorsHtml(f))+
+      section('RENT', 'rent-roll', 'Rent Roll', rentHtml(f))+
+      section('WORK ORDERS', 'maintenance', 'Maintenance', workHtml(f))+
+      section('PUNCH LIST', 'punch-list', 'Punch List', punchHtml())+
+      section('INSURANCE', 'insurance', 'Insurance', insuranceHtml(f))+
+      section('DUE DATES', 'calendar', 'Calendar', deadlinesHtml(f))+
+      section('TAXES', 'taxes', 'Taxes', taxesHtml(f))+
+      section('LOANS', 'loans-lenders', 'Loans', loansHtml(f))+
+      section('DOCUMENTS', 'document-navigator', 'Documents', '<div id="pf-docs"></div>');
+    fillUnitForm();
+    var el=$('pf-docs');
+    if(el && window.flLinkedDocs){
+      try{ flLinkedDocs.mountStrip(el, { target:'property:'+p.id, canUpload:true, entity_code:p.entity_code||undefined, source:'property-file', emptyText:'No documents linked to this property yet.' }); }catch(e){ el.textContent='Documents couldn\'t be loaded right now.'; }
+    } else if(el){ el.textContent='Documents couldn\'t be loaded right now.'; }
+  }
+
+  // ── Doors editor (POST/PATCH/DELETE /api/units) ───────────────────────────────────────────────
+  function findUnit(id){ var us=(VIEW&&VIEW.file.units)||[]; for(var i=0;i<us.length;i++){ if(String(us[i].id)===String(id)) return us[i]; } return null; }
+  var UNIT_NUMS=[['beds','pu_beds'],['baths','pu_baths'],['sqft','pu_sqft'],['market_rent','pu_rent']];
+  var UNIT_TEXT=[['label','pu_label'],['status','pu_status'],['notes','pu_notes']];
+  function fillUnitForm(){
+    var u=UNIT_EDIT_ID!==null ? findUnit(UNIT_EDIT_ID) : null;
+    if(!u) return;
+    UNIT_TEXT.forEach(function(f){ if($(f[1])) $(f[1]).value = u[f[0]]==null?'':String(u[f[0]]); });
+    UNIT_NUMS.forEach(function(f){ if($(f[1])) $(f[1]).value = u[f[0]]==null?'':String(u[f[0]]); });
+  }
+  // {body} for a new door, or {patch} of only the changed fields of the door being edited, or {error}
+  function readUnit(u){
+    var out={}, i, key, raw;
+    var label=(($('pu_label')&&$('pu_label').value)||'').trim();
+    if(!label) return {error:'A door needs a label, like A or 2B.'};
+    for(i=0;i<UNIT_NUMS.length;i++){
+      key=UNIT_NUMS[i][0]; raw=(($(UNIT_NUMS[i][1])&&$(UNIT_NUMS[i][1]).value)||'').trim();
+      if(raw!==''&&!isFinite(+raw)) return {error:({beds:'Beds',baths:'Baths',sqft:'Sqft',market_rent:'Asking rent'})[key]+' must be a number.'};
+      var nv = raw==='' ? null : +raw;
+      if(u){
+        if(key==='market_rent' && VIEW.file.amounts_visible===false && raw==='' && u[key]==null) continue;   // withheld, not cleared
+        if(normNum(u[key])!==(raw===''?'':String(+raw))) out[key]=nv;
+      } else if(nv!==null) out[key]=nv;
+    }
+    for(i=0;i<UNIT_TEXT.length;i++){
+      key=UNIT_TEXT[i][0]; raw=(($(UNIT_TEXT[i][1])&&$(UNIT_TEXT[i][1]).value)||'').trim();
+      if(u){
+        var was=u[key]==null?'':String(u[key]);
+        if(raw!==was){ if(key==='label') out.label=raw; else out[key]= raw==='' ? null : raw; }
+      } else if(raw!=='') out[key]=raw;
+    }
+    return u ? {patch:out} : {body:out};
+  }
+  function saveUnit(){
+    if(UNIT_BUSY||!VIEW) return;
+    var msg=$('pu-msg'), u=UNIT_EDIT_ID!==null ? findUnit(UNIT_EDIT_ID) : null;
+    if(UNIT_EDIT_ID!==null && !u){ UNIT_EDIT_ID=null; renderView(); return; }
+    var r=readUnit(u);
+    if(r.error){ msg.innerHTML='<span class="err">'+esc(r.error)+'</span> Nothing was sent.'; return; }
+    var call, what;
+    if(u){
+      if(!Object.keys(r.patch).length){ msg.innerHTML='Nothing changed, so nothing was saved.'; return; }
+      call=P().units.update(u.id, r.patch); what='unit.update';
+    } else {
+      r.body.property_id=VIEW.file.property.id;
+      call=P().units.create(r.body); what='unit.create';
+    }
+    UNIT_BUSY=true; msg.innerHTML='Saving…';
+    call.then(function(res){
+      UNIT_BUSY=false;
+      if(res&&res.ok){ UNIT_EDIT_ID=null; ROLL_DIRTY=true; return loadView().then(function(){ var m=$('pu-msg'); if(m) m.innerHTML='<span class="ok">✓ Saved.</span> Door '+esc((res.data&&res.data.label)||'')+' is on file.'; }); }
+      if(res&&res.status===0&&!isAuthed()){ showAuth(); return; }
+      msg.innerHTML='<span class="err">Couldn\'t save the door:</span> '+esc(refusal(res, what));
+    });
+  }
+  function delUnit(id){
+    if(UNIT_BUSY||!VIEW) return;
+    var u=findUnit(id); if(!u) return;
+    if(!window.confirm('Remove door '+(u.label||'')+' from '+(VIEW.file.property.address||'this property')+'?')) return;
+    var msg=$('pu-msg'); UNIT_BUSY=true; msg.innerHTML='Removing…';
+    P().units.del(id).then(function(res){
+      UNIT_BUSY=false;
+      if(res&&res.ok){ if(UNIT_EDIT_ID===String(id)) UNIT_EDIT_ID=null; ROLL_DIRTY=true; return loadView().then(function(){ var m=$('pu-msg'); if(m) m.innerHTML='<span class="ok">✓ Removed.</span> Door '+esc(u.label||'')+' is gone.'; }); }
+      if(res&&res.status===0&&!isAuthed()){ showAuth(); return; }
+      msg.innerHTML='<span class="err">Couldn\'t remove the door:</span> '+esc(refusal(res,'unit.delete'));
+    });
+  }
+
   document.addEventListener('click', function(ev){
     var t=ev.target; if(!t||!t.closest) return;
+    var o=t.closest('[data-flopen]'); if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-flopen')); return; }
+    var v=t.closest('[data-open-prop]'); if(v){ ev.preventDefault(); openView(v.getAttribute('data-open-prop')); return; }
+    if(t.closest('[data-view-back]')){
+      ev.preventDefault(); closeView(); renderList();
+      // a door changed on that page: the list's rent column and door count re-read the Rent Roll
+      if(ROLL_DIRTY) loadRoll().then(renderList);
+      return;
+    }
     var e=t.closest('[data-edit]'); if(e){ ev.preventDefault(); beginEdit(e.getAttribute('data-edit')); return; }
-    var d=t.closest('[data-del]'); if(d){ ev.preventDefault(); del(d.getAttribute('data-del')); return; }
+    var d=t.closest('[data-del]'); if(d){ ev.preventDefault(); delX(d.getAttribute('data-del')); return; }
+    var ue=t.closest('[data-unit-edit]'); if(ue){ ev.preventDefault(); UNIT_EDIT_ID=String(ue.getAttribute('data-unit-edit')); renderView(); return; }
+    var ud=t.closest('[data-unit-del]'); if(ud){ ev.preventDefault(); delUnit(ud.getAttribute('data-unit-del')); return; }
+    if(t.closest('[data-unit-save]')){ ev.preventDefault(); saveUnit(); return; }
+    if(t.closest('[data-unit-cancel]')){ ev.preventDefault(); UNIT_EDIT_ID=null; renderView(); return; }
     var r=t.closest('[data-rollup]'); if(r){ ev.preventDefault(); applyRollup(r.getAttribute('data-rollup'), +r.getAttribute('data-units'), r.getAttribute('data-val')); }
   });
 
@@ -379,22 +741,24 @@
     var cb=$('pf-cancelbtn'); if(cb) cb.addEventListener('click', cancelEdit);   // TD-252
     if(!isAuthed()){ showAuth(); return; }
     $('pf-auth').style.display='none'; $('pf-live').style.display='';
-    Promise.all([
+    return Promise.all([
       window.flProperties.list(),
       window.flEntities ? window.flEntities.list() : Promise.resolve([]),
-      window.flPortfolioFacts ? window.flPortfolioFacts.list() : Promise.resolve([])
+      window.flPortfolioFacts ? window.flPortfolioFacts.list() : Promise.resolve([]),
+      loadRoll()
     ]).then(function(out){
       if(out[0]==null && window.flApi && !flApi.authed()){ showAuth(); return; }
+      if(out[0]==null){ $('pf-loading').style.display='none'; $('pf-rows').innerHTML='<tr><td colspan="7" class="small err">Couldn\'t load your properties. Reload to try again.</td></tr>'; return; }
       PROPS=out[0]||[]; ENTITIES=out[1]||[]; FACTS=out[2]||[];
       boot();
     }).catch(function(){
       if(window.flApi && !flApi.authed()) showAuth();
-      else { $('pf-loading').style.display='none'; $('pf-rows').innerHTML='<tr><td colspan="7" class="small err">Could not load properties — reload to retry.</td></tr>'; }
+      else { $('pf-loading').style.display='none'; $('pf-rows').innerHTML='<tr><td colspan="7" class="small err">Couldn\'t load your properties. Reload to try again.</td></tr>'; }
     });
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>try{ FLSettings.mount({tileId:'property-file'}); }catch(e){}</script>
 </body>
 </html>

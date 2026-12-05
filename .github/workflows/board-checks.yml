@@ -1,0 +1,51 @@
+name: Board checks
+
+# W1-08: every pull request runs every board test plus the two tree checks below. The Pages
+# deploy (auto-deploy.yml) calls this same workflow and will not publish unless it is green,
+# so a push to main is checked once, by the deploy, not twice. Replaces the earlier tests.yml.
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes the older run; a call from the deploy has
+# its own group (run id) and is never cancelled from here.
+concurrency:
+  group: board-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # npm test = node tests/run.js: every file in tests/, one process each (no dependencies)
+      - run: npm test
+
+  version-stamp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Strict: ONE ?v= version on every include and the same version in sw.js CACHE_NAME.
+      # A red here means run `python scripts/stamp_versions.py <VERSION>` and commit (the
+      # integrator stamps once per wave).
+      - run: python scripts/stamp_versions.py --check --strict
+
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # config/layers.json parses, every layer's group is declared, and every drilldown page exists
+      - run: node scripts/check_registry.js

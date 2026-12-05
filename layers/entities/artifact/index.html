@@ -42,10 +42,12 @@
   <div class="preview-banner">
     <b>Your companies — one place.</b> Every row is <b>read live</b> from your account, and you see
     only the companies you’ve been given access to. Legal name, type, parent, ownership %, and
-    primary bank are <b>real</b>. EIN, formation date, registered agent, door count, and annual-report
-    status are <b>not on file yet</b> — they show as <b>“—” (not known)</b>, never a guess,
-    until the Secretary of State records are connected.
-    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Ellis</b> and say “flag annual reports due in 90 days” — Ellis will reshape this view once those records are connected.</div>
+    primary bank are <b>real</b>. Door counts add up the properties <b>you can see</b> under each company.
+    Filing details — where and when the company was formed, its registered agent, its Secretary of State
+    file number, its next annual-report date, and the <b>last 4 digits</b> of its EIN — are what you
+    <b>type in</b> here; nothing is pulled from the Secretary of State (that connection isn’t built).
+    Anything not on file shows as <b>“—” (not known)</b>, never a guess.
+    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dean</b> and ask “which annual reports are due?” — the due dates you enter here also go on your calendar.</div>
   </div>
 
   <!-- Sign-in required (shown when not authenticated) -->
@@ -62,7 +64,9 @@
     <div class="card" data-view-section="detail-rows">
       <div class="section-label">COMPANY DETAIL</div>
       <table><tbody id="ent-detail-rows"></tbody></table>
-      <div class="small dim" style="margin-top:8px">“—” = not on file yet (not known). An EIN is never a guess.</div>
+      <div class="small dim" style="margin-top:8px">“—” = not on file yet (not known). Only the last 4 digits of an EIN are kept — never the full number.</div>
+      <div class="small" id="ent-reg-note" style="margin-top:6px"></div>
+      <div id="ent-edit"></div>
     </div>
 
     <div class="card" data-view-section="roster">
@@ -70,6 +74,14 @@
       <table><thead><tr><th>COMPANY</th><th>TYPE</th><th>PARENT</th><th>DOORS</th><th>BANK</th><th>ANNUAL REPORT</th><th></th></tr></thead>
         <tbody id="ent-rows"></tbody>
       </table>
+      <div class="ent-msg" id="ent-del-msg"></div>
+    </div>
+
+    <div class="card" id="ent-removed" data-view-section="removed" style="display:none">
+      <div class="section-label">REMOVED COMPANIES</div>
+      <div class="small muted">Companies taken off the active list. Restoring one puts it back on the list as it was.</div>
+      <table><tbody id="ent-removed-rows"></tbody></table>
+      <div class="ent-msg" id="ent-removed-msg"></div>
     </div>
 
     <div class="card ent-form" id="ent-add" data-view-section="add">
@@ -95,14 +107,14 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account’s company records, read live — you see only the companies you’ve been given access to. Ownership % and parent are saved straight back to the record (no parent = top-level; a company rolls up into its parent only when wholly owned, at exactly 100.00%). Primary bank shows what is on each company's record, or “—” when none is recorded. EIN, formation date and registered agent will come from the Secretary of State records in a later phase.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account’s company records, read live — you see only the companies you’ve been given access to. Ownership % and parent are saved straight back to the record (no parent = top-level; a company rolls up into its parent only when wholly owned, at exactly 100.00%). Primary bank shows what is on each company's record, or “—” when none is recorded. Filing details are typed in by you and saved to the company's record; nothing is fetched from the Secretary of State or the Comptroller.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-access.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-scope-select.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-access.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-scope-select.js?v=20261204a"></script>
 <script>
   var ENTS = [], current = 0, viewOps = [], SELE = null, scope = null;
   var NO_CREATE = false, ACCESS = null;   // the empty state: no create offer / the access fact (shared/fl-access.js)
@@ -112,8 +124,19 @@
   // it; the busy row renders from it), else false/undefined
   var OWN_INFLIGHT = {};
   var PAR_INFLIGHT = {};   // entity id -> { pid: the parent picked } while its Parent PATCH is pending (TD-239)
+  // W2-27: who the server says this person is (GET /api/me): 'owner' | 'genesis' | 'member' | null (not known —
+  // controls stay offered and the server decides). A member never changes a company (FL refuses role user).
+  var ROLE = null;
+  // GET /api/entities/registry: filing facts + door counts. loaded=false until it answers; status = its HTTP status.
+  var REG = { loaded:false, status:null, available:false, doorsAvailable:false, detail:'' };
+  var REMOVED = [];        // removed (inactive) companies, for the restore list
+  var EDIT_INFLIGHT = {};  // entity id -> true while its name/type/bank or filing PATCH is pending
+  var DEL_INFLIGHT = {};   // entity id -> true while its DELETE is pending
   function scopedENTS(){ return SELE ? ENTS.filter(function(e){ return SELE.indexOf(e.id)>=0; }) : ENTS; }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  // all five characters (builder rules §6): a single quote escaped too, so no value can close an attribute
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function canEdit(){ return ROLE !== 'member'; }
+  function isOwnerRole(){ return ROLE === 'owner' || ROLE === 'genesis'; }
   // dash(): honest UNKNOWN — a missing/blank value renders as "—" and is NEVER fabricated.
   function dash(v){ return (v==null || v==='') ? '—' : esc(v); }
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
@@ -132,11 +155,32 @@
       // ("100.00") — never coerced to a float, never defaulted: null = not established.
       ownership_pct: pctStr(e.ownership_pct),
       created_at: e.created_at || null,      // real
-      // not yet backed by the entities table — honest unknowns:
-      role: null, role_tag: null, state: null, doors: null,
-      ein: null, formed: null, registered_agent: null, annual_report: null,
+      active: e.active !== false,
+      // filled from GET /api/entities/registry (applyRegistry); null = not on file / not known, never a guess
+      state: null, formed: null, registered_agent: null, sos_file_number: null, ein_last4: null,
+      annual_report_due: null, annual_report: null,
+      doors: null, properties: null, props_without_doors: null, props_mismatch: null,
       _sample: !!e._sample
     };
+  }
+  // the filing facts alone — also used for the PATCH …/registry echo, which carries no door count
+  function applyFacts(e, x){
+    e.state = x.formation_state || null; e.formed = x.formation_date || null;
+    e.registered_agent = x.registered_agent || null; e.sos_file_number = x.sos_file_number || null;
+    e.ein_last4 = x.ein_last4 || null; e.annual_report_due = x.annual_report_due || null;
+    e.annual_report = (x.annual_report && x.annual_report.status) ? x.annual_report : null;
+  }
+  // Merge one registry row (FL's answer for this company) into the view model. Only what the server says is
+  // available is taken: a registry the database can't hold yet leaves every filing fact null ("—").
+  function applyRegistry(e, x){
+    if(!e || !x) return;
+    if(REG.available) applyFacts(e, x);
+    if(REG.doorsAvailable){
+      e.doors = (typeof x.doors === 'number') ? x.doors : null;
+      e.properties = (typeof x.properties === 'number') ? x.properties : null;
+      e.props_without_doors = (typeof x.properties_without_doors === 'number') ? x.properties_without_doors : null;
+      e.props_mismatch = (typeof x.properties_doors_mismatch === 'number') ? x.properties_doors_mismatch : null;
+    }
   }
   function parentName(pid){
     if(!pid) return null;
@@ -195,7 +239,7 @@
       // the plain top-level row still carries the message slot, so a just-cleared stale value can say so here
       if(e.ownership_pct==null) return '<span class="muted">n/a — top-level company</span>'+(e._sample?'':'<div class="ent-msg" id="ent-own-msg"></div>');
       // a value survived a promote-to-top-level (the server keeps it): say so, and let it be cleared
-      return '<span class="muted">n/a — top-level company</span> <span class="pill ry">a stale '+esc(e.ownership_pct)+'% is still recorded</span>'+(e._sample?'':editor(false));
+      return '<span class="muted">n/a — top-level company</span> <span class="pill ry">a stale '+esc(e.ownership_pct)+'% is still recorded</span>'+((e._sample||!canEdit())?'':editor(false));
     }
     var known = parentName(e.parent_entity_id);
     var pn = known ? esc(known) : null;
@@ -209,7 +253,7 @@
           ? '<span class="pill rg">wholly owned · consolidates into '+pn+'&rsquo;s rollup</span>'
           : '<span class="pill ry">partner stake · excluded from '+pn+'&rsquo;s rollup</span>');
     }
-    return e._sample ? shown : shown+editor(true);
+    return (e._sample || !canEdit()) ? shown : shown+editor(true);   // a member changes no company (FL refuses role user)
   }
 
   function arStatus(ar){
@@ -235,18 +279,42 @@
       ['Type', esc(e.type)],
       ['Parent', parentLabel(e.parent_entity_id)+parentEditor(e)],
       ['Ownership', ownershipCell(e)],
-      ['Formed', dash(e.formed)+' '+xref('Document Navigator','document-navigator')],
+      ['Formed', dash(e.formed)+(e.state ? ' <span class="muted">in</span> '+esc(e.state) : '')+' '+xref('Document Navigator','document-navigator')],
       ['Registered agent', dash(e.registered_agent)],
-      ['EIN', dash(e.ein)],
+      ['SOS file number', dash(e.sos_file_number)],
+      ['EIN (last 4)', e.ein_last4 ? 'ends in '+esc(e.ein_last4) : '—'],
       ['Primary bank', dash(e.bank)],
-      ['Doors owned', dash(e.doors)+' '+xref('Property File','property-file')],
+      ['Doors owned', doorsText(e)+' '+xref('Property File','property-file')],
       ['Annual report', '<span class="pill '+ar.cls+'">'+ar.txt+'</span> '+xref('Calendar','calendar')+' '+xref('Compliance','compliance')]
     ];
     document.getElementById('ent-detail-rows').innerHTML = det.map(function(r){
       return '<tr><td style="white-space:nowrap;font-weight:700">'+r[0]+'</td><td>'+r[1]+'</td></tr>';
     }).join('');
+    var note = document.getElementById('ent-reg-note'); if(note) note.innerHTML = registryNoteHtml();
+    renderEditors(e);
 
     renderRoster(list);
+  }
+  // Doors: the server's sum over the properties this person can see. null = not known ("—"), never a made-up 0.
+  function doorsText(e){
+    if(e.doors==null) return '—';
+    var out = esc(e.doors);
+    if(e.props_without_doors) out += ' <span class="muted">· '+esc(e.props_without_doors)+' propert'+(e.props_without_doors===1?'y has':'ies have')+' no door count on file</span>';
+    if(e.props_mismatch) out += ' <span class="pill ry">'+esc(e.props_mismatch)+' where the unit list and the door count differ</span>';
+    return out;
+  }
+  // What the screen says about filing facts / doors it could not read — only what the answer supports.
+  function registryNoteHtml(){
+    if(!REG.loaded){
+      if(REG.status === null) return '';
+      // 404, or 405 — what a server without the registry route answers (GET matches PATCH/DELETE /api/entities/{id} by path)
+      if(REG.status === 404 || REG.status === 405) return '<span class="muted">Filing details and door counts aren’t available on this server yet.</span>';
+      return '<span class="muted">Filing details and door counts couldn’t be loaded just now'+(REG.status ? ' (error '+esc(REG.status)+')' : '')+'. Reload to try again.</span>';
+    }
+    var parts = [];
+    if(!REG.available) parts.push(esc(REG.detail || 'Filing details need a database update that has not been applied yet.'));
+    if(!REG.doorsAvailable) parts.push('Door counts couldn’t be read just now.');
+    return parts.length ? '<span class="muted">'+parts.join(' ')+'</span>' : '';
   }
   // the ALL ENTITIES roster alone (its PARENT column is the one other place a parent shows) — called by render(),
   // and by a parent write that lands while another company is on screen, so the roster never contradicts the model
@@ -260,7 +328,7 @@
         '<td>'+dash(x.doors)+'</td>'+
         '<td>'+dash(x.bank)+'</td>'+
         '<td><span class="pill '+a.cls+'">'+a.txt+'</span></td>'+
-        '<td><button type="button" class="ent-del" data-del="'+esc(x.id)+'" title="Remove this company from the list">🗑</button></td></tr>';
+        '<td>'+(canEdit() && !x._sample ? '<button type="button" class="ent-del" data-del="'+esc(x.id)+'" title="Remove this company from the list"'+(DEL_INFLIGHT[x.id]?' disabled':'')+'>🗑</button>' : '')+'</td></tr>';
     }).join('');
     applyViewCfg(viewOps);
   }
@@ -268,12 +336,23 @@
   function renderKpis(){
     var E = scopedENTS();
     var total = E.length;
-    // doors + filings are NOT in the entities table yet -> honest "—" (UNKNOWN), not a fabricated 0.
     var bank = E.length ? dash(E[0].bank) : '—';
+    // doors and filings come from GET /api/entities/registry; until it answers (or when it can't) they stay "—"
+    var doorsKpi = '<div class="rule"><div class="rn">TOTAL DOORS</div><div class="rv">—</div><div class="rt">'+(REG.status===null ? 'loading…' : 'not available yet')+'</div></div>';
+    if(REG.loaded && REG.doorsAvailable){
+      var doors = 0, props = 0, missing = 0;
+      E.forEach(function(e){ doors += (e.doors||0); props += (e.properties||0); missing += (e.props_without_doors||0); });
+      doorsKpi = '<div class="rule rg"><div class="rn">TOTAL DOORS</div><div class="rv">'+esc(doors)+'</div><div class="rt">across '+esc(props)+' propert'+(props===1?'y':'ies')+' you can see'+(missing ? ' · '+esc(missing)+' with no door count' : '')+'</div></div>';
+    }
+    var filingsKpi = '<div class="rule"><div class="rn">FILINGS DUE</div><div class="rv">—</div><div class="rt">'+(REG.status===null ? 'loading…' : 'not available yet')+'</div></div>';
+    if(REG.loaded && REG.available){
+      var due = E.filter(function(e){ var s = e.annual_report && e.annual_report.status; return s==='overdue' || s==='due-soon'; }).length;
+      var known = E.filter(function(e){ return !!e.annual_report_due; }).length;
+      filingsKpi = '<div class="rule '+(due ? 'ry' : 'rg')+'"><div class="rn">FILINGS DUE</div><div class="rv">'+esc(due)+'</div><div class="rt">annual reports overdue or due within 60 days'+(known < E.length ? ' · '+esc(E.length-known)+' with no date on file' : '')+'</div></div>';
+    }
     document.getElementById('ent-kpis').innerHTML =
       '<div class="rule rg"><div class="rn">COMPANIES</div><div class="rv">'+total+'</div><div class="rt">showing</div></div>'+
-      '<div class="rule"><div class="rn">TOTAL DOORS</div><div class="rv">—</div><div class="rt">not on file yet</div></div>'+
-      '<div class="rule"><div class="rn">FILINGS DUE</div><div class="rv">—</div><div class="rt">not on file yet</div></div>'+
+      doorsKpi + filingsKpi +
       '<div class="rule rg"><div class="rn">PRIMARY BANK</div><div class="rv">'+bank+'</div><div class="rt">all companies</div></div>';
   }
 
@@ -425,14 +504,14 @@
           current = 0; document.getElementById('ent-add').querySelector('.section-label').textContent='ADD A COMPANY';
           document.getElementById('ent-code').placeholder='e.g. NEWCO — required';
           document.getElementById('ent-name').placeholder='e.g. NEWCO LLC — required';
-          boot();
+          boot(); loadRegistry();
           try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:newop-created'},'*'); }catch(e){}
         });
         return;
       }
       ENTS.unshift(mapEntity(res));
       current = 0;
-      boot();
+      boot(); loadRegistry();
     });
   }
 
@@ -447,7 +526,7 @@
     return out;
   }
   function parentEditor(e){
-    if(e._sample) return '';
+    if(e._sample || !canEdit()) return '';   // a member changes no company (FL refuses role user)
     var busy = !!(PAR_INFLIGHT[e.id] || OWN_INFLIGHT[e.id]), dis = busy ? ' disabled' : '';   // one write per row across both editors
     var desc = descendantIds(e.id);
     var pend = PAR_INFLIGHT[e.id];                                   // {pid} only while THIS editor's PATCH is pending: the select shows what is being saved
@@ -634,11 +713,60 @@
   });
 
   // ── DELETE ──────────────────────────────────────────────────────────
-  function deleteEntity(id){
+  // Status-carrying DELETE (W2-27): a 409 names the companies still under this one, so the screen can list them and —
+  // to the account's owner only, after an explicit confirm — offer to remove the whole branch (cascade).
+  function findEnt(id){ for(var i=0;i<ENTS.length;i++){ if(ENTS[i].id===id) return ENTS[i]; } return null; }
+  function delSay(html){ var m = document.getElementById('ent-del-msg') || document.getElementById('ent-msg'); if(m) m.innerHTML = html; }
+  function deleteEntity(id, cascade){
     if(!id) return;
+    if(!(window.flApi && flApi.callX)) return deleteEntityLegacy(id);   // stale-cached fl-api safety net
+    var ent = findEnt(id);
+    if(!ent || DEL_INFLIGHT[id]) return;
+    var who = '<b>'+esc(ent.name)+'</b>';
+    var ask = cascade
+      ? 'Remove '+ent.name+' AND every company under it? They all leave the active list. You can bring each one back from Removed companies.'
+      : 'Remove '+ent.name+' from the list? It leaves the active list. You can bring it back from Removed companies.';
+    if(!window.confirm(ask)) return;
+    DEL_INFLIGHT[id] = true; renderRoster();
+    delSay('<span class="muted">Removing…</span>');
+    flApi.callX('DELETE', '/api/entities/'+encodeURIComponent(id)+(cascade ? '?cascade=true' : '')).then(function(r){
+      DEL_INFLIGHT[id] = false;
+      r = r || {ok:false, status:0, data:null};
+      var det = (r.data && typeof r.data.detail === 'string') ? r.data.detail : '';
+      if(r.ok){
+        var gone = {}, under = 0; gone[id] = 1;
+        if(cascade){ var d = descendantIds(id); for(var k in d){ if(Object.prototype.hasOwnProperty.call(d,k)){ gone[k] = 1; under++; } } }
+        ENTS = ENTS.filter(function(x){ return !gone[x.id]; });
+        if(current >= ENTS.length) current = 0;
+        boot(); loadRemoved();
+        // the cascade removes the whole branch; the server's children_affected counts only the direct children,
+        // so the count shown is the branch on this person's list (never fewer than the server's direct count)
+        var srv = (r.data && typeof r.data.children_affected === 'number') ? r.data.children_affected : 0;
+        var n = Math.max(under, srv);
+        delSay('<span class="ok">✓ Removed.</span> '+who+(cascade && n ? ' and the '+esc(n)+' compan'+(n===1?'y':'ies')+' under it' : '')+' left the active list.');
+        return;
+      }
+      renderRoster();
+      if(r.status === 409 && r.data && r.data.detail && Array.isArray(r.data.detail.blocking_children)) return showBlocking(ent, r.data.detail.blocking_children);
+      if(window.flApi && !flApi.authed()) return delSay('<span class="err">Session expired.</span> Sign in again, then retry — nothing was removed.');
+      if(r.status === 403) return delSay('<span class="err">Not allowed.</span> '+esc(det || 'Only the account’s owner can remove a company.'));
+      if(r.status === 404) return delSay('<span class="err">Not found.</span> '+who+' is no longer on the list. Reload this page.');
+      if(!r.status) return delSay('<span class="err">Not confirmed.</span> The service did not answer — '+who+' may or may not have been removed. Reload this page to see.');
+      delSay('<span class="err">Remove failed (error '+esc(r.status)+').</span> Try again.');
+    });
+  }
+  function showBlocking(ent, kids){
+    var n = kids.length;
+    var list = '<ul style="margin:6px 0 6px 18px">'+kids.map(function(k){ return '<li>'+esc((k && (k.name || k.code)) || 'a company')+'</li>'; }).join('')+'</ul>';
+    var offer = isOwnerRole()
+      ? '<button type="button" class="ent-del" data-del-cascade="'+esc(ent.id)+'">Remove '+esc(ent.name)+' and every company under it</button>'
+      : '<span class="muted">Only the account’s owner can remove a company together with the companies under it. Move those companies to another parent (or remove them) first.</span>';
+    delSay('<span class="err">Not removed.</span> <b>'+esc(ent.name)+'</b> still has '+esc(n)+' compan'+(n===1?'y':'ies')+' under it:'+list+offer);
+  }
+  function deleteEntityLegacy(id){
     var msg = document.getElementById('ent-msg');
     var ent = null; for(var i=0;i<ENTS.length;i++){ if(ENTS[i].id===id){ ent=ENTS[i]; break; } }
-    if(!window.confirm('Remove '+((ent&&ent.name)||'this company')+' from the list? It leaves the active list; an admin can bring it back.')) return;
+    if(!window.confirm('Remove '+((ent&&ent.name)||'this company')+' from the list? It leaves the active list.')) return;
     if(msg) msg.innerHTML='<span class="muted">Deleting…</span>';
     window.flEntities.del(id).then(function(res){
       if(!res){
@@ -646,7 +774,7 @@
           if(window.flApi && !flApi.authed())
             msg.innerHTML='<span class="err">Session expired.</span> Sign in again, then retry — nothing was deleted.';
           else
-            msg.innerHTML='<span class="err">Delete failed.</span> Only an admin can delete a company, and a company that still has companies under it can’t be deleted on its own. Check and retry.';
+            msg.innerHTML='<span class="err">Delete failed.</span> Only the account’s owner can remove a company, and a company that still has companies under it can’t be removed on its own. Check and retry.';
         }
         return;
       }
@@ -659,9 +787,259 @@
 
   // Delete by event delegation so it survives every re-render of the roster.
   document.addEventListener('click', function(ev){
-    var b = ev.target && ev.target.closest ? ev.target.closest('.ent-del') : null;
-    if(b){ ev.preventDefault(); deleteEntity(b.getAttribute('data-del')); }
+    var t = ev.target && ev.target.closest ? ev.target : null;
+    if(!t) return;
+    var c = t.closest('[data-del-cascade]');
+    if(c){ ev.preventDefault(); if(isOwnerRole()) deleteEntity(c.getAttribute('data-del-cascade'), true); return; }
+    var b = t.closest('[data-del]');
+    if(b){ ev.preventDefault(); deleteEntity(b.getAttribute('data-del'), false); return; }
+    var rs = t.closest('[data-restore]');
+    if(rs){ ev.preventDefault(); restoreEntity(rs.getAttribute('data-restore')); return; }
+    if(t.closest('#ent-ed-save')){ ev.preventDefault(); saveBasics(); return; }
+    if(t.closest('#ent-reg-save')){ ev.preventDefault(); saveRegistry(); }
   });
+
+  // ── RESTORE (PATCH /api/entities/{id} {active:true}) ───────────────
+  function loadRemoved(){
+    if(!(window.flApi && flApi.callX)) return Promise.resolve();
+    return flApi.callX('GET', '/api/entities?include_inactive=true').then(function(r){
+      REMOVED = (r && r.ok && Array.isArray(r.data)) ? r.data.filter(function(x){ return x && x.active === false; }).map(mapEntity) : [];
+      renderRemoved();
+    }, function(){ REMOVED = []; renderRemoved(); });
+  }
+  function renderRemoved(){
+    var card = document.getElementById('ent-removed'), rows = document.getElementById('ent-removed-rows');
+    if(!card || !rows) return;
+    if(LOAD_ERROR || !REMOVED.length || !canEdit()){ card.style.display = 'none'; rows.innerHTML = ''; return; }
+    card.style.display = '';
+    rows.innerHTML = REMOVED.map(function(x){
+      return '<tr><td style="font-weight:700">'+esc(x.name)+'</td><td class="small muted">'+esc(x.code)+' · '+esc(x.type)+'</td>'+
+        '<td><button type="button" class="ent-own-save" data-restore="'+esc(x.id)+'"'+(EDIT_INFLIGHT[x.id]?' disabled':'')+'>Restore</button></td></tr>';
+    }).join('');
+  }
+  function restoreEntity(id){
+    var x = null; for(var i=0;i<REMOVED.length;i++){ if(REMOVED[i].id===id){ x=REMOVED[i]; break; } }
+    var m = document.getElementById('ent-removed-msg');
+    if(!x || EDIT_INFLIGHT[id] || !canEdit()) return;
+    EDIT_INFLIGHT[id] = true; renderRemoved();
+    if(m) m.innerHTML = '<span class="muted">Restoring…</span>';
+    var who = '<b>'+esc(x.name)+'</b>';
+    patchEntityX(id, {active: true}).then(function(r){
+      EDIT_INFLIGHT[id] = false;
+      var det = (r.data && typeof r.data.detail === 'string') ? r.data.detail : '';
+      if(!r.ok){
+        renderRemoved();
+        if(!m) return;
+        if(window.flApi && !flApi.authed()) m.innerHTML = '<span class="err">Session expired.</span> Sign in again, then retry — nothing was changed.';
+        else if(r.status === 403) m.innerHTML = '<span class="err">Not allowed.</span> '+esc(det || 'Only the account’s owner can restore a company.');
+        else if(r.status === 404) m.innerHTML = '<span class="err">Not found.</span> Reload this page.';
+        else m.innerHTML = '<span class="err">Restore failed'+(r.status ? ' (error '+esc(r.status)+')' : '')+'.</span> '+(r.status ? 'Try again.' : 'The service did not confirm it — reload this page to see what was saved.');
+        return;
+      }
+      if(!r.data || r.data.active !== true){ renderRemoved(); if(m) m.innerHTML = '<span class="err">Unverified.</span> The server did not confirm the company is active again. Reload this page.'; return; }
+      REMOVED = REMOVED.filter(function(y){ return y.id !== id; });
+      ENTS.push(mapEntity(r.data));
+      ACCESS = null; NO_CREATE = NO_CREATE && ROLE === 'member';
+      boot(); renderRemoved(); loadRegistry();
+      if(m) m.innerHTML = '<span class="ok">✓ Restored.</span> '+who+' is back on the active list.';
+    });
+  }
+
+  // ── EDIT NAME, TYPE, BANK (PATCH /api/entities/{id}) and FILING DETAILS (PATCH …/registry) ──────────
+  // Both editors share #ent-edit and are rebuilt by every render(). What a person typed but has not saved survives the
+  // rebuild: ED_SHOWN remembers the stored values the boxes were last drawn with, and a box whose value differs from that
+  // (for the same company) gets its typed value back. ED_FRESH names the editor whose save just landed ('ent-ed-' or
+  // 'ent-reg-'): its boxes take the server's echo instead.
+  var ED_SHOWN = null, ED_FRESH = '';
+  function editorTyped(e){
+    var out = {};
+    if(!ED_SHOWN || !e || ED_SHOWN.id !== e.id) return out;
+    Object.keys(ED_SHOWN.vals).forEach(function(k){
+      var el = document.getElementById(k);
+      if(el && String(el.value==null?'':el.value) !== ED_SHOWN.vals[k]) out[k] = String(el.value);
+    });
+    return out;
+  }
+  function renderEditors(e){
+    var box = document.getElementById('ent-edit');
+    if(!box) return;
+    var typed = editorTyped(e);
+    ED_SHOWN = null;
+    if(!e || e._sample){ box.innerHTML = ''; return; }
+    if(!canEdit()){ box.innerHTML = '<div class="small muted" style="margin-top:12px">Only the account’s owner can change a company’s details.</div>'; return; }
+    drawEditors(e);
+    var vals = {};
+    box.querySelectorAll('input, select').forEach(function(el){ if(el.id) vals[el.id] = String(el.value==null?'':el.value); });
+    ED_SHOWN = { id: e.id, vals: vals };
+    Object.keys(typed).forEach(function(k){
+      if(ED_FRESH && k.indexOf(ED_FRESH) === 0) return;
+      var el = document.getElementById(k);
+      if(el && !el.disabled) el.value = typed[k];
+    });
+  }
+  function drawEditors(e){
+    var box = document.getElementById('ent-edit');
+    var dis = EDIT_INFLIGHT[e.id] ? ' disabled' : '';
+    var regOk = REG.loaded && REG.available;
+    var rdis = (dis || !regOk) ? ' disabled' : '';
+    var typeOpts = ['LLC','Inc'].concat(['LLC','Inc'].indexOf(e.type) < 0 ? [e.type] : []).map(function(t){
+      return '<option value="'+esc(t)+'"'+(t===e.type?' selected':'')+'>'+esc(t)+'</option>'; }).join('');
+    box.innerHTML =
+      '<div class="section-label" style="margin-top:16px">CHANGE NAME, TYPE OR BANK</div>'+
+      '<div class="ent-grid">'+
+        '<div class="ent-field"><span class="ent-lab">Legal name</span><input class="ent-in" id="ent-ed-name" value="'+esc(e.name)+'"'+dis+'></div>'+
+        '<div class="ent-field"><span class="ent-lab">Type</span><select class="ent-in" id="ent-ed-type"'+dis+'>'+typeOpts+'</select></div>'+
+        '<div class="ent-field full"><span class="ent-lab">Primary bank</span><input class="ent-in" id="ent-ed-bank" value="'+esc(e.bank||'')+'" placeholder="the bank this company uses — blank = none recorded"'+dis+'></div>'+
+      '</div>'+
+      '<button type="button" class="ent-save" id="ent-ed-save"'+dis+'>Save changes</button><div class="ent-msg" id="ent-ed-msg"></div>'+
+      '<div class="section-label" style="margin-top:16px">FILING DETAILS</div>'+
+      (regOk ? '' : '<div class="small muted">'+(registryNoteHtml() || 'Filing details can’t be saved until they load.')+'</div>')+
+      '<div class="ent-grid">'+
+        '<div class="ent-field"><span class="ent-lab">State of formation</span><input class="ent-in" id="ent-reg-state" maxlength="2" autocomplete="off" placeholder="e.g. TX" value="'+esc(e.state||'')+'"'+rdis+'></div>'+
+        '<div class="ent-field"><span class="ent-lab">Formation date</span><input class="ent-in" id="ent-reg-formed" type="date" value="'+esc(e.formed||'')+'"'+rdis+'></div>'+
+        '<div class="ent-field"><span class="ent-lab">Registered agent</span><input class="ent-in" id="ent-reg-agent" maxlength="200" value="'+esc(e.registered_agent||'')+'"'+rdis+'></div>'+
+        '<div class="ent-field"><span class="ent-lab">Secretary of State file number</span><input class="ent-in" id="ent-reg-sos" maxlength="40" autocomplete="off" value="'+esc(e.sos_file_number||'')+'"'+rdis+'></div>'+
+        '<div class="ent-field"><span class="ent-lab">Next annual report due</span><input class="ent-in" id="ent-reg-due" type="date" value="'+esc(e.annual_report_due||'')+'"'+rdis+'>'+
+          '<div class="ent-hint">Goes on your calendar. Change it after each filing.</div></div>'+
+        '<div class="ent-field"><span class="ent-lab">EIN — last 4 digits only</span><input class="ent-in" id="ent-reg-ein" maxlength="20" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234" value="'+esc(e.ein_last4||'')+'"'+rdis+'>'+
+          '<div class="ent-hint">Never the full number — only the last four digits are kept.</div></div>'+
+      '</div>'+
+      '<button type="button" class="ent-save" id="ent-reg-save"'+rdis+'>Save filing details</button><div class="ent-msg" id="ent-reg-msg"></div>';
+  }
+  // disable / re-enable the editors in place (the filing editor stays disabled while the registry can't take a save)
+  function lockEditors(on){
+    document.querySelectorAll('#ent-edit input, #ent-edit select, #ent-edit button').forEach(function(el){
+      var reg = /^ent-reg-/.test(el.id || '');
+      el.disabled = on || (reg && !(REG.loaded && REG.available));
+    });
+  }
+  function edVal(id){ var el = document.getElementById(id); return el ? String(el.value==null?'':el.value).trim() : ''; }
+  // The changed name/type/bank fields only — an unchanged field is never re-sent.
+  function basicsChanges(e){
+    var out = {}, name = edVal('ent-ed-name'), type = edVal('ent-ed-type') || e.type, bank = edVal('ent-ed-bank');
+    if(!name) return {error:'The legal name can’t be blank.'};
+    if(name !== e.name) out.name = name;
+    if(type !== e.type) out.legal_form = type;
+    if(bank !== (e.bank || '')) out.primary_bank = bank;   // blank stays blank (shown as "—"), never a guessed bank
+    return {body: out};
+  }
+  function edMsg(id, html){ var m = document.getElementById(id); if(m) m.innerHTML = html; }
+  function saveBasics(){
+    var e = ENTS[current];
+    if(!e || EDIT_INFLIGHT[e.id] || !canEdit()) return;
+    var ch = basicsChanges(e);
+    if(ch.error) return edMsg('ent-ed-msg', '<span class="err">'+esc(ch.error)+'</span>');
+    if(!Object.keys(ch.body).length) return edMsg('ent-ed-msg', '<span class="muted">No change to save.</span>');
+    EDIT_INFLIGHT[e.id] = true; lockEditors(true);   // no re-render: what was typed stays on screen if the save fails
+    edMsg('ent-ed-msg', '<span class="muted">Saving…</span>');
+    var who = '<b>'+esc(e.name)+'</b>: ';
+    patchEntityX(e.id, ch.body).then(function(r){
+      EDIT_INFLIGHT[e.id] = false;
+      var det = (r.data && typeof r.data.detail === 'string') ? r.data.detail : '';
+      var msg;
+      if(!r.ok){
+        if(window.flApi && !flApi.authed()) msg = '<span class="err">Session expired.</span> Sign in again, then retry — nothing was changed.';
+        else if(r.status === 403) msg = '<span class="err">Not allowed.</span> '+esc(det || 'Only the account’s owner can change a company.');
+        else if(r.status === 404) msg = '<span class="err">Company not found.</span> Reload this page.';
+        else if(r.status === 422) msg = '<span class="err">Rejected.</span> '+esc(detail422(r.data) || 'The server didn’t accept those values.');
+        else if(r.status === 400) msg = '<span class="err">Not applied.</span> '+esc(det || 'The server didn’t apply the change.');
+        else msg = '<span class="err">Save failed'+(r.status ? ' (error '+esc(r.status)+')' : '')+'.</span> '+(r.status ? 'Try again.' : 'The service did not confirm the change — it may or may not have gone through. Reload this page to see what was saved.');
+        if(ENTS[current] === e) lockEditors(false);
+        return edMsg('ent-ed-msg', who+msg);
+      }
+      if(!r.data || typeof r.data !== 'object' || typeof r.data.name !== 'string'){
+        if(ENTS[current] === e) lockEditors(false);
+        return edMsg('ent-ed-msg', who+'<span class="err">Unverified.</span> The server accepted the change but did not confirm it. Reload this page to see what was saved.');
+      }
+      e.name = r.data.name; e.type = r.data.legal_form || e.type; e.bank = r.data.primary_bank || null;   // trust the echo
+      buildPicker(); buildParentSelect(); renderKpis();
+      ED_FRESH = 'ent-ed-';   // the name/type/bank boxes take the echo; unsaved filing-detail typing is kept
+      try{ if(ENTS[current] === e) render(); else renderRoster(); } finally { ED_FRESH = ''; }
+      edMsg('ent-ed-msg', '<span class="ok">✓ Saved.</span> <b>'+esc(e.name)+'</b> updated.');
+    });
+  }
+  // The changed filing fields only; a cleared box clears the field (null). Shapes are checked here so a person is told
+  // before anything is sent — the server checks them again (422) and the database a third time (patch 058's CHECKs).
+  function registryChanges(e){
+    var out = {}, state = edVal('ent-reg-state').toUpperCase(), formed = edVal('ent-reg-formed'), agent = edVal('ent-reg-agent'),
+        sos = edVal('ent-reg-sos'), due = edVal('ent-reg-due'), ein = edVal('ent-reg-ein').replace(/[\s-]/g, '');
+    if(state && !/^[A-Z]{2}$/.test(state)) return {error:'State of formation is the two-letter code, e.g. TX.'};
+    if(ein && /^\d{5,}$/.test(ein)) return {error:'Only the last 4 digits of the EIN are kept — enter just those four, never the full number.'};
+    if(ein && !/^\d{4}$/.test(ein)) return {error:'The EIN box takes exactly 4 digits (the last four).'};
+    var dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if(formed && !dateRe.test(formed)) return {error:'Formation date must be a date (year-month-day).'};
+    if(due && !dateRe.test(due)) return {error:'Annual report due must be a date (year-month-day).'};
+    function put(k, v, cur){ if((v || null) !== (cur || null)) out[k] = v || null; }
+    put('formation_state', state, e.state); put('formation_date', formed, e.formed); put('registered_agent', agent, e.registered_agent);
+    put('sos_file_number', sos, e.sos_file_number); put('annual_report_due', due, e.annual_report_due); put('ein_last4', ein, e.ein_last4);
+    return {body: out};
+  }
+  function saveRegistry(){
+    var e = ENTS[current];
+    if(!e || EDIT_INFLIGHT[e.id] || !canEdit() || !(REG.loaded && REG.available)) return;
+    if(!(window.flApi && flApi.callX)) return edMsg('ent-reg-msg', '<span class="err">Not saved.</span> Reload this page and try again.');
+    var ch = registryChanges(e);
+    if(ch.error) return edMsg('ent-reg-msg', '<span class="err">'+esc(ch.error)+'</span> Nothing was saved.');
+    if(!Object.keys(ch.body).length) return edMsg('ent-reg-msg', '<span class="muted">No change to save.</span>');
+    EDIT_INFLIGHT[e.id] = true; lockEditors(true);
+    edMsg('ent-reg-msg', '<span class="muted">Saving…</span>');
+    var who = '<b>'+esc(e.name)+'</b>: ';
+    flApi.callX('PATCH', '/api/entities/'+encodeURIComponent(e.id)+'/registry', ch.body).then(function(r){
+      EDIT_INFLIGHT[e.id] = false;
+      r = r || {ok:false, status:0, data:null};
+      var det = (r.data && typeof r.data.detail === 'string') ? r.data.detail : '';
+      var msg;
+      if(!r.ok){
+        if(window.flApi && !flApi.authed()) msg = '<span class="err">Session expired.</span> Sign in again, then retry — nothing was changed.';
+        else if(r.status === 403) msg = '<span class="err">Not allowed.</span> '+esc(det || 'Only the account’s owner can change filing details.');
+        else if(r.status === 404) msg = /^entity /.test(det) ? '<span class="err">Company not found.</span> Reload this page.' : '<span class="err">Not saved.</span> Filing details can’t be saved on this server yet.';
+        else if(r.status === 422) msg = '<span class="err">Rejected.</span> '+esc(detail422(r.data) || 'The server didn’t accept those values.');
+        else if(r.status === 503) msg = '<span class="err">Not saved.</span> '+esc(det || 'This needs a database update that has not been applied yet.');
+        else if(r.status === 400) msg = '<span class="err">Not applied.</span> '+esc(det || 'The server didn’t apply the change.');
+        else msg = '<span class="err">Save failed'+(r.status ? ' (error '+esc(r.status)+')' : '')+'.</span> '+(r.status ? 'Try again.' : 'The service did not confirm the change — it may or may not have gone through. Reload this page to see what was saved.');
+        if(ENTS[current] === e) lockEditors(false);
+        return edMsg('ent-reg-msg', who+msg);
+      }
+      if(!r.data || typeof r.data !== 'object' || !('ein_last4' in r.data)){
+        if(ENTS[current] === e) lockEditors(false);
+        return edMsg('ent-reg-msg', who+'<span class="err">Unverified.</span> The server accepted the change but did not confirm it. Reload this page to see what was saved.');
+      }
+      applyFacts(e, r.data);   // trust the echo (it carries no door count, so doors are left as they were)
+      renderKpis();
+      ED_FRESH = 'ent-reg-';  // the filing boxes take the echo; unsaved name/type/bank typing is kept
+      try{ if(ENTS[current] === e) render(); else renderRoster(); } finally { ED_FRESH = ''; }
+      edMsg('ent-reg-msg', '<span class="ok">✓ Saved.</span> Filing details for <b>'+esc(e.name)+'</b> updated'+(e.annual_report_due ? ' — the annual report is on your calendar for '+esc(e.annual_report_due)+'.' : '.'));
+    });
+  }
+
+  // ── REGISTRY + DOORS (GET /api/entities/registry) and WHO IS THIS (GET /api/me) ─────────────────────
+  function loadRegistry(){
+    if(!(window.flApi && flApi.callX)) return Promise.resolve();
+    return flApi.callX('GET', '/api/entities/registry').then(function(r){
+      r = r || {ok:false, status:0, data:null};
+      if(r.ok && r.data && Array.isArray(r.data.entities)){
+        REG = { loaded:true, status:r.status, available: r.data.registry_available === true,
+                doorsAvailable: r.data.doors_available === true,
+                detail: (typeof r.data.registry_detail === 'string') ? r.data.registry_detail : '' };
+        var by = {};
+        r.data.entities.forEach(function(x){ if(x && x.entity_id) by[x.entity_id] = x; });
+        ENTS.forEach(function(e){ applyRegistry(e, by[e.id]); });
+      } else {
+        REG = { loaded:false, status: r.status || 0, available:false, doorsAvailable:false, detail:'' };
+      }
+      if(!LOAD_ERROR && ENTS.length){ renderKpis(); render(); }
+    }, function(){ REG = { loaded:false, status:0, available:false, doorsAvailable:false, detail:'' }; if(ENTS.length){ renderKpis(); render(); } });
+  }
+  function readRole(){
+    if(!(window.flMe && flMe.read)) return Promise.resolve(null);
+    return flMe.read().then(function(r){
+      if(!r || !r.ok || !r.data || typeof r.data.role !== 'string') return null;
+      if(r.data.role === 'genesis' || r.data.is_genesis === true) return 'genesis';
+      if(r.data.role === 'owner') return 'owner';
+      if(r.data.role === 'user') return 'member';
+      return null;
+    }, function(){ return null; });
+  }
 
   // ── FIRST-RUN (new operator) ────────────────────────────────────────
   // Authenticated but ZERO entity grants: GET /api/entities is 403 by design (require_entity_scope)
@@ -728,6 +1106,9 @@
       var el = document.querySelector('[data-view-section="'+s+'"]'); if(el && hide) el.style.display = 'none';
     });
     var pk = document.getElementById('ent-picker'); if(pk) pk.style.display = hide ? 'none' : '';
+    // the restore list: only with something to restore, never to a member (FL refuses her a restore), never on a load error
+    var rm = document.getElementById('ent-removed');
+    if(rm && (LOAD_ERROR || !REMOVED.length || !canEdit())) rm.style.display = 'none';
   }
 
   // Auto-suggest a code from the legal name while the code field is untouched (first-run helper;
@@ -761,10 +1142,20 @@
     listP.then(function(r){
       if(r.ok){
         ENTS = (r.data||[]).map(mapEntity);
+        loadRemoved();                                      // a removed company can be restored even from an empty list
         if(!ENTS.length){ emptyState(r); return; }          // no rows: which kind of "none" decides what is offered
-        CREATE_PENDING = false;
+        // TD-266 (the one left open): a member who holds companies was shown the add form until the click refused
+        // her. The form stays held until the server's role answers: a member (role user) is offered no create —
+        // FL takes a company from owners only. If the role can't be read, the click-time check still decides.
         boot();
-        try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+        loadRegistry();
+        readRole().then(function(role){
+          ROLE = role;
+          if(role === 'member') NO_CREATE = true;
+          CREATE_PENDING = false;
+          boot(); renderRemoved();
+          try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+        });
         return;
       }
       if(r.status === 403){ emptyState(r); return; }         // no grants: which kind of "none" decides what is offered
@@ -808,7 +1199,7 @@
 
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>try{ FLSettings.mount({tileId:'entities'}); }catch(e){}</script>
 </body>
 </html>

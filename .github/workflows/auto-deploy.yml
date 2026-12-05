@@ -10,65 +10,206 @@ on:
         required: false
         default: 'TARS session update'
 
+# TD-245: one deploy at a time. actions/deploy-pages allows one in-flight Pages deployment, so
+# two overlapping runs (a workflow_dispatch from tcc-bump beside a merge, or two close merges)
+# collided and painted a red run over a good deploy. A queued run waits for the running one
+# and is never cancelled by it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - run: node tests/run.js
+  # W1-08: the same checks every pull request runs (npm test, the strict version stamp, the
+  # registry/drilldown check). Nothing below runs unless they are green.
+  checks:
+    uses: ./.github/workflows/board-checks.yml
 
-  deploy:
+  # V1-01 (fix round 2): a re-run of an OLD run (a "Re-run failed jobs" on a run whose checks
+  # flaked, after a newer push already published) would otherwise publish its older commit and
+  # roll the live site back. Publish only when the checked commit still carries what main
+  # carries: it is the tip of main, or every later change on main is the .last-deployed marker
+  # the marker job commits. Otherwise skip with a notice; the newer commit has its own run.
+  current:
+    needs: checks
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pages: write
-      id-token: write
+      contents: read
+    outputs:
+      current: ${{ steps.compare.outputs.current }}
 
     steps:
-      - name: Checkout
+      - name: Checkout the checked commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
-      - name: Update deploy marker
+      - name: Compare with the newest main
+        id: compare
+        env:
+          CHECKED_SHA: ${{ github.sha }}
         run: |
-          echo "Last deployed: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" > .last-deployed
-          echo "Triggered by: ${{ github.event_name }}" >> .last-deployed
-          echo "Reason: ${{ github.event.inputs.reason || 'push to main' }}" >> .last-deployed
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          tip="$(git rev-parse FETCH_HEAD)"
+          changed="$(git diff --name-only "$CHECKED_SHA" "$tip" -- . ':(exclude).last-deployed')"
+          if [ -z "$changed" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "main still carries $CHECKED_SHA; publishing it"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::not publishing $CHECKED_SHA: main has moved on to $tip," \
+              "which has its own run (a re-run of an old run never rolls the site back)"
+          fi
 
-      - name: Commit marker
-        run: |
-          git config user.name "TARS-BOT"
-          git config user.email "tars@echmanagement.services"
-          git add .last-deployed
-          git diff --staged --quiet || git commit -m "TARS auto-deploy $(date -u '+%Y-%m-%d %H:%M')"
-          git push || true
-
+  # Publishes EXACTLY the commit the checks passed on (github.sha), never the tip of main,
+  # which may hold a newer commit nobody has checked yet (that commit queues its own run in
+  # the "pages" group and publishes after this one). The deploy marker is written into _site
+  # here, so publishing never depends on pushing a commit to main.
   pages:
-    needs: [deploy, test]
+    needs: [checks, current]
+    # Only main is ever published (a dispatch from another branch does nothing here), and only
+    # while main has not moved past the checked commit (the current job above, asked again by
+    # this job's own recheck step). When this job is skipped, the marker job that needs it is
+    # skipped too.
+    if: github.ref == 'refs/heads/main' && needs.current.outputs.current == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      deployed_at: ${{ steps.stamp.outputs.deployed_at }}
+      published: ${{ steps.recheck.outputs.current }}
 
     steps:
-      - name: Checkout
+      - name: Checkout the checked commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      # V2-01: ask again inside THIS job, on every attempt. "Re-run failed jobs" (or "Re-run
+      # job" on pages) re-runs only this job and the ones after it: the current job above is
+      # not run again, so needs.current.outputs.current is still the FIRST attempt's answer.
+      # A pages job that failed (a deploy-pages timeout, say) and is re-run after a newer push
+      # has published would publish its older commit over it. Same compare, same script as
+      # the current job (tests/w1_08_ci.test.js keeps the two identical and runs both); when
+      # main has moved on, every step below is skipped with a notice and the marker job is
+      # skipped too (published is not 'true').
+      - name: Check main again before publishing
+        id: recheck
+        env:
+          CHECKED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          tip="$(git rev-parse FETCH_HEAD)"
+          changed="$(git diff --name-only "$CHECKED_SHA" "$tip" -- . ':(exclude).last-deployed')"
+          if [ -z "$changed" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "main still carries $CHECKED_SHA; publishing it"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::not publishing $CHECKED_SHA: main has moved on to $tip," \
+              "which has its own run (a re-run of an old run never rolls the site back)"
+          fi
+
+      - name: Stamp the deploy time
+        id: stamp
+        if: steps.recheck.outputs.current == 'true'
+        run: echo "deployed_at=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$GITHUB_OUTPUT"
+
+      # W1-08: publish only what the board serves, never the whole repository (tests/,
+      # scripts/, .github/, README and the session notes, TCC_LAST_BUMP.md included, stay out). Every path sw.js precaches
+      # and every page the registry opens lives under the files and folders copied here;
+      # tests/w1_08_ci.test.js pins that against the real tree. .last-deployed rides along
+      # because the live copy is how a deploy is verified from outside; it is rewritten below
+      # for THIS deploy, so the published copy never depends on the marker commit.
+      - name: Assemble the site
+        if: steps.recheck.outputs.current == 'true'
+        env:
+          DEPLOYED_AT: ${{ steps.stamp.outputs.deployed_at }}
+          EVENT_NAME: ${{ github.event_name }}
+          REASON: ${{ github.event.inputs.reason || 'push to main' }}
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir _site
+          cp index.html app.js agents.js sw.js styles.css artifact.css manifest.json \
+             icon-192.png icon-512.png CNAME .nojekyll .last-deployed _site/
+          cp -r config data layers shared onboarding reset-password _site/
+          printf 'Last deployed: %s\nTriggered by: %s\nReason: %s\n' \
+            "$DEPLOYED_AT" "$EVENT_NAME" "$REASON" > _site/.last-deployed
+          echo "site files: $(find _site -type f | wc -l)"
+
+      - name: Setup Pages
+        if: steps.recheck.outputs.current == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        if: steps.recheck.outputs.current == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '_site'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.recheck.outputs.current == 'true'
+        uses: actions/deploy-pages@v4
+
+  # The repo's copy of the marker, committed to main AFTER the site is live, and only then.
+  # TD-245: no `|| true`; a marker that cannot be pushed turns this job red, but the site is
+  # already published. The marker is generated content, so every attempt starts from the
+  # newest main (fetch + reset --hard) and rewrites it there: it can never conflict with a
+  # marker another run pushed meanwhile, which `git pull --rebase` did (C-1, fix round 1).
+  # Branch protection with required checks on main rejects this direct push unless GitHub
+  # Actions has a bypass; the site still publishes, and this job says so in red.
+  # V2-01: no marker for a pages attempt that published nothing (its recheck found main had
+  # moved on): pages then ends green with published unset or 'false', and this job is skipped.
+  marker:
+    needs: pages
+    if: github.ref == 'refs/heads/main' && needs.pages.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout main
         uses: actions/checkout@v4
         with:
           ref: main
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: '.'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Commit marker
+        env:
+          DEPLOYED_AT: ${{ needs.pages.outputs.deployed_at }}
+          EVENT_NAME: ${{ github.event_name }}
+          REASON: ${{ github.event.inputs.reason || 'push to main' }}
+        run: |
+          set -euo pipefail
+          git config user.name "TARS-BOT"
+          git config user.email "tars@echmanagement.services"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            printf 'Last deployed: %s\nTriggered by: %s\nReason: %s\n' \
+              "$DEPLOYED_AT" "$EVENT_NAME" "$REASON" > .last-deployed
+            git add .last-deployed
+            if git diff --staged --quiet; then
+              echo "marker unchanged; nothing to push"
+              exit 0
+            fi
+            git commit -m "TARS auto-deploy $(date -u '+%Y-%m-%d %H:%M')"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "push attempt $attempt lost a race with main; refetching and retrying"
+            sleep $((attempt * ${MARKER_RETRY_SLEEP:-5}))
+          done
+          echo "::error::could not push the deploy marker to main after 3 attempts"
+          exit 1

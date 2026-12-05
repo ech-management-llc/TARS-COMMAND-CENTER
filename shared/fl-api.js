@@ -189,6 +189,25 @@
       return callX('DELETE', '/api/documents/' + encodeURIComponent(id)
                    + '/links/' + encodeURIComponent(linkId));
     },
+    // W2-33 — correct a stored document, search, and read the folder map. All status-carrying; a 404
+    // from search() or vocabulary() means the server predates these routes.
+    // update(): patch carries only the fields that changed (name, kind, entity_code, notes). 404 = not
+    // in reach, 403 = not allowed, 409 = it changed while you were editing, 422 = a value not accepted.
+    update: function (id, patch) {
+      return callX('PATCH', '/api/documents/' + encodeURIComponent(id), patch || {});
+    },
+    // search(): names and notes only (never file contents), over the documents the caller can already
+    // see. opts narrows it the same way list() does: entity_code, kind, category, limit (1-200).
+    search: function (q, opts) {
+      opts = opts || {};
+      var s = ['q=' + encodeURIComponent(q == null ? '' : q)];
+      if (opts.entity_code) s.push('entity_code=' + encodeURIComponent(opts.entity_code));
+      if (opts.kind) s.push('kind=' + encodeURIComponent(opts.kind));
+      if (opts.category) s.push('category=' + encodeURIComponent(opts.category));
+      if (opts.limit) s.push('limit=' + encodeURIComponent(opts.limit));
+      return callX('GET', '/api/documents/search?' + s.join('&'));
+    },
+    vocabulary: function () { return callX('GET', '/api/documents/vocabulary'); },
   };
 
   // Per-user tile working-state (Part B) — the server home for what used to be localStorage-only
@@ -249,7 +268,11 @@
   // status-carrying answer ({ok, status, data}) per part, so a screen can say per part what is true:
   // connected, not connected (Google answers 409), not turned on for this account (403), or unreachable (0).
   // Never throws; nothing here connects or disconnects anything.
+  // status() (W2-30) is the newer single read, GET /api/connections/status (W1-11): one server answer for
+  // every section the Connections and System Requirements screens draw, with phones already masked to
+  // their last four digits. Status-carrying; 404 means the server predates the route. get() is unchanged.
   window.flConnections = {
+    status: function () { return callX('GET', '/api/connections/status'); },
     get: function () {
       var parts = {
         google: callX('GET', '/api/oauth/google/status'),
@@ -413,8 +436,21 @@
   // answers 405 on a server that predates it; the screen says so on its face).
   window.flTeam = {
     roster: function () { return callX('GET', '/api/team'); },
-    invite: function (email, codes, level) {
-      return callX('POST', '/api/team/invite', { email: email, entity_codes: codes || [], level: level || 'view' });
+    // fullName (W2-31) is optional: the body carries full_name only when a name is given, so a call
+    // without one sends exactly what it always did. The server keeps the name for a NEW account only.
+    invite: function (email, codes, level, fullName) {
+      var body = { email: email, entity_codes: codes || [], level: level || 'view' };
+      if (fullName) body.full_name = fullName;
+      return callX('POST', '/api/team/invite', body);
+    },
+    // me() (W2-31): the signed-in person's OWN companies, levels and clearances (GET /api/team/me). It
+    // answers any member, not only a manager, and says nothing about who may create a company.
+    me: function () { return callX('GET', '/api/team/me'); },
+    // rename() (W2-31): PATCH /api/team/{id} {full_name}. The name goes up as given: the server trims
+    // and checks it, and a blank or null name clears it. Called with no name at all, nothing is sent
+    // under full_name and the server refuses (422) rather than clearing a name by accident.
+    rename: function (uid, fullName) {
+      return callX('PATCH', '/api/team/' + encodeURIComponent(uid), { full_name: fullName });
     },
     remove: function (uid) { return callX('DELETE', '/api/team/' + encodeURIComponent(uid)); },
     entities: function (uid) { return callX('GET', '/api/team/' + encodeURIComponent(uid) + '/entities'); },

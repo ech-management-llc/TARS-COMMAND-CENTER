@@ -22,7 +22,7 @@ Users, roles, scope, and the team directory (name, cell, email, physical address
 Role + billing changes are Owner-only.
 
 ## Disclaimer (must surface)
-Hard login-gating held pending spec + Jerry's go.
+Hard login-gating held pending spec + the owner's go.
 
 ## Education (what I'm grounded in)
 - Roles: Owner / Admin-Staff / Viewer / Tenant / Field

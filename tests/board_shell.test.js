@@ -71,7 +71,7 @@ async function makeBoard(opts) {
   if (opts.session) init.tcc_session = JSON.stringify(opts.session);
   if (opts.token) { init.fl_auth_token = jwt(opts.token.sub, opts.token.email); init.fl_auth_email = opts.token.email; }
   const localStorage = new FakeStorage(init);
-  const calls = [];
+  const calls = [], bodies = [];   // bodies: what each write sent (PG4)
   const api = opts.api || (() => ({ ok: false, status: 503, data: null }));
   const tenant = Object.assign({}, TENANT, opts.tenant || {});
   const target = new EventTarget();
@@ -107,7 +107,11 @@ async function makeBoard(opts) {
   };
   win.flApi = {
     authed: () => !!token(), token,
-    callX(method, p) { calls.push(method + ' ' + p); return Promise.resolve(api(method, p)); },
+    callX(method, p, body) {
+      calls.push(method + ' ' + p);
+      if (body !== undefined) bodies.push({ method, path: p, body: JSON.parse(JSON.stringify(body)) });
+      return Promise.resolve(api(method, p));
+    },
     call(method, p) { return this.callX(method, p).then((r) => (r && r.ok ? r.data : null)); },
   };
   const ctx = vm.createContext(win);
@@ -115,7 +119,7 @@ async function makeBoard(opts) {
   for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));   // boot() and its reads settle
   await new Promise((r) => setTimeout(r, 120));                              // shortened timers fire
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  return { doc, win, calls, home: doc.getElementById('home') };
+  return { doc, win, calls, bodies, home: doc.getElementById('home') };
 }
 
 /* helpers over the drawn board */
@@ -219,6 +223,14 @@ const ME = 'owner.rivergate@example.test';
     ok(owner.calls.indexOf('GET /api/entities') >= 0 && owner.calls.indexOf('GET /api/team') >= 0, 'the company list and the roster were read');
     ok(!!owner.doc.getElementById('newop-card'), '#newop-card: "Create your first company" is offered');
     ok(!owner.doc.getElementById('access-note'), 'no no-access note for the owner of an empty account');
+    // PG4: the card asks no bank, so the company is created with primary_bank blank (never a guessed bank)
+    owner.doc.getElementById('newop-name').value = 'Rivergate Holdings LLC';
+    owner.doc.getElementById('newop-code').value = 'RIVERGATE_HOLD';
+    owner.doc.getElementById('newop-create').click();
+    for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
+    const made = owner.bodies.filter((b) => b.method === 'POST' && b.path === '/api/entities');
+    eq(made.length && made[0].body, { code: 'RIVERGATE_HOLD', name: 'Rivergate Holdings LLC', legal_form: 'LLC', primary_bank: '' },
+      'the first company is created with the typed name and code and a blank bank');
 
     const member = await makeBoard({
       session: { name: 'member', role: 'owner', contact: 'member.rivergate@example.test', supabase: true, tenant: 'demo' },
@@ -249,6 +261,25 @@ const ME = 'owner.rivergate@example.test';
     eq(items.map((i) => i.querySelector('.bi-t').textContent), ['Sample attention line', 'Sample brief line'],
       'positive control: with live on, the configured lines render (the empty brief above is the gate, not a broken render)');
     ok(!on.home.querySelector('#brief-gate-note'), 'and the gate note goes');
+  }
+
+  section('8. market tiles: no verdict without a figure, no fixed verdict on a county figure (PG12, B3)');
+  {
+    const b = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
+    ['cap-rate', 'rental-vacancy', 'vacancy-all'].forEach((id) => {
+      const t = b.home.querySelector('[data-tile="' + id + '"]');
+      ok(!!t, id + ': the tile is drawn');
+      if (!t) return;
+      ok(/—/.test(t.textContent), id + ': no snapshot, so no figure ("—")');
+      ok(!t.querySelector('.mtag'), id + ': and no verdict pill next to the "—"');
+    });
+    const reg = (id) => REGISTRY.layers.find((l) => l.id === id) || {};
+    ok(!/\d\s*%/.test(reg('vacancy-all').plain || ''), 'vacancy-all: the plain line claims no figure about the reader\'s own vacancy');
+    ['cap-rate', 'rental-vacancy'].forEach((id) => {
+      const tag = reg(id).tag || {};
+      ok(tag.tone === 'fyi' && !/healthy|in range/i.test(tag.label || ''), id + ': the pill is neutral, not a fixed verdict (got ' + JSON.stringify(tag) + ')');
+      ok(!/pricing power|decent|healthy/i.test(reg(id).plain || ''), id + ': the plain line gives no verdict');
+    });
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

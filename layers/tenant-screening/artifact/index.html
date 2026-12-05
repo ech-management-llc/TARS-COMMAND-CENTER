@@ -5,65 +5,100 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tenant Screening — Foundation Layer Command Center</title>
 <link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .ts-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .ts-field{display:flex;flex-direction:column}.ts-field.full{grid-column:1/-1}
+  .ts-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .ts-in{background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:6px 9px;font-size:13px;font-family:inherit;color:#0f172a}
+  .ts-field .ts-in{width:100%}
+  .ts-in:focus{outline:none;border-color:#6366f1}
+  .ts-hint{font-size:10.5px;color:#94a3b8;margin-top:3px}
+  .ts-btn{background:#f8fafc;border:1.5px solid #cbd5e0;color:#334155;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.4;margin:2px 0}
+  .ts-btn:hover{background:#f1f5f9}.ts-btn:disabled{opacity:.5;cursor:not-allowed}
+  .ts-primary{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}
+  .ts-del{background:#fef2f2;border-color:#fca5a5;color:#dc2626}
+  .ts-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
+  .ts-save:disabled{opacity:.6;cursor:default}
+  .ts-form{margin-top:6px;padding:8px;background:var(--surf2,#f8fafc);border-radius:6px}
+  .ts-actions{min-width:220px}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+</style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">📝 Tenant Screening</div>
 
-  <div class="preview-banner"><b>PREVIEW — sample data.</b> The live source isn't wired yet, so the figures below are illustrative — honest sample state until the connector phase lands.<div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Reese</b> and say "remove the applications section" — the employee reshapes this view and it sticks.</div></div>
-
-  <div class="ruleg">
-    <div class="rule ry"><div class="rn">NEW APPS</div><div class="rv" style="color:var(--yellow)">2</div><div class="rt">from Inbox</div></div>
-    <div class="rule rg"><div class="rn">SCREENED</div><div class="rv">1</div><div class="rt">this week</div></div>
-    <div class="rule rg"><div class="rn">APPROVED</div><div class="rv">1</div><div class="rt">→ Lease</div></div>
-    <div class="rule rg"><div class="rn">UNIT</div><div class="rv">102</div><div class="rt">Remington</div></div>
+  <div class="preview-banner">
+    <b>Your applicants — read live from your account.</b> Add applicants, record their signed
+    screening consent, move them through the steps, and turn an approved applicant into a renter
+    with a draft lease. <b>No consent, no screening or approval:</b> an applicant cannot move to
+    screening or approval, or get a lease, until the signed consent is recorded. <b>Screening reports are not connected</b> — no
+    provider is set up, so no credit, criminal or eviction report runs from here.
+    <div class="wire-note" style="margin-top:8px">Tip: open <b>Ask Dean</b> and say "remove the text leads section" — Dean reshapes this view and it sticks.</div>
   </div>
 
-  <div class="card" data-view-section="applications">
-    <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">APPLICATIONS — background search, the legal way (consent gates everything)</div>
-    <table><tr><th>APPLICANT</th><th>CONSENT</th><th>REGULATED REPORT</th><th>PUBLIC LOOKUPS</th></tr>
-      <tr>
-        <td>K. Alvarez · <button class="xref" type="button" onclick="flOpen('property-file')" title="Open Property File">102 Remington</button></td>
-        <td><span class="pill rg">SIGNED ✓</span></td>
-        <td><button class="xref" type="button" onclick="runProvider('K. Alvarez')" title="Runs through the consent-based FCRA-compliant provider">Run via provider</button></td>
-        <td><button class="xref" type="button" onclick="runPublic('K. Alvarez')" title="Location-aware public-records sweep — informational only">Public records · last known: Athens TX</button></td>
-      </tr>
-      <tr>
-        <td>D. Pham · <button class="xref" type="button" onclick="flOpen('property-file')" title="Open Property File">102 Remington</button></td>
-        <td><span class="pill rr">NOT YET</span></td>
-        <td><span class="pill ry" title="Reese enforces this — no consent, no search">LOCKED until consent</span></td>
-        <td><span class="pill ry" title="Reese enforces this — no consent, no search">LOCKED until consent</span></td>
-      </tr>
-    </table>
-    <div id="screen-result" style="margin-top:10px"></div>
-    <div class="warn">⚠️ <b>The law draws the line for us (FCRA — binding):</b> anything used to approve or deny is a consumer report — it must come through a consent-based, FCRA-compliant provider (the paid app ECH picks plugs in here), with adverse-action notices handled. The location-based public/social sweep runs as <b>INFORMATIONAL context only</b>, clearly labeled, never the basis of a denial by itself. Reese enforces this automatically — no consent, no search. Fair-housing rules apply to every recommendation; the decision is yours.</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Applications arrive from the Inbox lead-matcher. Approve → it drafts the lease in Legal, sends it to Sign <button class="xref" type="button" onclick="flOpen('sign')" title="Open Sign">Sign</button>, and adds the tenant to Rent Roll <button class="xref" type="button" onclick="flOpen('rent-roll')" title="Open Rent Roll">Rent Roll</button>. Applications, screening reports + IDs file in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>. Sample data.</div>
-  </div>
+  <!-- Sign-in required (shown when not signed in) -->
+  <div class="card" id="ts-auth" style="display:none"></div>
 
+  <div id="ts-live" style="display:none">
+    <div class="ruleg" id="ts-kpis" data-view-section="kpis"></div>
+
+    <div class="card" data-view-section="applications">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+        <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px">APPLICATIONS</div>
+        <label class="small">Show
+          <select id="ts-filter" class="ts-in">
+            <option value="">all</option>
+            <option value="applied">applied</option>
+            <option value="screening">screening</option>
+            <option value="approved">approved</option>
+            <option value="denied">denied</option>
+            <option value="withdrawn">withdrawn</option>
+            <option value="leased">leased</option>
+          </select>
+        </label>
+      </div>
+      <div id="ts-list"><div class="small dim">Loading applicants…</div></div>
+      <div id="ts-msg" class="small" style="margin-top:8px;min-height:16px"></div>
+    </div>
+
+    <div class="card" data-view-section="add">
+      <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px">ADD AN APPLICANT</div>
+      <div class="ts-grid">
+        <div class="ts-field"><span class="ts-lab">Name</span><input id="ts-f-name" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Property</span><select id="ts-f-property" class="ts-in"></select></div>
+        <div class="ts-field"><span class="ts-lab">Unit (as written on the application)</span><input id="ts-f-unit" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Date applied</span><input id="ts-f-date" class="ts-in" type="date"></div>
+        <div class="ts-field"><span class="ts-lab">Phone</span><input id="ts-f-phone" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Email</span><input id="ts-f-email" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Monthly income</span><input id="ts-f-income" class="ts-in" inputmode="decimal" autocomplete="off"></div>
+        <div class="ts-field full"><span class="ts-lab">Notes</span><input id="ts-f-notes" class="ts-in" autocomplete="off"></div>
+      </div>
+      <div class="ts-hint">Phone, email, income and notes save only for the owner or someone the owner cleared for renter details. Leave a box blank when it is not known.</div>
+      <button type="button" id="ts-add" class="ts-save">Add applicant</button>
+      <div id="ts-add-msg" class="small" style="margin-top:8px;min-height:16px"></div>
+    </div>
+
+    <div class="card" data-view-section="leads">
+      <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">TEXT LEADS — make an applicant by hand</div>
+      <div id="ts-leads"></div>
+    </div>
+
+    <div class="card" data-view-section="screening-reports">
+      <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px;margin-bottom:8px">SCREENING REPORTS</div>
+      <div class="small"><span class="pill ry">NOT CONNECTED</span> No screening provider is connected yet, so no report can be run from here. When the owner picks one, it plugs in here — and it will still need the signed consent first.</div>
+      <div class="warn" style="margin-top:8px">⚠️ <b>The law draws the line (FCRA):</b> anything used to approve or deny is a consumer report — it must come through a consent-based, FCRA-compliant provider, with adverse-action notices handled. Fair-housing rules apply to every decision; the decision is yours.</div>
+      <div style="font-size:11px;color:var(--dim);margin-top:8px">Signed consent forms and applications file in <button class="xref" type="button" data-open-layer="document-navigator" title="Open Document Navigator">Document Navigator</button>. Draft leases continue in <button class="xref" type="button" data-open-layer="rent-roll" title="Open Rent Roll">Rent Roll</button>.</div>
+    </div>
+  </div>
 </div>
 
-<script src="../../../shared/ingest.js?v=20261128a"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-
-  // regulated path — consent-based FCRA provider (honest stub: ECH picks the provider; it plugs in here)
-  function runProvider(who){
-    document.getElementById('screen-result').innerHTML =
-      '<div class="card" style="background:var(--surf2);margin:0"><b class="small">REGULATED REPORT — '+esc2(who)+' (consent on file ✓)</b>'+
-      '<div class="small muted" style="margin-top:4px">Runs through the FCRA-compliant provider ECH pays for — credit · criminal · eviction — with permissible purpose, consent, and adverse-action notices handled by the provider flow. Provider options to pick at the connector phase: <b>TransUnion SmartMove · RentPrep · First Advantage</b> (honest stub — nothing runs until one is connected).</div></div>';
-  }
-
-  // public path — informational only, through the ONE ingestion layer (never a consumer report)
-  function runPublic(who){
-    FLIngest.request('public-records', {filter:function(r){ return r.applicant===who; }}).then(function(res){
-      document.getElementById('screen-result').innerHTML =
-        '<div class="card" style="background:var(--surf2);margin:0"><b class="small">PUBLIC LOOKUPS — '+esc2(who)+' · last known: Athens TX <span class="pill ry">INFORMATIONAL ONLY — never a consumer report</span></b>'+
-        '<table style="margin-top:6px"><tr><th>CHECK</th><th>RESULT</th></tr>'+
-        res.rows.map(function(r){ return '<tr><td>'+esc2(r.check)+'</td><td'+(r.tone==='good'?' style="color:var(--green)"':'')+'>'+esc2(r.result)+'</td></tr>'; }).join('')+
-        '</table>'+FLIngest.stamp(res)+'</div>';
-    }).catch(function(){ document.getElementById('screen-result').innerHTML='<div class="small dim">Public-records source not reachable.</div>'; });
-  }
+  document.addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('[data-open-layer]') : null;
+    if(t) flOpen(t.getAttribute('data-open-layer'));
+  });
   // In-tile view config from the core: show/hide sections. Never touches data.
   function applyViewCfg(ops){
     (ops||[]).forEach(function(op){
@@ -80,10 +115,485 @@
   });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
-<script>FLSettings.mount({tileId:'tenant-screening'});</script>
+<script src="../../../shared/fl-auth.js?v=20261204a"></script>
+<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script>
+/* ════════════════════════════════════════════════════════════════
+   The Tenant Screening tile, wired to the Foundation Layer API (W2-28).
+
+   Reads and writes /api/applicants through the shared client (flApi.callX — the one
+   token/refresh seam; this file never builds a fetch or touches a token). What it does:
+     · list applicants, filter by status, real counts by status
+     · add an applicant (contact fields save only for the owner or someone cleared for
+       renter details — the server says so with a 403, shown in plain words)
+     · move an applicant between statuses; 'screening' and 'approved' stay locked until a
+       signed consent is recorded (the server refuses both too, with a 409: "no consent, no
+       screening, no approval and no lease")
+     · record the signed consent (date signed)
+     · turn an approved applicant with a recorded consent into a renter and a DRAFT lease
+       (POST /convert; locked until the consent is on file, as the server requires)
+     · remove an applicant
+     · make an applicant from a text lead, by hand (POST /from-lead/{id})
+   PII honesty: a field the server withheld shows "withheld from you"; a field that is truly
+   empty shows "—". Nothing here is sample data. No screening report can run: no provider is
+   connected, and the screen says so.
+
+   Every value that reaches the page goes through esc() (all five characters). Clicks are
+   handled by one delegated listener reading data-* attributes; no data ever sits in an inline
+   handler.
+   ════════════════════════════════════════════════════════════════ */
+(function () {
+  if (window.FLScreening) return;
+
+  var STATUSES = ['applied', 'screening', 'approved', 'denied', 'withdrawn', 'leased'];
+  var LABEL = { applied: 'Applied', screening: 'Screening', approved: 'Approved', denied: 'Denied',
+                withdrawn: 'Withdrawn', leased: 'Leased' };
+  // 'leased' is reached only by making the lease (it carries the lease link)
+  var MOVES = ['applied', 'screening', 'approved', 'denied', 'withdrawn'];
+  var PILL = { applied: 'ry', screening: 'ry', approved: 'rg', denied: 'rr', withdrawn: 'rr',
+               leased: 'rg' };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function statusCounts(rows) {
+    var out = {};
+    STATUSES.forEach(function (s) { out[s] = 0; });
+    (rows || []).forEach(function (r) { if (out.hasOwnProperty(r.status)) out[r.status]++; });
+    return out;
+  }
+
+  // A PII field as the caller may see it: withheld (the server folded it), empty, or a value.
+  function piiField(row, key) {
+    if (row && row.pii_visible === false) return { kind: 'withheld', text: 'withheld from you' };
+    var v = row ? row[key] : null;
+    if (v == null || v === '') return { kind: 'none', text: '—' };
+    if (key === 'income_monthly') return { kind: 'value', text: money(v) + '/mo' };
+    return { kind: 'value', text: String(v) };
+  }
+
+  function money(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return '—';
+    return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+
+  function shortDate(v) {
+    if (!v) return '';
+    var s = String(v);
+    return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
+  }
+
+  // Plain-English sentence for a failed call. r = {ok, status, data}.
+  function errorText(r, authed) {
+    var d = r && r.data, detail = d && d.detail;
+    var words = typeof detail === 'string' ? detail : '';
+    if (Array.isArray(detail)) {
+      words = detail.map(function (x) {
+        var loc = x && x.loc ? x.loc[x.loc.length - 1] : '';
+        return (loc ? loc + ': ' : '') + (x && x.msg ? x.msg : 'not accepted');
+      }).join('; ');
+    }
+    var st = r ? r.status : 0;
+    if (st === 0) return authed === false ? 'Your session expired. Sign in again, then retry — nothing was changed.'
+                                          : 'Could not reach the server. Check the connection and try again.';
+    if (st === 401) return 'Your session expired. Sign in again, then retry — nothing was changed.';
+    if (st === 403) return 'Not allowed. ' + (words || 'Your account cannot make this change.');
+    if (st === 404) return 'Not found. ' + (words || 'It may have been removed.');
+    if (st === 409) return words || 'That conflicts with the current state. Refresh and try again.';
+    if (st === 422) return 'Some values were not accepted: ' + (words || 'check the form.');
+    if (st === 503 && d && d.error === 'database_update_needed')
+      return 'This feature needs a database update that has not been applied yet.';
+    if (st === 503) return 'The service is unavailable right now. Please try again shortly.';
+    return 'Something went wrong (code ' + st + ').' + (d && d.request_id ? ' Reference: ' + d.request_id : '');
+  }
+
+  // Add form values -> POST body. Blank optional fields are left out (unknown, never guessed).
+  function createBody(v) {
+    var name = String(v.full_name || '').trim();
+    if (!name) return { problem: 'Enter the applicant’s name.' };
+    var body = { full_name: name };
+    if (v.property_id) body.property_id = v.property_id;
+    ['unit_label', 'applied_date', 'phone', 'email', 'notes'].forEach(function (k) {
+      var s = String(v[k] == null ? '' : v[k]).trim();
+      if (s) body[k] = s;
+    });
+    var inc = String(v.income_monthly == null ? '' : v.income_monthly).trim();
+    if (inc) {
+      var n = Number(inc.replace(/[$,\s]/g, ''));
+      if (!isFinite(n) || n < 0) return { problem: 'Monthly income must be a number (or leave it blank).' };
+      body.income_monthly = n;
+    }
+    return { body: body };
+  }
+
+  // Make-lease form values -> POST /convert body.
+  function convertBody(v) {
+    if (!v.unit_id) return { problem: 'Pick the unit for the lease.' };
+    if (!v.starts_on) return { problem: 'Enter the lease start date.' };
+    var rent = Number(String(v.rent_amount == null ? '' : v.rent_amount).replace(/[$,\s]/g, ''));
+    if (String(v.rent_amount || '').trim() === '' || !isFinite(rent) || rent < 0)
+      return { problem: 'Enter the monthly rent.' };
+    var body = { unit_id: v.unit_id, starts_on: v.starts_on, rent_amount: rent };
+    var dep = String(v.deposit_amount == null ? '' : v.deposit_amount).trim();
+    if (dep) {
+      var n = Number(dep.replace(/[$,\s]/g, ''));
+      if (!isFinite(n) || n < 0) return { problem: 'The deposit must be a number (or leave it blank).' };
+      body.deposit_amount = n;
+    }
+    if (v.ends_on) body.ends_on = v.ends_on;
+    return { body: body };
+  }
+
+  // The viewer's own calendar date (YYYY-MM-DD), never the UTC one: in the evening the UTC date is
+  // already tomorrow.
+  function localDate(d) {
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
+
+  // Consent form value (a date, YYYY-MM-DD) -> POST /consent body. Signed today -> the current
+  // moment (the server refuses a time in the future). An earlier day -> local noon of that day,
+  // which keeps the day the viewer picked. A day after today is refused before sending.
+  function consentBody(dateStr, now) {
+    var s = String(dateStr || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return { problem: 'Enter the date the consent was signed.' };
+    now = now || new Date();
+    var today = localDate(now);
+    if (s === today) return { body: { signed_at: now.toISOString() } };
+    if (s > today) return { problem: 'The consent date cannot be after today.' };
+    var p = s.split('-');
+    var noon = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12, 0, 0);
+    if (localDate(noon) !== s) return { problem: 'Enter the date the consent was signed.' };
+    return { body: { signed_at: noon.toISOString() } };
+  }
+
+  function leadIdsUsed(rows) {
+    var used = {};
+    (rows || []).forEach(function (r) {
+      var src = r && r.details && r.details.source;
+      if (src && src.kind === 'sms_lead' && src.lead_id) used[String(src.lead_id)] = true;
+    });
+    return used;
+  }
+
+  function cell(f) {
+    return f.kind === 'withheld' ? '<span class="muted" title="Only the owner, or someone cleared for renter details, sees this">withheld from you</span>'
+         : f.kind === 'none' ? '<span class="dim">—</span>' : esc(f.text);
+  }
+
+  function rowHtml(row, propsById) {
+    var id = esc(row.id);
+    var prop = row.property_id && propsById[row.property_id];
+    var where = prop ? esc(prop.address) : (row.property_id ? 'a property you cannot see' : '<span class="dim">no property</span>');
+    if (row.unit_label) where += ' · ' + esc(row.unit_label);
+    var consent = row.consent_recorded
+      ? '<span class="pill rg">SIGNED ' + esc(shortDate(row.consent_signed_at)) + '</span>'
+      : '<span class="pill rr">NOT YET</span> <button type="button" class="ts-btn" data-act="consent-open" data-id="' + id + '">Record signed consent</button>';
+    var moves = MOVES.filter(function (s) { return s !== row.status && row.status !== 'leased'; }).map(function (s) {
+      var locked = (s === 'screening' || s === 'approved') && !row.consent_recorded;
+      return '<button type="button" class="ts-btn" data-act="status" data-id="' + id + '" data-status="' + esc(s) + '"' +
+        (locked ? ' disabled title="Record the signed consent first — no consent, no screening or approval"' : '') + '>' + esc(LABEL[s]) + '</button>';
+    }).join(' ');
+    // the server refuses a lease without the consent on file (409), so the button waits for it
+    var lease = row.status === 'approved' && !row.lease_id
+      ? ' <button type="button" class="ts-btn ts-primary" data-act="convert-open" data-id="' + id + '"' +
+        (row.consent_recorded ? '' : ' disabled title="Record the signed consent first — no consent, no lease"') + '>Make lease</button>' : '';
+    if (row.lease_id) lease = ' <span class="small muted">draft lease made — finish it in Rent Roll</span>';
+    return '<tr data-row="' + id + '">' +
+      '<td><b>' + esc(row.full_name) + '</b><div class="small muted">' + where + '</div>' +
+        (row.applied_date ? '<div class="small dim">applied ' + esc(shortDate(row.applied_date)) + '</div>' : '') + '</td>' +
+      '<td><span class="pill ' + (PILL[row.status] || 'ry') + '">' + esc((LABEL[row.status] || row.status || '').toUpperCase()) + '</span></td>' +
+      '<td>' + consent + '</td>' +
+      '<td class="small">' + cell(piiField(row, 'phone')) + '<br>' + cell(piiField(row, 'email')) + '<br>' + cell(piiField(row, 'income_monthly')) + '</td>' +
+      '<td class="ts-actions">' + moves + lease +
+        ' <button type="button" class="ts-btn ts-del" data-act="delete" data-id="' + id + '">Remove</button>' +
+        '<div class="ts-inline" data-inline="' + id + '"></div></td>' +
+      '</tr>';
+  }
+
+  function leadHtml(lead, used) {
+    var id = esc(lead.id);
+    var action = used[String(lead.id)]
+      ? '<span class="pill rg">APPLICANT MADE</span>'
+      : '<button type="button" class="ts-btn" data-act="lead-open" data-id="' + id + '">Make applicant</button>';
+    return '<tr data-lead="' + id + '"><td>' + esc(lead.from_phone) + '<div class="small dim">' + esc(shortDate(lead.created_at)) + '</div></td>' +
+      '<td class="small">' + esc(lead.body || '') + '</td><td>' + action +
+      '<div class="ts-inline" data-lead-inline="' + id + '"></div></td></tr>';
+  }
+
+  function propertyOptions(props, selected) {
+    return '<option value="">— no property —</option>' + (props || []).map(function (p) {
+      return '<option value="' + esc(p.id) + '"' + (String(p.id) === String(selected || '') ? ' selected' : '') + '>' + esc(p.address) + '</option>';
+    }).join('');
+  }
+
+  // ── the live screen ──────────────────────────────────────────────────────────────────────
+  function mount(opts) {
+    opts = opts || {};
+    var doc = opts.document || document;
+    var api = opts.api || window.flApi;
+    var confirmFn = opts.confirm || function (m) { return window.confirm(m); };
+    var now = opts.now || function () { return new Date(); };
+    var today = opts.today || function () { return localDate(now()); };
+    var state = { rows: [], props: [], propsById: {}, filter: '', leads: null };
+
+    function $(id) { return doc.getElementById(id); }
+    function authed() { return !!(api && api.authed && api.authed()); }
+    function call(method, path, body) { return api.callX(method, path, body); }
+    function say(el, html) { if (el) el.innerHTML = html; }
+
+    function showAuth() {
+      $('ts-live').style.display = 'none';
+      var box = $('ts-auth');
+      box.style.display = '';
+      var expired = api && api.authExpired && api.authExpired();
+      box.innerHTML = '<div class="small">' + (expired
+        ? 'Your session expired. <b>Sign in to the Command Center again</b> to see your applicants. Your data is safe.'
+        : 'Applicants are saved to your account, not this browser. <b>Sign in to the Command Center</b> to see and manage them.') + '</div>';
+    }
+
+    function renderKpis() {
+      var c = statusCounts(state.rows);
+      $('ts-kpis').innerHTML = [['applied', 'NEW', 'waiting on you'], ['screening', 'SCREENING', 'consent on file'],
+        ['approved', 'APPROVED', 'ready for a lease'], ['leased', 'LEASED', 'draft lease made']].map(function (k) {
+        return '<div class="rule rg"><div class="rn">' + esc(k[1]) + '</div><div class="rv">' + esc(c[k[0]]) + '</div><div class="rt">' + esc(k[2]) + '</div></div>';
+      }).join('');
+    }
+
+    function renderList() {
+      var rows = state.filter ? state.rows.filter(function (r) { return r.status === state.filter; }) : state.rows;
+      var head = '<tr><th>APPLICANT</th><th>STATUS</th><th>CONSENT</th><th>CONTACT · INCOME</th><th></th></tr>';
+      if (!rows.length) {
+        $('ts-list').innerHTML = '<div class="small muted">' + (state.rows.length
+          ? 'No applicants with the status “' + esc(LABEL[state.filter] || state.filter) + '”.'
+          : 'No applicants yet. Add one below, or make one from a text lead.') + '</div>';
+        return;
+      }
+      $('ts-list').innerHTML = '<table>' + head + rows.map(function (r) { return rowHtml(r, state.propsById); }).join('') + '</table>';
+    }
+
+    function renderLeads() {
+      var box = $('ts-leads');
+      if (!box) return;
+      var L = state.leads;
+      if (!L) { box.innerHTML = '<div class="small dim">Loading text leads…</div>'; return; }
+      if (!L.ok) {
+        box.innerHTML = '<div class="small muted">' + (L.status === 402 || L.status === 403 || L.status === 404
+          ? 'Text leads are not part of this account yet. Applicants can still be added by hand above.'
+          : esc(errorText(L, authed()))) + '</div>';
+        return;
+      }
+      var leads = Array.isArray(L.data) ? L.data : [];
+      if (!leads.length) { box.innerHTML = '<div class="small muted">No new text leads.</div>'; return; }
+      var used = leadIdsUsed(state.rows);
+      box.innerHTML = '<table><tr><th>FROM</th><th>MESSAGE</th><th></th></tr>' +
+        leads.map(function (l) { return leadHtml(l, used); }).join('') + '</table>';
+    }
+
+    function renderAll() { renderKpis(); renderList(); renderLeads(); }
+
+    async function loadApplicants() {
+      var r = await call('GET', '/api/applicants');
+      if (!r.ok) {
+        if (!authed()) { showAuth(); return false; }
+        $('ts-list').innerHTML = '<div class="small err">' + esc(errorText(r, authed())) + '</div>';
+        return false;
+      }
+      state.rows = Array.isArray(r.data) ? r.data : [];
+      return true;
+    }
+
+    async function load() {
+      if (!authed()) { showAuth(); return; }
+      $('ts-auth').style.display = 'none';
+      $('ts-live').style.display = '';
+      var pr = await call('GET', '/api/properties');
+      state.props = pr.ok && Array.isArray(pr.data) ? pr.data : [];
+      state.propsById = {};
+      state.props.forEach(function (p) { state.propsById[p.id] = p; });
+      $('ts-f-property').innerHTML = propertyOptions(state.props, '');
+      if (await loadApplicants()) {
+        state.leads = await call('GET', '/api/sms/leads?status=new');
+        renderAll();
+      }
+    }
+
+    async function refresh(msg) {
+      if (await loadApplicants()) renderAll();
+      if (msg) say($('ts-msg'), msg);
+    }
+
+    function val(id) { var el = $(id); return el ? el.value : ''; }
+
+    async function addApplicant() {
+      var out = createBody({ full_name: val('ts-f-name'), property_id: val('ts-f-property'), unit_label: val('ts-f-unit'),
+        applied_date: val('ts-f-date'), phone: val('ts-f-phone'), email: val('ts-f-email'),
+        income_monthly: val('ts-f-income'), notes: val('ts-f-notes') });
+      var msg = $('ts-add-msg');
+      if (out.problem) { say(msg, '<span class="err">' + esc(out.problem) + '</span>'); return; }
+      var btn = $('ts-add'); btn.disabled = true;
+      var r = await call('POST', '/api/applicants', out.body);
+      btn.disabled = false;
+      if (!r.ok) { say(msg, '<span class="err">' + esc(errorText(r, authed())) + '</span>'); return; }
+      ['ts-f-name', 'ts-f-unit', 'ts-f-date', 'ts-f-phone', 'ts-f-email', 'ts-f-income', 'ts-f-notes'].forEach(function (k) {
+        if ($(k)) $(k).value = '';
+      });
+      say(msg, '<span class="ok">Added ' + esc(r.data && r.data.full_name) + '.</span>');
+      await refresh();
+    }
+
+    function inlineFor(id) {
+      var hit = null;
+      Array.prototype.forEach.call(doc.querySelectorAll('[data-inline]'), function (el) {
+        if (el.getAttribute('data-inline') === String(id)) hit = el;
+      });
+      return hit;
+    }
+    function leadInlineFor(id) {
+      var hit = null;
+      Array.prototype.forEach.call(doc.querySelectorAll('[data-lead-inline]'), function (el) {
+        if (el.getAttribute('data-lead-inline') === String(id)) hit = el;
+      });
+      return hit;
+    }
+    function rowById(id) {
+      for (var i = 0; i < state.rows.length; i++) if (String(state.rows[i].id) === String(id)) return state.rows[i];
+      return null;
+    }
+
+    async function setStatus(id, status) {
+      var r = await call('PATCH', '/api/applicants/' + encodeURIComponent(id), { status: status });
+      if (!r.ok) { say($('ts-msg'), '<span class="err">' + esc(errorText(r, authed())) + '</span>'); return; }
+      await refresh('<span class="ok">Moved ' + esc(r.data && r.data.full_name) + ' to ' + esc(LABEL[status]) + '.</span>');
+    }
+
+    function openConsent(id) {
+      var box = inlineFor(id);
+      if (!box) return;
+      box.innerHTML = '<div class="ts-form"><label class="small">Date the applicant signed the screening consent ' +
+        '<input type="date" class="ts-in" data-field="consent-date" value="' + esc(today()) + '"></label> ' +
+        '<button type="button" class="ts-btn ts-primary" data-act="consent-save" data-id="' + esc(id) + '">Save consent</button>' +
+        '<div class="small dim">File the signed form in Document Navigator. Nothing is run against the applicant — no screening provider is connected.</div>' +
+        '<div class="small" data-field="inline-msg"></div></div>';
+    }
+
+    async function saveConsent(id) {
+      var box = inlineFor(id);
+      var out = consentBody(box && box.querySelector('[data-field="consent-date"]').value, now());
+      var msg = box && box.querySelector('[data-field="inline-msg"]');
+      if (out.problem) { say(msg, '<span class="err">' + esc(out.problem) + '</span>'); return; }
+      var r = await call('POST', '/api/applicants/' + encodeURIComponent(id) + '/consent', out.body);
+      if (!r.ok) { say(msg, '<span class="err">' + esc(errorText(r, authed())) + '</span>'); return; }
+      await refresh('<span class="ok">Consent recorded for ' + esc(r.data && r.data.full_name) + '.</span>');
+    }
+
+    async function openConvert(id) {
+      var row = rowById(id), box = inlineFor(id);
+      if (!row || !box) return;
+      box.innerHTML = '<div class="small dim">Loading units…</div>';
+      var path = '/api/units' + (row.property_id ? '?property_id=' + encodeURIComponent(row.property_id) : '');
+      var r = await call('GET', path);
+      var units = r.ok && Array.isArray(r.data) ? r.data : [];
+      if (!r.ok) { box.innerHTML = '<div class="small err">' + esc(errorText(r, authed())) + '</div>'; return; }
+      if (!units.length) {
+        box.innerHTML = '<div class="small muted">No units on file' + (row.property_id ? ' for this property' : '') +
+          '. Add the unit in Property File first, then make the lease.</div>';
+        return;
+      }
+      box.innerHTML = '<div class="ts-form">' +
+        '<label class="small">Unit <select class="ts-in" data-field="unit">' + units.map(function (u) {
+          var p = state.propsById[u.property_id];
+          return '<option value="' + esc(u.id) + '">' + esc((p ? p.address + ' · ' : '') + (u.label || 'unit')) + '</option>';
+        }).join('') + '</select></label> ' +
+        '<label class="small">Start <input type="date" class="ts-in" data-field="starts"></label> ' +
+        '<label class="small">Monthly rent <input class="ts-in" data-field="rent" inputmode="decimal" placeholder="1250"></label> ' +
+        '<label class="small">Deposit <input class="ts-in" data-field="deposit" inputmode="decimal" placeholder="optional"></label> ' +
+        '<button type="button" class="ts-btn ts-primary" data-act="convert-save" data-id="' + esc(id) + '">Make draft lease</button>' +
+        '<div class="small dim">Adds the renter and a DRAFT lease. Nothing is sent or signed; you finish and activate the lease yourself.</div>' +
+        '<div class="small" data-field="inline-msg"></div></div>';
+    }
+
+    async function saveConvert(id) {
+      var box = inlineFor(id);
+      if (!box) return;
+      function f(n) { var el = box.querySelector('[data-field="' + n + '"]'); return el ? el.value : ''; }
+      var out = convertBody({ unit_id: f('unit'), starts_on: f('starts'), rent_amount: f('rent'), deposit_amount: f('deposit') });
+      var msg = box.querySelector('[data-field="inline-msg"]');
+      if (out.problem) { say(msg, '<span class="err">' + esc(out.problem) + '</span>'); return; }
+      var r = await call('POST', '/api/applicants/' + encodeURIComponent(id) + '/convert', out.body);
+      if (!r.ok) { say(msg, '<span class="err">' + esc(errorText(r, authed())) + '</span>'); return; }
+      await refresh('<span class="ok">Draft lease made for ' + esc(r.data && r.data.applicant && r.data.applicant.full_name) +
+        '. Finish and activate it in Rent Roll.</span>');
+    }
+
+    async function remove(id) {
+      var row = rowById(id);
+      if (!confirmFn('Remove ' + (row ? row.full_name : 'this applicant') + '? This cannot be undone.')) return;
+      var r = await call('DELETE', '/api/applicants/' + encodeURIComponent(id));
+      if (!r.ok) { say($('ts-msg'), '<span class="err">' + esc(errorText(r, authed())) + '</span>'); return; }
+      await refresh('<span class="ok">Removed.</span>');
+    }
+
+    function openLead(id) {
+      var box = leadInlineFor(id);
+      if (!box) return;
+      box.innerHTML = '<div class="ts-form"><label class="small">Applicant’s name <input class="ts-in" data-field="lead-name"></label> ' +
+        '<label class="small">Property <select class="ts-in" data-field="lead-property">' + propertyOptions(state.props, '') + '</select></label> ' +
+        '<button type="button" class="ts-btn ts-primary" data-act="lead-save" data-id="' + esc(id) + '">Save applicant</button>' +
+        '<div class="small dim">The phone number comes from the text. The lead itself is left as it is.</div>' +
+        '<div class="small" data-field="inline-msg"></div></div>';
+    }
+
+    async function saveLead(id) {
+      var box = leadInlineFor(id);
+      if (!box) return;
+      var name = String(box.querySelector('[data-field="lead-name"]').value || '').trim();
+      var prop = box.querySelector('[data-field="lead-property"]').value;
+      var msg = box.querySelector('[data-field="inline-msg"]');
+      if (!name) { say(msg, '<span class="err">Enter the applicant’s name.</span>'); return; }
+      var body = { full_name: name };
+      if (prop) body.property_id = prop;
+      var r = await call('POST', '/api/applicants/from-lead/' + encodeURIComponent(id), body);
+      if (!r.ok) { say(msg, '<span class="err">' + esc(errorText(r, authed())) + '</span>'); return; }
+      await refresh('<span class="ok">Applicant made from the text lead: ' + esc(r.data && r.data.full_name) + '.</span>');
+    }
+
+    function onClick(e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+      if (!t || t.disabled) return;
+      var act = t.getAttribute('data-act'), id = t.getAttribute('data-id');
+      if (act === 'status') return setStatus(id, t.getAttribute('data-status'));
+      if (act === 'consent-open') return openConsent(id);
+      if (act === 'consent-save') return saveConsent(id);
+      if (act === 'convert-open') return openConvert(id);
+      if (act === 'convert-save') return saveConvert(id);
+      if (act === 'delete') return remove(id);
+      if (act === 'lead-open') return openLead(id);
+      if (act === 'lead-save') return saveLead(id);
+    }
+
+    $('ts-live').addEventListener('click', onClick);
+    $('ts-add').addEventListener('click', function () { return addApplicant(); });
+    $('ts-filter').addEventListener('change', function () { state.filter = $('ts-filter').value; renderList(); });
+    var ready = load();
+    return { ready: ready, state: state, refresh: refresh, onClick: onClick, addApplicant: addApplicant,
+             saveConsent: saveConsent, saveConvert: saveConvert, saveLead: saveLead, setStatus: setStatus, remove: remove,
+             openConvert: openConvert, openConsent: openConsent, openLead: openLead };
+  }
+
+  window.FLScreening = {
+    STATUSES: STATUSES, esc: esc, statusCounts: statusCounts, piiField: piiField, errorText: errorText,
+    createBody: createBody, convertBody: convertBody, consentBody: consentBody, localDate: localDate, leadIdsUsed: leadIdsUsed,
+    rowHtml: rowHtml, leadHtml: leadHtml, mount: mount,
+  };
+})();
+</script>
+<script>FLSettings.mount({tileId:'tenant-screening'}); FLScreening.mount();</script>
 </body>
 </html>
