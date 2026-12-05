@@ -282,7 +282,12 @@
       Promise.resolve(p).then(function(r){
         if(!(r && r.ok && Array.isArray(r.data))) return;
         ENT_OWNERS=entityOwnerNames(r.data);
-        if(modalEl && cardOwner===ctrl) showSetup();         // an open setup card gets the new names
+        // an open setup card gets the new names in its owner picker only: rebuilding the whole card would throw
+        // away numbers typed but not saved yet
+        if(modalEl && cardOwner===ctrl){
+          var card=document.getElementById('fls-card'), sel=card && card.querySelector('select[data-fls="owner"]');
+          if(sel) sel.innerHTML=ownerOptions();
+        }
       }, function(){});
     }
 
@@ -319,14 +324,16 @@
       });
     }
 
+    function ownerOptions(){
+      return ownersList().map(function(o){return '<option'+(o===OWNER?' selected':'')+'>'+esc(o)+'</option>';}).join('');
+    }
     function setupBody(){
       var e=emp(), guided=(MODE==='guided'&&EMP), eff=effective(OWNER), hasParams=params().length>0;
       var head='<button class="fls-x" data-fls="close">×</button>';
       if(guided){ head+='<h3><span class="fls-emp"><span class="fls-av">'+esc(e.avatar)+'</span> '+(hasParams?('Set up with '+esc(e.name)):('Meet '+esc(e.name)))+'</span></h3><div class="small muted" style="margin-bottom:8px">'+esc(e.intro||'')+'</div>'; }
       else { head+='<h3>⚙️ Manual settings — '+esc(title())+'</h3><div class="small muted" style="margin-bottom:8px">Set each parameter for this owner. '+(EMP?'':'(The guided setup needs the AI employee add-on.)')+'</div>'; }
       // owner picker — who these settings apply to
-      var owners=ownersList();
-      var osel='<div class="fls-q"><label>These settings apply to</label><select class="fls-in" data-fls="owner">'+owners.map(function(o){return '<option'+(o===OWNER?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select><div class="small muted" style="margin-top:4px">Each owner can have different rules — this is '+esc(OWNER)+'.</div></div>';
+      var osel='<div class="fls-q"><label>These settings apply to</label><select class="fls-in" data-fls="owner">'+ownerOptions()+'</select><div class="small muted" style="margin-top:4px">Each owner can have different rules — this is '+esc(OWNER)+'.</div></div>';
       // mode toggle (only when the employee is available)
       var toggle = EMP ? '<div style="margin-top:10px"><span class="fls-seg"><button class="'+(guided?'on':'')+'" data-fls="mode-guided">Ask '+esc(e.name)+'</button><button class="'+(!guided?'on':'')+'" data-fls="mode-manual">Manual</button></span></div>' : '';
       if(!hasParams){

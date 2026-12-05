@@ -981,6 +981,7 @@
     var DEAL_ID=null;  // the deal's id
     var DEAL=null;     // the deal row as the server last answered it
     var DIRTY=false;   // user typed this session — never let async hydration clobber their input
+    var OPENING=false; // a saved deal is being opened: the boxes are read-only until it answers
     var SAVING=false;  // a "Save this deal" create is out
     var LAST_SENT='';  // the last numbers sent to the deal (nothing is resent unchanged)
     var SAVE_MSG='', SAVE_CLS='';   // the save line's words, when something just happened
@@ -1003,6 +1004,14 @@
               address:'', source:'', schema:2 };
     var NUMKEYS=['price','rehab','closingPct','market','replacement','rent','units','beds','baths','sqft','downPct','rate','term','taxPct','ins','vac','mgmt','maint','capex'];
     var S=load();
+    // The analysis this page published last time (it names the deal it was saved to). Read before the first
+    // render, which publishes again (see lastSavedDeal).
+    var LAST_PUBLISHED=(function(){
+      try{
+        if(window.FLState && FLState.local) return FLState.local('fl_deal_analysis_v1');
+        return JSON.parse(localStorage.getItem('fl_deal_analysis_v1'));
+      }catch(e){ return null; }
+    })();
 
     // The benchmark compares against the signed-in account's OWN properties (GET /api/properties), with the
     // rent each one collects from the rent roll (GET /api/rent-roll). Nothing is hard-coded: a new account sees
@@ -1553,9 +1562,29 @@
     function pos(v){ var n=Number(v); return (v===null||v===undefined||v===''||!isFinite(n)||n<=0)?null:n; }
     function fin(v){ var n=Number(v); return (v===null||v===undefined||v===''||!isFinite(n))?null:n; }
     function round2(n){ return Math.round(n*100)/100; }
+    // analyzer_inputs is only as fresh as this page's last save: another tile (the Deal Decider) can change the
+    // deal's saved keys and leave it behind. Each saved key is checked against what those inputs would write
+    // (money within a dollar's rounding); a saved key that is missing tells nothing. Returns the keys that differ.
+    function staleInputs(a, inp){
+      var price=+inp.price||0, out=[];
+      function mon(key, want){ var have=fin(a[key]); if(have!==null && Math.abs(have-want)>0.5) out.push(key); }
+      function exact(key, want){ var have=fin(a[key]); if(have!==null && Math.abs(have-want)>0.001) out.push(key); }
+      mon('price', price);
+      mon('rentMonthly', +inp.rent||0);
+      mon('rehab', +inp.rehab||0);
+      mon('value', +inp.market||0);
+      mon('closing', price*((+inp.closingPct||0)/100));
+      mon('down', price*((+inp.downPct||0)/100));
+      exact('units', Math.max(1, +inp.units||1));
+      exact('vacPct', +inp.vac||0);
+      return out;
+    }
     // The deal's saved numbers -> the boxes. A deal saved by this page carries analyzer_inputs (every box as
-    // typed). Otherwise what can be worked back from the saved keys is filled in, the starting assumptions stand
-    // for the rest, and the page says which.
+    // typed), used as long as the deal's saved keys still agree with it. A saved key that another tile changed
+    // since wins: that figure is worked back from the saved key and the page says so; the assumptions that cannot
+    // be worked back (loan rate and term, tax, insurance, management, upkeep, capex) stay as typed here. A deal
+    // with no analyzer_inputs is worked back from the saved keys, the starting assumptions stand for the rest, and
+    // the page says which.
     function fillFromDeal(row){
       var a=(row.analysis && typeof row.analysis==='object') ? row.analysis : {};
       var bb=(row.buy_box && typeof row.buy_box==='object') ? row.buy_box : {};
@@ -1563,12 +1592,27 @@
       for(k in DEF){ o[k]=DEF[k]; }
       var inp=(a.analyzer_inputs && typeof a.analyzer_inputs==='object') ? a.analyzer_inputs : null;
       RESTORE_NOTE='';
+      var changed = inp ? staleInputs(a, inp) : [];
       if(inp){
         for(var i=0;i<NUMKEYS.length;i++){
           k=NUMKEYS[i];
           if(Object.prototype.hasOwnProperty.call(inp,k)){ var v=inp[k]; o[k]=(v===null||v===''||isFinite(Number(v)))?(v===''?null:v):o[k]; }
         }
-      } else {
+      }
+      if(inp && changed.length){
+        // the changed figures from the saved keys; with a changed price the cost and down-payment shares are
+        // worked back from the saved dollar amounts, so the deal's closing cost and down payment stay as saved
+        if(changed.indexOf('price')>=0 && pos(a.price)!==null) o.price=pos(a.price);
+        if(changed.indexOf('rentMonthly')>=0) o.rent=fin(a.rentMonthly);
+        if(changed.indexOf('rehab')>=0) o.rehab=fin(a.rehab);
+        if(changed.indexOf('value')>=0) o.market=pos(a.value);
+        if(changed.indexOf('units')>=0 && pos(a.units)!==null) o.units=pos(a.units);
+        if(changed.indexOf('vacPct')>=0) o.vac=fin(a.vacPct);
+        var p2=pos(o.price), priceMoved=changed.indexOf('price')>=0;
+        if(p2!==null && fin(a.closing)!==null && (priceMoved || changed.indexOf('closing')>=0)) o.closingPct=round2(fin(a.closing)/p2*100);
+        if(p2!==null && fin(a.down)!==null && (priceMoved || changed.indexOf('down')>=0)) o.downPct=round2(fin(a.down)/p2*100);
+        RESTORE_NOTE='Some of this deal’s numbers were changed in another tile since they were saved here, so the changed figures are shown. Your loan rate, loan term and cost percentages are as you last saved them here.';
+      } else if(!inp){
         var price=pos(a.price)!==null ? pos(a.price) : pos(bb.price);
         o.price=price; o.rent=pos(a.rentMonthly);
         if(pos(a.units)!==null) o.units=pos(a.units);
@@ -1587,14 +1631,26 @@
       o.schema=DEF.schema;
       S=o;
     }
-    function loadDeal(id){
+    // The boxes are read-only while a deal opens, so nothing typed then is overwritten by the deal's numbers.
+    function lockBoxes(on){
+      OPENING=!!on;
+      var els=document.querySelectorAll('[data-key]');
+      for(var i=0;i<els.length;i++){
+        els[i].readOnly=OPENING;
+        if(OPENING) els[i].setAttribute('readonly',''); else els[i].removeAttribute('readonly');
+      }
+    }
+    // quiet: re-attaching the deal this page last saved (see boot); a deal that is gone then just leaves the draft.
+    function loadDeal(id, quiet){
       var api=dealsApi();
       if(!api) return Promise.resolve();
-      if(!signedIn()){ setSaveMsg('Sign in to open this deal.', 'err'); return Promise.resolve(); }
+      if(!signedIn()){ if(!quiet) setSaveMsg('Sign in to open this deal.', 'err'); return Promise.resolve(); }
       DEAL_ID=String(id); DEAL=null;
       setSaveMsg('Opening the deal…', '');
+      lockBoxes(true);
       return api.getX(id).then(function(r){
         if(DEAL_ID!==String(id)) return;
+        lockBoxes(false);
         if(r && r.ok && r.data && r.data.id){
           fillFromDeal(r.data);
           DIRTY=false;
@@ -1605,7 +1661,7 @@
           return;
         }
         var words=flDeals.message(r, 'load');
-        if(r && (r.status===404 || r.status===403 || r.status===422)){ detachDeal(); setSaveMsg(words, 'err'); return; }
+        if(r && (r.status===404 || r.status===403 || r.status===422)){ detachDeal(); setSaveMsg(quiet ? '' : words, quiet ? '' : 'err'); return; }
         // no answer: the page stays tied to the deal (so it cannot be saved a second time) and changes nothing
         setSaveMsg(words+' The deal was not opened; reload the page to try again.', 'err');
       });
@@ -1632,6 +1688,20 @@
       return (carried && UUID_RE.test(carried)) ? { id:carried } : {};
     }
 
+    // The deal id the published analysis (fl_deal_analysis_v1) names, when it is for the property in the draft:
+    // this device's copy as it was before the first render, else the account's copy.
+    function lastSavedDeal(){
+      if(!dealsApi() || !signedIn()) return Promise.resolve(null);
+      function pick(v){
+        if(!v || typeof v!=='object') return null;
+        var id=String(v.deal_id||''), addr=normAddr(S.address);
+        return (UUID_RE.test(id) && addr && normAddr(v.address)===addr) ? id : null;
+      }
+      if(LAST_PUBLISHED && typeof LAST_PUBLISHED==='object') return Promise.resolve(pick(LAST_PUBLISHED));
+      if(!window.FLState) return Promise.resolve(null);
+      return stateLoad('deal_analysis', 'fl_deal_analysis_v1').then(function(r){ return pick(r ? r.value : null); }, function(){ return null; });
+    }
+
     // ── inputs ──
     function syncInputs(){
       var els=document.querySelectorAll('[data-key]');
@@ -1644,6 +1714,7 @@
       var els=document.querySelectorAll('[data-key]');
       for(var i=0;i<els.length;i++){
         els[i].addEventListener('input', function(e){
+          if(OPENING){ syncInputs(); return; }   // read-only while a deal opens
           var k=e.target.getAttribute('data-key');
           var isNum=e.target.getAttribute('data-num');
           S[k]= isNum ? num(e.target.value) : e.target.value;
@@ -1656,6 +1727,7 @@
       }
       var rb=document.getElementById('ana-reset');
       if(rb) rb.addEventListener('click', function(){
+        if(OPENING) return;
         var addr=S.address, src=S.source; // keep the carried property identity
         S={}; for(var k in DEF){ S[k]=DEF[k]; }
         S.address=addr; S.source=src;
@@ -1667,7 +1739,7 @@
       if(sb) sb.addEventListener('click', saveDeal);
       var ru=document.getElementById('reno-use');
       if(ru) ru.addEventListener('click', function(){
-        if(!RENO_OFFER) return;
+        if(!RENO_OFFER || OPENING) return;
         S.rehab=RENO_OFFER.total; RENO_KEY_USED=RENO_OFFER.key; DIRTY=true;
         save(); syncInputs(); render(); showReno();
       });
@@ -1694,8 +1766,8 @@
     // the same address, then its projects (open ones first, newest first), with the line items or the budget
     // (flReno.estimateFor). The estimate Build & Renovate last sent here counts too, read live from its project
     // when it names one, and only when it is for this property (or names none). Nothing is ever a sample.
-    // It fills an empty rehab box; a figure the person typed (or an opened deal's own) is kept and the estimate
-    // is offered beside it.
+    // It fills an empty rehab box on a deal not saved yet; a figure the person typed (0 included: a turnkey buy) is
+    // kept, and on a saved deal the box is never filled on its own: the estimate is offered beside it.
     function normAddr(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
     var PROJECT_ORDER={ active:0, planned:1, on_hold:2, complete:3 };
     function pickProject(list){
@@ -1761,8 +1833,8 @@
     }
     function applyRenoOffer(){
       var o=RENO_OFFER;
-      var empty=(S.rehab===null || S.rehab===undefined || S.rehab==='' || Number(S.rehab)===0);
-      if(o && (empty || RENO_KEY_USED===o.key) && Number(S.rehab)!==o.total){
+      var empty=(S.rehab===null || S.rehab===undefined || S.rehab==='');
+      if(o && !OPENING && ((empty && !DEAL_ID) || RENO_KEY_USED===o.key) && Number(S.rehab)!==o.total){
         S.rehab=o.total; RENO_KEY_USED=o.key;
         save(); syncInputs(); render();
       }
@@ -1775,9 +1847,11 @@
       if(!o){ w.style.display='none'; return; }
       var parts=[money(o.total), o.label]; if(o.property) parts.push(o.property);
       t.textContent=parts.join(' · ')+' (from the '+o.basis+')';
-      var inUse=Number(S.rehab)===o.total;
+      var blank=(S.rehab===null || S.rehab===undefined || S.rehab==='');
+      var inUse=!blank && Number(S.rehab)===o.total;
       if(use) use.style.display=inUse?'none':'';
       txt('reno-carry-note', inUse ? 'Loaded as the rehab budget below. Your own estimate; check it before you commit.'
+        : blank ? 'Your rehab budget below is empty. Use this estimate to fill it.'
         : 'Your rehab budget below is a different figure. Use this estimate to replace it, or keep yours.');
       w.style.display='block';
     }
@@ -1800,8 +1874,16 @@
       save();
       syncInputs();
       render();
-      if(req.bad) setSaveMsg('That link does not point to a deal. Open the deal from Your deals instead.', 'err');
-      loadReno(); // async; fills an empty rehab box when the estimate resolves
+      if(req.bad){ setSaveMsg('That link does not point to a deal. Open the deal from Your deals instead.', 'err'); loadReno(); return; }
+      // Reopened with no deal named: the deal this page last saved or worked on for the same property (the
+      // published analysis keeps its id) is opened again, so the draft is never offered as a new deal twice.
+      return lastSavedDeal().then(function(id){
+        if(id && !DEAL_ID){
+          // typed already: keep what is on screen and tie it to the deal; otherwise open the deal's own numbers
+          if(DIRTY){ attachDeal(id); return; }
+          return loadDeal(id, true);
+        }
+      }).then(function(){ loadReno(); }, function(){ loadReno(); }); // async; fills an empty rehab box when the estimate resolves
     });
     loadProps(); // async; the benchmark re-renders when the account's properties arrive
   })();

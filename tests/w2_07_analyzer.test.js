@@ -82,6 +82,7 @@ function makeWorld(routes, opts) {
       const p = u.pathname + u.search;
       const body = init && init.body ? JSON.parse(init.body) : undefined;
       calls.push({ method, path: p, body });
+      if (opts.hold && opts.hold[method + ' ' + p]) await opts.hold[method + ' ' + p];
       const h = routes[method + ' ' + p] || (method === 'GET' ? routes[p] : undefined);
       if (!h) return { ok: false, status: 404, json: async () => ({ detail: 'Not Found' }) };
       const r = typeof h === 'function' ? h(body) : h;
@@ -196,6 +197,41 @@ async function main() {
     eq(callsTo(w, /\/underwrite$/).length, 2, 'and the server verdict is read again');
   }
   {
+    // C-3: reopening the tile after Save this deal works on the same deal; it never offers to save it twice
+    const srv = server(null);
+    const w = await openPage(srv.routes);
+    type(w.box('address'), '40 Elm Bend'); type(w.box('price'), '120000'); type(w.box('rent'), '1500');
+    w.$('ana-save-btn').click(); await settle(); await wait(40);
+    eq(srv.posts.length, 1, 'saved once');
+    const kept = Array.from(w.ls.entries()).filter(([k]) => k !== 'fl_auth_token');
+    srv.row = Object.assign({}, srv.row, { analysis: Object.assign({}, srv.row.analysis, { price: 118000,
+      analyzer_inputs: Object.assign({}, srv.row.analysis.analyzer_inputs, { price: 118000 }) }) });   // changed since, elsewhere
+    const w2 = await openPage(srv.routes, { storage: kept });
+    ok(/Working on your saved deal: 40 Elm Bend/.test(text(w2.$('ana-save-msg'))), 'the reopened tile is on the saved deal: ' + text(w2.$('ana-save-msg')));
+    ok(!visible(w2.$('ana-save-btn')), 'with no Save button');
+    eq(w2.box('price').value, '118000', 'showing the deal\'s saved numbers');
+    w2.$('ana-save-btn').click(); await settle();
+    eq(srv.posts.length, 1, 'no second deal is created');
+    type(w2.box('rent'), '1650');
+    await wait(40);
+    eq((srv.patches[0] || { analysis: {} }).analysis.rentMonthly, 1650, 'and changes reach the saved deal');
+  }
+  {
+    // a different property in the draft: the last saved deal is not picked up
+    const srv = server(null);
+    const w = await openPage(srv.routes, { storage: [['fl_deal_analysis_v1', { ready: true, deal_id: NEW, address: '40 Elm Bend' }],
+      ['fl_analyzer_assumptions_v1', { address: '9 Cedar Hollow', price: 100000, rent: 1200, schema: 2 }]] });
+    ok(visible(w.$('ana-save-btn')) && callsTo(w, /\/api\/deals\//).length === 0, 'a draft for another property stays unsaved and asks nothing');
+  }
+  {
+    // the last saved deal is gone: the draft stays, quietly unsaved
+    const srv = server(null);
+    const w = await openPage(srv.routes, { storage: [['fl_deal_analysis_v1', { ready: true, deal_id: NEW, address: '40 Elm Bend' }],
+      ['fl_analyzer_assumptions_v1', { address: '40 Elm Bend', price: 100000, rent: 1200, schema: 2 }]] });
+    ok(visible(w.$('ana-save-btn')) && /Not saved to your deals yet/.test(text(w.$('ana-save-msg'))), 'a deal that is gone leaves the draft unsaved: ' + text(w.$('ana-save-msg')));
+    eq(w.box('price').value, '100000', 'and the draft numbers stay');
+  }
+  {
     const srv = server(null);
     const w = await openPage(srv.routes);
     type(w.box('price'), '120000');
@@ -231,7 +267,9 @@ async function main() {
   {
     const inputs = { price: 150000, rehab: 8000, closingPct: 2.5, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
                      sqft: 1400, downPct: 30, rate: 6.5, term: 25, taxPct: 1.8, ins: 1200, vac: 6, mgmt: 9, maint: 7, capex: 4 };
-    const row = deal({ stage: 'decider', analysis: Object.assign({}, deal().analysis, { analyzer_inputs: inputs }) });
+    // the saved keys agree with what these boxes write (rehab 8000, closing 2.5% and 30% down of 150000, vacancy 6%)
+    const row = deal({ stage: 'decider', analysis: Object.assign({}, deal().analysis,
+      { rehab: 8000, closing: 3750, down: 45000, vacPct: 6, analyzer_inputs: inputs }) });
     const srv = server(row);
     const w = await openPage(srv.routes, { search: '?deal=' + D1, storage: [['fl_analyzer_assumptions_v1', STALE]] });
     eq(['price', 'rehab', 'closingPct', 'rate', 'term', 'mgmt', 'address'].map(k => w.box(k).value),
@@ -309,6 +347,51 @@ async function main() {
     const w = await openPage(srv.routes, { storage: [['fl_deal_open_v1', { deal_id: D1, layer: 'deal-analyzer', at: new Date().toISOString() }]] });
     eq(w.box('price').value, '150000', '"open this deal" left for the Analyzer opens it');
     ok(!w.ls.has('fl_deal_open_v1'), 'and the request is used once');
+  }
+  {
+    // C-1: the Decider changed the price after this page saved the deal; analyzer_inputs still holds the old one
+    const inputs = { price: 100000, rehab: 0, closingPct: 3, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
+                     sqft: 1400, downPct: 30, rate: 6.25, term: 25, taxPct: 1.8, ins: 1200, vac: 5, mgmt: 9, maint: 7, capex: 4 };
+    const a = Object.assign({}, deal().analysis, { price: 90000, value: 190000, rehab: 0, closing: 3000, down: 30000, rentMonthly: 1500,
+                                                   units: 1, vacPct: 5, edited_in: 'decider', analyzer_inputs: inputs });
+    const srv = server(deal({ stage: 'decider', analysis: a }));
+    const w = await openPage(srv.routes, { search: '?deal=' + D1 });
+    eq(['price', 'closingPct', 'downPct', 'rate', 'term', 'mgmt', 'rent'].map(k => w.box(k).value),
+      ['90000', '3.33', '33.33', '6.25', '25', '9', '1500'],
+      'a deal whose numbers another tile changed opens with the changed numbers; the loan rate and costs typed here stay');
+    ok(visible(w.$('ana-save-note')) && /changed in another tile/.test(text(w.$('ana-save-note'))), 'and the page says so: ' + text(w.$('ana-save-note')));
+    await wait(40);
+    eq(srv.patches.length, 0, 'opening it changes nothing');
+    type(w.box('vac'), '6');
+    await wait(40);
+    const p = srv.patches[0] || { analysis: {} };
+    eq([p.analysis.price, p.analysis.analyzer_inputs && p.analysis.analyzer_inputs.price, p.analysis.vacPct], [90000, 90000, 6],
+      'the next change keeps the other tile\'s price (it is never written back to the old one)');
+  }
+  {
+    // the same deal when nothing changed elsewhere: analyzer_inputs is used as typed, with no note
+    const inputs = { price: 100000, rehab: 0, closingPct: 3, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
+                     sqft: 1400, downPct: 30, rate: 6.25, term: 25, taxPct: 1.8, ins: 1200, vac: 5, mgmt: 9, maint: 7, capex: 4 };
+    const a = Object.assign({}, deal().analysis, { price: 100000, value: 190000, rehab: 0, closing: 3000, down: 30000, rentMonthly: 1500,
+                                                   units: 1, vacPct: 5, analyzer_inputs: inputs });
+    const srv = server(deal({ stage: 'analyzer', analysis: a }));
+    const w = await openPage(srv.routes, { search: '?deal=' + D1 });
+    eq(['price', 'closingPct', 'downPct'].map(k => w.box(k).value), ['100000', '3', '30'], 'saved keys that agree: the boxes as typed');
+    ok(!visible(w.$('ana-save-note')), 'and no note');
+  }
+  {
+    // S-2: nothing typed while the deal is opening is silently thrown away; the boxes wait for the deal
+    let release; const hold = { ['GET /api/deals/' + D1]: new Promise(r => { release = r; }) };
+    const srv = server(deal({ stage: 'analyzer' }));
+    const w = await openPage(srv.routes, { search: '?deal=' + D1, hold, storage: [['fl_analyzer_assumptions_v1', STALE]] });
+    ok(/Opening the deal/.test(text(w.$('ana-save-msg'))), 'the line says the deal is opening');
+    eq(w.box('price').readOnly, true, 'the boxes are read-only while the deal opens');
+    type(w.box('price'), '77777');
+    eq(w.box('price').value, '99000', 'a keystroke while it opens does not take (the box waits for the deal)');
+    release(); await settle();
+    eq([w.box('price').value, w.box('price').readOnly], ['150000', false], 'then the deal\'s own numbers show and the boxes are editable');
+    await wait(40);
+    eq(srv.patches.length, 0, 'and nothing was sent');
   }
 
   // ── 3. The server verdict line ──────────────────────────────────
@@ -431,6 +514,36 @@ async function main() {
     await wait(40);
     eq((srv.patches[0] || { analysis: {} }).analysis.rehab, 15500, 'choosing the estimate saves it to the deal');
   }
+  {
+    // C-2: a saved rehab of 0 (a turnkey buy) is a figure, not an empty box
+    const inputs = { price: 100000, rehab: 0, closingPct: 3, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
+                     sqft: 1400, downPct: 30, rate: 6.5, term: 25, taxPct: 1.8, ins: 1200, vac: 5, mgmt: 9, maint: 7, capex: 4 };
+    const a = Object.assign({}, deal().analysis, { price: 100000, value: 190000, rehab: 0, closing: 3000, down: 30000, rentMonthly: 1500,
+                                                   units: 1, vacPct: 5, analyzer_inputs: inputs });
+    const srv = server(deal({ stage: 'analyzer', analysis: a }), renoRoutes);
+    const w = await openPage(srv.routes, { search: '?deal=' + D1 });
+    eq(w.box('rehab').value, '0', 'an opened deal saved with a rehab of 0 keeps it');
+    ok(visible(w.$('reno-use')), 'with the project estimate offered beside it');
+    type(w.box('vac'), '6');
+    await wait(40);
+    eq((srv.patches[0] || { analysis: {} }).analysis.rehab, 0, 'the next change saves the 0, not the estimate');
+  }
+  {
+    const srv = server(null, renoRoutes);
+    const w = await openPage(srv.routes, { storage: [['fl_analyzer_assumptions_v1', { address: '9 Cedar Hollow', price: 100000, rent: 1200, schema: 2 }]] });
+    type(w.box('rehab'), '0');
+    type(w.box('address'), '12 Rivergate Way');
+    await wait(700);
+    eq(w.box('rehab').value, '0', 'a typed rehab of 0 stays when the address then matches a property with a project');
+    ok(visible(w.$('reno-use')), 'and the estimate is offered');
+  }
+  {
+    // an opened deal with no rehab figure: the estimate is offered, never put in on its own
+    const srv = server(deal({ stage: 'finder', analysis: { address: '12 Rivergate Way', price: 150000, rentMonthly: 1500 } }), renoRoutes);
+    const w = await openPage(srv.routes, { search: '?deal=' + D1 });
+    eq(w.box('rehab').value, '', 'an opened deal with no rehab figure is not filled in on its own');
+    ok(visible(w.$('reno-use')) && /empty/.test(text(w.$('reno-carry-note'))), 'the estimate is offered: ' + text(w.$('reno-carry-note')));
+  }
 
   // ── 6. Tile settings ────────────────────────────────────────────
   section('6. Tile settings front door (TD-097)');
@@ -498,6 +611,20 @@ async function main() {
     a.ctrl.openSetup('manual');
     await settle();
     eq(Array.from(a.doc.querySelectorAll('.fls-modal select option')).map(o => o.textContent), ['Your company (self-managed)'], 'a refused company list leaves the default owner only');
+  }
+  {
+    // S-1: companies arriving late refresh the owner list without throwing away a number being typed
+    let answer; const late = new Promise(r => { answer = r; });
+    const ent = { cfg: CFG, flApi: { authed: () => true }, flEntities: { listX: () => late } };
+    const a = await mountOn({}, '#ffffff', ent);
+    a.ctrl.openSetup('manual');
+    await settle();
+    a.doc.getElementById('fls_set_min_door').value = '450';
+    answer({ ok: true, status: 200, data: [{ code: 'RG1', name: 'Rivergate Holdings' }] });
+    await settle();
+    eq(a.doc.getElementById('fls_set_min_door').value, '450', 'a number typed in the open card stays when the companies arrive');
+    eq(Array.from(a.doc.querySelectorAll('.fls-modal select option')).map(o => o.textContent), ['Your company (self-managed)', 'Rivergate Holdings'],
+      'and the owner picker gains the companies');
   }
 
   // ── 7. The page itself ──────────────────────────────────────────
