@@ -42,6 +42,7 @@ const ASSETS = [
   './shared/fl-api-goals.js',
   './shared/fl-api-legal.js',
   './shared/fl-api-overview.js',
+  './shared/fl-api-market.js',
   './shared/fl-api-payables.js',
   './shared/fl-api-plans.js',
   './shared/fl-api-portfolio.js',
