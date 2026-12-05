@@ -23,6 +23,11 @@
   .rc-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .rc-del:hover{background:#fee2e2;border-color:#f87171}
   .rc-editing{outline:2px solid #6366f1;outline-offset:-2px}
+  .rc-hist-row td{background:#f8fafc}
+  .rc-hist{width:100%;margin-bottom:8px}
+  .rc-hform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+  .rc-hform .rc-in{width:auto;padding:5px 8px;font-size:12px}
+  .rc-hform .rc-in.note{flex:1;min-width:140px}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
@@ -34,7 +39,7 @@
     <b>What repeats, and how often.</b> Every row is read live from your account. Each item's next date
     also shows on the <button class="xref" type="button" id="rc-open-cal">Calendar</button>, and moves
     forward on its own once the date has passed. Autopay is a label only: nothing here moves money,
-    and no passwords are stored.
+    and no passwords are stored. Marking an item done or paid only records it here; nothing is paid, drafted or sent.
   </div>
 
   <div class="card" id="rc-auth" style="display:none"></div>
@@ -44,9 +49,11 @@
       <div class="section-label">RECURRING SCHEDULE</div>
       <div id="rc-loading" class="small muted" style="padding:6px 2px">Loading…</div>
       <div id="rc-next-note" class="small muted" style="display:none;padding:2px 2px 6px"></div>
+      <div id="rc-occ-note" class="small muted" style="display:none;padding:2px 2px 6px"></div>
       <table><thead><tr><th>HOW OFTEN</th><th>ITEM</th><th>COMPANY</th><th>NEXT</th><th>FLAGS</th><th></th></tr></thead>
         <tbody id="rc-rows"></tbody>
       </table>
+      <div class="rc-msg" id="rc-occ-msg"></div>
     </div>
 
     <div class="card rc-form" id="rc-form">
@@ -74,9 +81,13 @@
 <script src="../../../shared/fl-api.js?v=20261205b"></script>
 <script src="../../../shared/fl-state.js?v=20261205b"></script>
 <script src="recurring-logic.js"></script>
+<script src="recurring-occurrences.js"></script>
 <script>
   var L=window.FLRecurringLogic, esc=L.esc;
   var RECS=[], ENTITIES=[], ENTITIES_OK=true, NEXT=null, EDITING=null;
+  // W4-11 done history: 'off' (hidden: no helper or no API), 'not_set_up' (patch 071 missing) or 'ok'
+  var OCC=window.FLRecurringOccurrences, OCC_STATE='off', LAST={}, HIST={};
+  var OCC_NOT_SET_UP='Marking items done needs a database update that has not been applied yet.';
   function $(id){ return document.getElementById(id); }
   function val(id){ var el=$(id); return el ? String(el.value||'') : ''; }
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
@@ -99,6 +110,114 @@
     return out.join(' ')||'<span class="pill">soft</span>';
   }
 
+  // ── W4-11: the done history (records only; the server decides every date) ──
+  function occOn(){ return OCC_STATE==='ok'; }
+  function recById(id){ for(var i=0;i<RECS.length;i++){ if(String(RECS[i].id)===String(id)) return RECS[i]; } return null; }
+  function serverNext(r){ return (NEXT&&r&&r.cadence) ? (NEXT[String(r.id)]||'') : ''; }
+  function occLast(r){
+    if(!occOn()) return '';
+    var line=OCC.lastLine(LAST[String(r.id)], r.type);
+    return line ? '<div class="small muted">'+esc(line)+'</div>' : '';
+  }
+  function occButtons(r){
+    if(!occOn()) return '';
+    var out='';
+    if(serverNext(r)) out+='<button type="button" class="rc-act" data-done="'+esc(r.id)+'" title="'+esc(OCC.actionLabel(r.type)+' for '+OCC.fmtDate(serverNext(r)))+'">'+esc(OCC.actionLabel(r.type))+'</button>';
+    out+='<button type="button" class="rc-act" data-hist="'+esc(r.id)+'">History</button>';
+    return out;
+  }
+  function occHistRow(r){
+    var h=occOn()&&HIST[String(r.id)];
+    if(!h) return '';
+    var id=String(r.id), body;
+    if(h.loading) body='<div class="small muted">Loading…</div>';
+    else if(h.error) body='<div class="small err">'+esc(h.error)+'</div>';
+    else body=OCC.historyHtml(h.list, r.type, true);
+    return '<tr class="rc-hist-row" data-hist-for="'+esc(id)+'"><td colspan="6">'+
+      '<div class="section-label">HISTORY</div>'+body+
+      '<div class="rc-hform"><span class="small muted">Record an earlier date:</span>'+
+      '<input class="rc-in" type="date" id="rc-hdate-'+esc(id)+'" aria-label="Date">'+
+      '<select class="rc-in" id="rc-hstatus-'+esc(id)+'" aria-label="Status">'+
+        '<option value="done">'+esc(OCC.statusLabel('done', r.type))+'</option><option value="skipped">Skipped</option><option value="missed">Missed</option></select>'+
+      '<input class="rc-in note" id="rc-hnote-'+esc(id)+'" maxlength="500" placeholder="Note (optional)" aria-label="Note">'+
+      '<button type="button" class="rc-act" data-hsave="'+esc(id)+'">Save</button></div></td></tr>';
+  }
+  function occMsg(html){ var el=$('rc-occ-msg'); if(el) el.innerHTML=html; }
+  function occFail(res){
+    var kind=OCC.classify(res), text;
+    if(kind==='forbidden') text='You can view this item but not mark it done.';
+    else if(kind==='not_set_up') text=OCC_NOT_SET_UP;
+    else if(kind==='signed_out') text='Your session expired. Sign in again, then retry.';
+    else text=OCC.detailOf(res)||'Could not save that. Reload and try again.';
+    occMsg('<span class="err">'+esc(text)+'</span>');
+  }
+  function loadOcc(){
+    var note=$('rc-occ-note');
+    if(!OCC || !OCC.available()){ OCC_STATE='off'; return Promise.resolve(); }
+    return OCC.summary().then(function(res){
+      var kind=OCC.classify(res);
+      if(kind==='ok'){ OCC_STATE='ok'; LAST=(res.data&&res.data.items)||{}; note.style.display='none'; note.textContent=''; }
+      else if(kind==='not_set_up'){ OCC_STATE='not_set_up'; LAST={}; HIST={}; note.style.display=''; note.textContent=OCC_NOT_SET_UP; }
+      else { OCC_STATE='off'; LAST={}; HIST={}; note.style.display='none'; }
+      renderRows();
+    });
+  }
+  function loadHist(id){
+    HIST[id]={loading:true, list:[]};
+    renderRows();
+    return OCC.list(id).then(function(res){
+      if(!HIST[id]) return;
+      var kind=OCC.classify(res);
+      if(kind==='ok') HIST[id]={list:(res.data&&res.data.occurrences)||[]};
+      else if(kind==='not_set_up') HIST[id]={error:OCC_NOT_SET_UP, list:[]};
+      else HIST[id]={error:'The history could not be loaded right now. Reload to try again.', list:[]};
+      renderRows();
+    });
+  }
+  function afterWrite(id, okText){
+    var again=HIST[id]?loadHist(id):Promise.resolve();
+    return Promise.all([load(), again]).then(function(){ occMsg('<span class="ok">✓</span> '+esc(okText)); });
+  }
+  function markDone(id){
+    var r=recById(id), due=serverNext(r);
+    if(!r||!due) return;
+    occMsg('Saving…');
+    return OCC.record(id, {due_date:due, status:'done'}).then(function(res){
+      if(!res||!res.ok) return occFail(res);
+      return afterWrite(String(id), OCC.statusLabel('done', r.type)+' recorded for '+OCC.fmtDate(due)+'.');
+    });
+  }
+  function saveEarlier(id){
+    var r=recById(id); if(!r) return;
+    var date=val('rc-hdate-'+id), status=val('rc-hstatus-'+id)||'done', note=val('rc-hnote-'+id).trim();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ occMsg('<span class="err">Pick a date first.</span>'); return; }
+    if(note.length>500){ occMsg('<span class="err">Keep the note to 500 characters or fewer.</span>'); return; }
+    var body={due_date:date, status:status}; if(note) body.note=note;
+    occMsg('Saving…');
+    return OCC.record(id, body).then(function(res){
+      if(!res||!res.ok) return occFail(res);
+      return afterWrite(String(id), OCC.statusLabel(status, r.type)+' recorded for '+OCC.fmtDate(date)+'.');
+    });
+  }
+  function undo(id, occId){
+    if(!id||!occId) return;
+    if(!window.confirm('Undo this record? The date goes back to not handled.')) return;
+    return OCC.undo(id, occId).then(function(res){
+      if(!res||!res.ok) return occFail(res);
+      return afterWrite(String(id), 'Record undone.');
+    });
+  }
+  function onOccClick(ev){
+    if(!occOn()) return;
+    var t=ev.target&&ev.target.closest?ev.target:null; if(!t) return;
+    var b=t.closest('[data-done]'); if(b){ ev.preventDefault(); markDone(b.getAttribute('data-done')); return; }
+    b=t.closest('[data-hist]');
+    if(b){ ev.preventDefault(); var hid=b.getAttribute('data-hist'); if(HIST[hid]){ delete HIST[hid]; renderRows(); } else loadHist(hid); return; }
+    b=t.closest('[data-undo]');
+    if(b){ ev.preventDefault(); var row=b.closest('[data-hist-for]'); undo(row&&row.getAttribute('data-hist-for'), b.getAttribute('data-undo')); return; }
+    b=t.closest('[data-hsave]'); if(b){ ev.preventDefault(); saveEarlier(b.getAttribute('data-hsave')); }
+  }
+
   function renderRows(){
     $('rc-loading').style.display='none';
     var note=$('rc-next-note');
@@ -110,10 +229,11 @@
       return '<tr'+(EDITING&&EDITING.id===r.id?' class="rc-editing"':'')+'><td>'+esc(L.cadenceLabel(r))+(anchor?'<div class="small muted">from '+esc(L.fmtDate(anchor))+'</div>':'')+'</td>'+
         '<td style="font-weight:700">'+esc(r.item)+'</td>'+
         '<td class="small muted">'+esc(L.entityName(r.entity_code, ENTITIES))+'</td>'+
-        '<td class="small">'+esc(L.nextLabel(r, NEXT))+'</td>'+
+        '<td class="small">'+esc(L.nextLabel(r, NEXT))+occLast(r)+'</td>'+
         '<td>'+flags(r)+'</td>'+
-        '<td style="white-space:nowrap"><button type="button" class="rc-act" data-edit="'+esc(r.id)+'" title="Edit">Edit</button>'+
-        '<button type="button" class="rc-del" data-del="'+esc(r.id)+'" title="Delete">🗑</button></td></tr>';
+        '<td style="white-space:nowrap">'+occButtons(r)+'<button type="button" class="rc-act" data-edit="'+esc(r.id)+'" title="Edit">Edit</button>'+
+        '<button type="button" class="rc-del" data-del="'+esc(r.id)+'" title="Delete">🗑</button></td></tr>'+
+        occHistRow(r);
     }).join('');
   }
 
@@ -226,6 +346,7 @@
       NEXT=Array.isArray(out[2]) ? L.nextDates(out[2]) : null;
       if(!EDITING) fillEntities($('rc_entity').value);
       renderRows();
+      return loadOcc();
     }).catch(function(){
       if(window.flApi && !flApi.authed()) showAuth();
       else { $('rc-loading').style.display='none'; $('rc-rows').innerHTML='<tr><td colspan="6" class="small err">Could not load recurring items. Reload to retry.</td></tr>'; }
@@ -236,6 +357,7 @@
     $('rc-savebtn').addEventListener('click', save);
     $('rc-cancelbtn').addEventListener('click', function(){ resetForm(); $('rc-msg').textContent=''; renderRows(); });
     $('rc-open-cal').addEventListener('click', function(){ flOpen('calendar'); });
+    $('rc-rows').addEventListener('click', onOccClick);
     $('rc_cadence').addEventListener('change', function(){ fillDay(val('rc_cadence'), ''); });
     resetForm();
     if(!isAuthed()){ showAuth(); return; }
