@@ -290,6 +290,8 @@ const ENTS = [{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'RVX', name: 
     { status: 403, data: { detail: "only the record's creator or an admin can edit it" }, re: /Only the person who added this record, or an admin, can change it/ },
     { status: 403, data: { detail: 'entity move not allowed' }, re: /not allowed to make that change \(entity move not allowed\)/ },
     { status: 404, data: { detail: 'record not found' }, re: /no longer on file for you/ },
+    { status: 404, data: { detail: 'property not found' }, re: /property you picked is no longer available to you/ },
+    { status: 403, data: { detail: 'requires edit access to this property (view is read-only)' }, re: /You can view that property but not attach records to it/ },
     { status: 0, data: null, re: /didn’t answer/ },
     { status: 503, data: { detail: 'This feature needs a database update that has not been applied yet.' }, re: /database update/ },
     { status: 500, data: { detail: 'x' }, re: /error \(500\)/ },
@@ -351,7 +353,8 @@ const ENTS = [{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'RVX', name: 
     const W = mountTile(BANK, { records: [bankRec(), bankRec({ id: 'b2', entity_code: null })] });
     await settle();
     eq(W.strips.map((s) => s.target), ['admin_record:b1', 'admin_record:b2'], 'one strip per card, for that record');
-    eq(W.strips[0].entity_code, 'RVG', 'an upload files under the record\'s company');
+    // S-1: a bank account is gated by the financials clearance, a plain document under its company would not be
+    eq(W.strips[0].entity_code, undefined, 'a gated kind (bank account) files its uploads under no company, even when the record has one');
     eq(W.strips[1].entity_code, undefined, 'and under none when the record has none');
     ok(W.strips.every((s) => s.canUpload === true && /attached to this record/.test(s.emptyText)), 'the strip can upload and has plain empty words');
     ok(text(card(W, 'b1')).indexOf('managed in Document Navigator') < 0, 'the old static documents line is gone');
@@ -359,6 +362,19 @@ const ENTS = [{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'RVX', name: 
     click(W.doc.querySelector('#rec-edit .rec-ecancel'));
     await settle();
     eq(W.strips.length, 3, 'closing the edit form remounts that card\'s strip');
+  }
+  {
+    const W = mountTile(LOAN, { records: [{ id: 'l9', kind: 'loan', label: 'Rivergate note', entity_code: 'RVG', details: {} }], properties: [] });
+    await settle();
+    eq(W.strips[0] && W.strips[0].entity_code, undefined, 'a loan (gated) files its uploads under no company');
+    const PI = { kind: 'personal_info', title: 'Personal Information', fields: [{ key: 'phone', label: 'Phone', type: 'text' }] };
+    const P = mountTile(PI, { records: [{ id: 'pi1', kind: 'personal_info', label: 'Pat Rivergate', entity_code: 'RVG', details: {} }] });
+    await settle();
+    eq(P.strips[0] && P.strips[0].entity_code, undefined, 'personal information (gated) files its uploads under no company');
+    const VEN = { kind: 'vendor', title: 'Vendors', entityLink: true, fields: [{ key: 'trade', label: 'Trade', type: 'text' }] };
+    const V = mountTile(VEN, { records: [{ id: 'v1', kind: 'vendor', label: 'Rivergate Plumbing', entity_code: 'RVG', details: {} }] });
+    await settle();
+    eq(V.strips[0] && V.strips[0].entity_code, 'RVG', 'a vendor (no gate) still files its uploads under the record\'s company');
   }
   {
     const many = Array.from({ length: 14 }, (_, i) => bankRec({ id: 'm' + i }));
@@ -491,6 +507,115 @@ const ENTS = [{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'RVX', name: 
       { fields: { w9: 'W-9 must be one of: On file, Requested, Missing', coi_expires: 'COI expiry must be a date (YYYY-MM-DD)' }, general: [] }, 'one problem per field key');
     eq(JSON.parse(JSON.stringify(sp('only genesis'))), { fields: {}, general: ['only genesis'] }, 'any other sentence is general');
     eq(JSON.parse(JSON.stringify(sp(null))), { fields: {}, general: [] }, 'no detail is nothing');
+  }
+
+  /* ── 13 ── review round 1 ── */
+  section('13. C-1: a stored date the date box cannot show is never erased by an edit that did not touch it');
+  {
+    const loan = { id: 'd1', kind: 'loan', label: 'Old loan', details: { lender: 'Rivergate CU', maturity: '2031-06-01T00:00:00Z' } };
+    const W = mountTile(LOAN, { records: [loan], properties: [], patch: (id, body) => ({ ok: true, status: 200, data: Object.assign({}, loan, { label: body.label }) }) });
+    await settle();
+    await openEdit(W, 'd1');
+    eq(box(W, 'maturity').value, '2031-06-01', 'a timestamp opens the date box on its day (a value a browser keeps)');
+    W.$('rec-elabel').value = 'Old loan renamed';
+    await saveEdit(W);
+    eq(patches(W)[0] && patches(W)[0].body, { label: 'Old loan renamed' }, 'a label-only edit sends no maturity');
+  }
+  {
+    const loan = { id: 'd2', kind: 'loan', label: 'Old loan', details: { maturity: '2031-06-01T00:00:00Z' } };
+    const W = mountTile(LOAN, { records: [loan], properties: [], patch: () => ({ ok: true, status: 200, data: loan }) });
+    await settle();
+    await openEdit(W, 'd2');
+    box(W, 'maturity').value = '';
+    await saveEdit(W);
+    eq(patches(W)[0] && patches(W)[0].body, { details: { maturity: null } }, 'emptying a date the box showed still clears it');
+  }
+  for (const odd of ['06/01/2031', '2031-02-30', 'June 2031']) {
+    const loan = { id: 'd3', kind: 'loan', label: 'Old loan', details: { maturity: odd } };
+    const W = mountTile(LOAN, { records: [loan], properties: [], patch: (id, body) => ({ ok: true, status: 200, data: Object.assign({}, loan, body.label ? { label: body.label } : {}) }) });
+    await settle();
+    await openEdit(W, 'd3');
+    box(W, 'maturity').value = '';                       // what a browser makes of a value that is not a real YYYY-MM-DD
+    ok(fmsg(W, 'maturity').indexOf(odd) >= 0 && /cannot show/.test(fmsg(W, 'maturity')), odd + ': the box says what is on file and that it cannot show it');
+    W.$('rec-elabel').value = 'Old loan renamed';
+    await saveEdit(W);
+    eq(patches(W)[0] && patches(W)[0].body, { label: 'Old loan renamed' }, odd + ': a label-only edit sends no maturity');
+  }
+  {
+    const loan = { id: 'd4', kind: 'loan', label: 'Old loan', details: { maturity: '06/01/2031' } };
+    const W = mountTile(LOAN, { records: [loan], properties: [], patch: () => ({ ok: false, status: 0, data: null }) });
+    await settle();
+    await openEdit(W, 'd4');
+    box(W, 'maturity').value = '2031-06-01';
+    await saveEdit(W);
+    eq(patches(W)[0] && patches(W)[0].body, { details: { maturity: '2031-06-01' } }, 'picking a date replaces the odd one');
+    box(W, 'maturity').value = '';
+    const x = W.doc.querySelector('#rec-edit .rec-xdel[data-x="maturity"]');
+    ok(!!x, 'the hidden date has its own Remove tick');
+    x.checked = true;
+    await saveEdit(W);
+    eq(patches(W)[1] && patches(W)[1].body, { details: { maturity: null } }, 'and only that tick removes it');
+  }
+
+  section('14. C-2: a stored value with a line break, untouched, is not sent');
+  {
+    const PI = { kind: 'personal_info', title: 'Personal Information', fields: [{ key: 'emergency_contact', label: 'Emergency contact', type: 'text' }, { key: 'notes2', label: 'More', type: 'textarea' }] };
+    const rec = { id: 'n1', kind: 'personal_info', label: 'A', details: { emergency_contact: 'Pat Doe\n555-0100', notes2: 'line one\nline two' } };
+    const W = mountTile(PI, { records: [rec], patch: () => ({ ok: true, status: 200, data: rec }) });
+    await settle();
+    await openEdit(W, 'n1');
+    box(W, 'emergency_contact').value = 'Pat Doe555-0100';   // what a browser's one-line box holds
+    W.$('rec-elabel').value = 'B';
+    await saveEdit(W);
+    eq(patches(W)[0] && patches(W)[0].body, { label: 'B' }, 'only the label is sent');
+  }
+  {
+    const PI = { kind: 'personal_info', title: 'Personal Information', fields: [{ key: 'emergency_contact', label: 'Emergency contact', type: 'text' }] };
+    const rec = { id: 'n2', kind: 'personal_info', label: 'A', details: { emergency_contact: 'Pat Doe\n555-0100' } };
+    const W = mountTile(PI, { records: [rec], patch: () => ({ ok: true, status: 200, data: rec }) });
+    await settle();
+    await openEdit(W, 'n2');
+    box(W, 'emergency_contact').value = 'Pat Doe 555-0199';
+    await saveEdit(W);
+    eq(patches(W)[0] && patches(W)[0].body, { details: { emergency_contact: 'Pat Doe 555-0199' } }, 'a real change to it is still sent');
+  }
+
+  section('15. C-3: a save that lands after the form closed is kept');
+  for (const how of ['cancel', 'other-edit']) {
+    let release;
+    const saved = Object.assign(bankRec(), { details: { institution: 'Rivergate Credit Union', type: 'Checking', last4: '1234' } });
+    const W = mountTile(BANK, { records: [bankRec(), bankRec({ id: 'b2', label: 'Rivergate reserve' })], patch: () => new Promise((r) => { release = r; }) });
+    await settle();
+    await openEdit(W, 'b1');
+    box(W, 'institution').value = 'Rivergate Credit Union';
+    await saveEdit(W);
+    if (how === 'cancel') click(W.doc.querySelector('#rec-edit .rec-ecancel'));
+    else click(card(W, 'b2').querySelector('.rec-edit-btn'));
+    await settle();
+    release({ ok: true, status: 200, data: saved });
+    await settle();
+    const t = text(card(W, 'b1'));
+    ok(t.indexOf('Rivergate Credit Union') >= 0 && t.indexOf('Rivergate Community Bank') < 0, how + ': the card shows what the server saved');
+    ok(/Saved changes/.test(t), how + ': and says it saved');
+    if (how === 'other-edit') ok(!!card(W, 'b2').querySelector('#rec-edit'), how + ': the other card\'s form stays open');
+    if (how === 'cancel') {
+      await openEdit(W, 'b1');
+      eq(box(W, 'institution').value, 'Rivergate Credit Union', how + ': the next edit starts from the saved record');
+      await saveEdit(W);
+      eq(patches(W).length, 1, how + ': so an untouched next edit sends nothing');
+    }
+  }
+  {
+    const W = mountTile(BANK, { records: [bankRec()] });
+    await settle();
+    await openEdit(W, 'b1');
+    box(W, 'institution').value = 'Typed but not saved';
+    W.$('rec-label').value = 'Rivergate new account';
+    click(W.$('rec-save'));
+    await settle();
+    ok(text(W.$('rec-list')).indexOf('Rivergate new account') >= 0, 'a record added while an edit is open is listed');
+    ok(!!card(W, 'b1').querySelector('#rec-edit'), 'and the open edit form stays on its card');
+    eq(box(W, 'institution').value, 'Typed but not saved', 'with what was typed');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

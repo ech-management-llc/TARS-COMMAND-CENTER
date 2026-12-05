@@ -231,14 +231,15 @@
   }
 
   // the field boxes of a form; on the edit form every box has a line under it for the server's answer about it
-  function fieldsHtml(cfg, form, vals, notes) {
-    vals = vals || {}; notes = notes || {};
+  function fieldsHtml(cfg, form, vals, notes, hidden) {
+    vals = vals || {}; notes = notes || {}; hidden = hidden || {};
     return cfg.fields.map(function (f) {
       var note = notes[f.key] || '';
       var withMsg = digitSpec(f) || form === EDIT;
       return '<div class="rec-field' + (f.full ? ' full' : '') + '"><span class="rec-lab">' + esc(f.label) + '</span>' +
         fieldInputHtml(f, form, vals[f.key]) + (f.hint ? '<span class="rec-hint">' + esc(f.hint) + '</span>' : '') +
-        (withMsg ? '<span class="rec-fieldmsg' + (note ? ' err' : '') + '" id="' + esc(form.fm + f.key) + '" aria-live="polite">' + note + '</span>' : '') + '</div>';
+        (withMsg ? '<span class="rec-fieldmsg' + (note ? ' err' : '') + '" id="' + esc(form.fm + f.key) + '" aria-live="polite">' + note + '</span>' : '') +
+        (hidden[f.key] ? '<label class="rec-hint"><input type="checkbox" class="rec-xdel" data-x="' + esc(f.key) + '"> Remove it from this record</label>' : '') + '</div>';
     }).join('');
   }
 
@@ -354,6 +355,11 @@
   // Up to STRIP_AUTO cards load their documents at once; past that a card offers "Show documents", so a long list does
   // not send dozens of requests the moment the page opens.
   var STRIP_AUTO = 12;
+  // Kinds whose records carry no clearance gate (patch 039: vendor is 'none'). Only these file a card's uploads under the
+  // record's company. A gated kind's record (bank account, loan, personal information) is hidden from a member without
+  // the financials clearance, and a plain document under that company would not be: so its uploads carry no company and
+  // reach others only through this record's own (gated) link. A kind not listed here is treated as gated.
+  var OPEN_DOC_KINDS = { vendor: 1 };
   function mountDocs(st, card, force) {
     var host = card && card.querySelector ? card.querySelector('.rec-docs-host') : null;
     var id = card ? card.getAttribute('data-rec') : '';
@@ -372,7 +378,7 @@
     try {
       LD.mountStrip(host, {
         target: 'admin_record:' + id, canUpload: true,
-        entity_code: (rec && rec.entity_code) || undefined,
+        entity_code: (OPEN_DOC_KINDS[st.cfg.kind] && rec && rec.entity_code) || undefined,
         source: 'records-' + st.cfg.kind,
         emptyText: 'No documents attached to this record yet.',
       });
@@ -448,6 +454,9 @@
     var cfg = st.cfg, records = st.list;
     var host = document.getElementById('rec-list');
     if (!host) return;
+    // an edit form open while the list is redrawn (a record added or deleted) is carried over to its card as it is, with
+    // what was typed; it is dropped only when its record is no longer in the list (C-3)
+    var keepId = st.editing, keep = keepId ? document.getElementById('rec-edit') : null;
     st.editing = null;
     st.stripCount = 0;
     var seq = ++st.renderSeq;
@@ -468,8 +477,14 @@
     }
     host.innerHTML = '<div class="section-label">ON FILE (' + records.length + ')</div>' +
       records.map(function (r) { return recordCardHtml(st, r); }).join('');
+    if (keep) {
+      var kc = cardFor(keepId);
+      if (kc) { kc.innerHTML = ''; kc.appendChild(keep); st.editing = keepId; }
+    }
     var cards = host.querySelectorAll('.rec-card');
-    for (var i = 0; i < cards.length; i++) mountDocs(st, cards[i], false);
+    for (var i = 0; i < cards.length; i++) {
+      if (!st.editing || cards[i].getAttribute('data-rec') !== String(st.editing)) mountDocs(st, cards[i], false);
+    }
   }
 
   function showAuth(cfg) {
@@ -544,7 +559,7 @@
         return;
       }
       // one shared state: save, edit and delete all change st.list
-      var st = { cfg: cfg, list: rx.data || [], entities: entities || [], properties: res[2], editing: null, stripCount: 0, renderSeq: 0 };
+      var st = { cfg: cfg, list: rx.data || [], entities: entities || [], properties: res[2], editing: null, editSeq: 0, stripCount: 0, renderSeq: 0 };
       document.getElementById('rec-form-host').innerHTML = formHtml(cfg, st.entities, st.properties);
       wireDigitGuards(cfg, ADD);                      // TD-216: declared digit constraints refuse in the browser, with a sentence
       renderList(st);
@@ -630,8 +645,18 @@
   // What the edit form opens with. A digit field whose stored value is longer than the box takes (a full account number
   // filed before the last-4 rule) opens EMPTY with a sentence: the number is never put on the screen, and leaving the box
   // blank removes it on save — the only way out of the "already on file" refusal FL gives every edit of such a record.
+  // A stored date the date box cannot show (a timestamp an AI-filed row carries, '06/01/2031') would open the box empty —
+  // a browser drops any value that is not a real YYYY-MM-DD — and an untouched empty box must never erase it (C-1). A
+  // timestamp whose first ten characters are a real date opens on that day; anything else opens empty with a sentence,
+  // is marked `hidden`, is kept unless a new date is picked, and is removed only by its own "Remove" tick.
+  function isoDay(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(String(s));
+    if (!m) return '';
+    var y = +m[1], mo = +m[2], dd = +m[3], t = new Date(Date.UTC(y, mo - 1, dd));
+    return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === dd) ? m[0].slice(0, 10) : '';
+  }
   function editStart(cfg, rec) {
-    var d = rec.details || {}, vals = {}, notes = {};
+    var d = rec.details || {}, vals = {}, notes = {}, hidden = {};
     cfg.fields.forEach(function (f) {
       var v = d[f.key];
       if (v == null || v === '') { vals[f.key] = ''; return; }
@@ -646,9 +671,17 @@
         } else vals[f.key] = c.digits;
         return;
       }
+      if (f.type === 'date') {
+        var day = typeof v === 'string' ? isoDay(v.trim()) : '';
+        if (day) { vals[f.key] = day; return; }
+        vals[f.key] = ''; hidden[f.key] = 1;
+        notes[f.key] = '<b>' + esc(f.label) + '</b> on file reads “' + esc(shownValue(f.key, v)) + '”, which this date box cannot show. ' +
+          'It stays as it is unless you pick a new date here, or tick “Remove it from this record”.';
+        return;
+      }
       vals[f.key] = strOf(v);
     });
-    return { vals: vals, notes: notes };
+    return { vals: vals, notes: notes, hidden: hidden };
   }
 
   function editFormHtml(st, rec) {
@@ -667,7 +700,7 @@
           '<input class="rec-in" id="rec-elabel" placeholder="required" value="' + esc(rec.label || '') + '"></div>' +
         (cfg.entityLink ? entitySelectHtml('rec-eentity', st.entities, rec.entity_code || '') : '') +
         (cfg.propertyLink ? propertySelectHtml('rec-eproperty', st.properties, rec.property_id || '') : '') +
-        fieldsHtml(cfg, EDIT, start.vals, start.notes) + extra +
+        fieldsHtml(cfg, EDIT, start.vals, start.notes, start.hidden) + extra +
         '<div class="rec-field full"><span class="rec-lab">Notes (optional)</span>' +
           '<textarea class="rec-in" id="rec-enotes" rows="2" placeholder="">' + esc(rec.notes || '') + '</textarea></div>' +
       '</div>' +
@@ -682,12 +715,15 @@
   // null (removes that field); an untouched box is not sent at all, so a stored value the form would read differently
   // (a rate kept as "Prime + 1.5%") is never rewritten or refused by an edit that did not touch it.
   function buildEdit(st, rec) {
-    var cfg = st.cfg, d = rec.details || {}, patch = {}, details = {}, invalid = [];
+    var cfg = st.cfg, d = rec.details || {}, patch = {}, details = {}, invalid = [], start = editStart(cfg, rec);
+    // a one-line box cannot hold a line break: the browser removes them from the value it opens with, so a stored value
+    // that had one reads back without it and is still untouched (C-2)
+    var oneLine = function (s) { return String(s).replace(/[\r\n]/g, '').trim(); };
     var labelEl = document.getElementById('rec-elabel');
     if (labelEl) {
       var lv = String(labelEl.value == null ? '' : labelEl.value).trim();
       if (!lv) invalid.push({ label: 'name', msg: 'A name/label is required.' });
-      else if (lv !== strOf(rec.label)) patch.label = lv;
+      else if (lv !== strOf(rec.label) && lv !== oneLine(strOf(rec.label))) patch.label = lv;
     }
     cfg.fields.forEach(function (f) {
       var el = boxFor(f, EDIT);
@@ -695,6 +731,7 @@
       var v = el.value == null ? '' : ('' + el.value).trim();
       var orig = d[f.key], origStr = strOf(orig), had = !(orig == null || orig === '');
       var spec = digitSpec(f);
+      if (start.hidden[f.key]) { if (v !== '') details[f.key] = v; return; }   // the box never showed it: empty keeps it (C-1)
       if (v === '') { if (had) details[f.key] = null; return; }     // emptied -> null -> removed (UNKNOWN)
       if (spec) {
         var c = digitCheck(v, spec);
@@ -703,7 +740,8 @@
         else if (c.digits !== origStr.replace(/[^0-9]/g, '') || typeof orig === 'object') details[f.key] = c.digits;
         return;
       }
-      if (v === origStr) return;                                     // untouched
+      if (v === origStr || v === start.vals[f.key]) return;          // untouched (a date opens on its day: C-1)
+      if (f.type !== 'textarea' && f.type !== 'select' && v === oneLine(origStr)) return;   // C-2
       if (f.type === 'number') {
         var cleaned = v.replace(/[$,\s%]/g, '');
         if (/^-?\d*\.?\d+$/.test(cleaned)) {
@@ -785,6 +823,7 @@
     var rec = findRec(st.list, id), card = cardFor(id);
     if (!rec || !card) return;
     st.editing = id;
+    st.editSeq = (st.editSeq || 0) + 1;
     card.innerHTML = editFormHtml(st, rec);
     wireDigitGuards(st.cfg, EDIT);
     var lab = document.getElementById('rec-elabel');
@@ -815,17 +854,27 @@
     if (!Object.keys(built.patch).length) { msg.innerHTML = 'Nothing changed, so nothing was sent.'; return; }
     if (btn) btn.disabled = true;
     msg.innerHTML = 'Saving…';
+    var seq = st.editSeq;
+    // the form may be closed (Cancel, Edit on another card) or replaced while the answer is on its way (C-3)
+    var live = function () { return st.editing === id && st.editSeq === seq; };
     patchRecord(id, built.patch).then(function (r) {
-      if (st.editing !== id) return;                            // the form was closed meanwhile
-      if (btn) btn.disabled = false;
       r = r || { ok: false, status: 0, data: null };
+      var open = live();
+      if (open && btn) btn.disabled = false;
       if (r.ok && r.data && r.data.id != null) {
+        // a save the server made is always kept: the list takes the saved record whether or not the form is still open
         for (var j = 0; j < st.list.length; j++) if (String(st.list[j].id) === String(id)) { st.list[j] = r.data; break; }
-        closeEdit(st, '<span class="ok">✓ Saved changes.</span>');
+        var saved = '<span class="ok">✓ Saved changes.</span>';
+        if (open) { closeEdit(st, saved); return; }
+        if (st.editing !== id) {                                  // the card is showing: redraw it from the answer
+          var c = cardFor(id), rec2 = findRec(st.list, id);
+          if (c && rec2) { c.innerHTML = cardInnerHtml(st, rec2, saved); mountDocs(st, c, true); }
+        }
         return;
       }
-      msg.innerHTML = editRefusal(st, r);
+      if (open) msg.innerHTML = editRefusal(st, r);
     }, function () {
+      if (!live()) return;
       if (btn) btn.disabled = false;
       msg.innerHTML = '<span class="err">Nothing was changed.</span> The service didn’t answer — try again in a moment.';
     });
@@ -851,6 +900,14 @@
         if (!shown) general.push(problemWords(keyWords(k), pr.fields[k]));
       });
       return no + (Object.keys(pr.fields).length ? 'Fix what is marked in red, then save again. ' : 'A value was not accepted. ') + general.join(' ');
+    }
+    var dtext = typeof detail === 'string' ? detail : '';
+    // about the chosen property, not the record (src/routes/properties.py require_visible_property): C-4
+    if (st0 === 404 && /^property not found/.test(dtext)) {
+      return no + 'The property you picked is no longer available to you — it may have been removed. Pick another, or reload to see your current list.';
+    }
+    if (st0 === 403 && /edit access to this property/.test(dtext)) {
+      return no + 'You can view that property but not attach records to it. Pick another property, or ask the owner of this account for edit access to it.';
     }
     if (st0 === 403) {
       return no + (/creator|admin/i.test(String(detail || ''))
