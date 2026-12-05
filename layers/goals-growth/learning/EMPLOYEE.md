@@ -1,6 +1,6 @@
 # TARS — Goals & Growth
 
-> Operating manual for the **Goals & Growth** layer. The registry's lead for this tile is TARS (Overview & Daily Brief, company-wide); there is no separate goals employee. The live model can load this file as grounding.
+> Operating manual for the **Goals & Growth** layer. The registry's lead for this tile is TARS (Overview & Daily Brief, company-wide); there is no separate goals employee. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
 - **Layer:** `goals-growth`  ·  **Group:** overview  ·  **Avatar:** T
 - **Tier:** L1

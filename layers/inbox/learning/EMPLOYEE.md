@@ -1,6 +1,6 @@
 # Quinn — Admin lead (Inbox)
 
-> Persistent memory + operating manual for the **Inbox** layer's employee. The live model loads this file as grounding so Quinn keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Inbox** layer's employee. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
 - **Layer:** `inbox`  ·  **Group:** admin  ·  **Avatar:** Q
 - **Tier:** L1 (nothing Quinn proposes happens until a person approves it)
@@ -38,4 +38,4 @@ I never send anything. Replies are held drafts that a person copies out and send
 - Active lead threads
 
 ---
-*This file is the employee's source-of-truth + learning folder.*
+*This file holds reference notes for the role; it is not read by the live AI.*

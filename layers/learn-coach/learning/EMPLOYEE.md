@@ -1,8 +1,8 @@
 # Coach — Your real-estate copilot
 
-> Persistent memory + operating manual for the **Learn & Coach** layer's employee. The live model loads this file as grounding so Coach keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Learn & Coach** layer's employee. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `learn-coach`  ·  **Group:** portfolio  ·  **Avatar:** C
+- **Layer:** `learn-coach`  ·  **Group:** overview  ·  **Avatar:** C
 - **Tier:** L0
 
 ## Role & specialty
@@ -29,4 +29,4 @@ None — advisory.
 - Remembering which terms this owner already understands is planned, not built. Until it ships the screen makes no such claim.
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*
