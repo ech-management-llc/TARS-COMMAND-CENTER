@@ -986,6 +986,13 @@
     var LAST_SENT='';  // the last numbers sent to the deal (nothing is resent unchanged)
     var SAVE_MSG='', SAVE_CLS='';   // the save line's words, when something just happened
     var RESTORE_NOTE='';            // what an opened deal did not have saved
+    // Figures another tile (the Deal Decider) changed on the deal that cannot be worked back into the boxes:
+    // {opexMonthly, debtMonthly, loan} -> the saved number. Each is kept as saved (shown and sent unchanged)
+    // until the person changes a box that feeds it; see dropHeld.
+    var HELD={};
+    var HELD_FEEDS={ opexMonthly:['price','rent','taxPct','ins','mgmt','maint','capex'],
+                     debtMonthly:['price','downPct','rate','term'], loan:['price','downPct'] };
+    var HELD_WORDS={ opexMonthly:'operating costs', debtMonthly:'debt payment', loan:'loan amount' };
     var RECORD=null, RECORD_ERR='', RSEQ=0;   // the server's verdict (GET /api/deals/{id}/underwrite)
     var RENO_OFFER=null;            // a renovation estimate for this property: {key,total,label,property,basis}
     var RENO_KEY_USED='';           // the estimate the rehab box now holds (so a later load can refresh it)
@@ -1055,7 +1062,10 @@
     function M(ov){ var o={}; for(var k in S){ o[k]=S[k]; } for(var k2 in ov){ o[k2]=ov[k2]; } return o; }
 
     // ── core underwriting math ──
+    // calc() with no argument is this page's own deal: figures held from another tile (HELD) stand in for the
+    // ones the boxes would give. calc(o) for a what-if or a check is the plain math.
     function calc(o){
+      var useHeld=!o;
       o=o||S;
       var price=+o.price||0, rehab=+o.rehab||0, closing=price*((+o.closingPct||0)/100);
       var rent=+o.rent||0, units=Math.max(1, +o.units||1);
@@ -1072,6 +1082,12 @@
       else if(r>0 && nM>0){ pi=loan*r/(1-Math.pow(1+r,-nM)); }
       else if(nM>0){ pi=loan/nM; }
       else { pi=0; }
+      var opexMo=opex/12;
+      if(useHeld){
+        if(HELD.opexMonthly!=null){ opexMo=HELD.opexMonthly; opex=opexMo*12; noi=egi-opex; }
+        if(HELD.loan!=null) loan=HELD.loan;
+        if(HELD.debtMonthly!=null) pi=HELD.debtMonthly;
+      }
       var ads=pi*12;
       var cfMo=noi/12-pi, cfYr=noi-ads;
       var cashIn=down+rehab+closing;
@@ -1087,7 +1103,7 @@
       var perDoor = cfMo/units;
       return { price:price, rehab:rehab, closing:closing, rent:rent, units:units, value:value,
                gsi:gsi, egi:egi, noi:noi, allIn:allIn, down:down, loan:loan, pi:pi, ads:ads,
-               cfMo:cfMo, cfYr:cfYr, cashIn:cashIn, coc:coc, cap:cap, dscr:dscr, ltv:ltv, ltvBasis:ltvBasis, perDoor:perDoor, opex:opex };
+               cfMo:cfMo, cfYr:cfYr, cashIn:cashIn, coc:coc, cap:cap, dscr:dscr, ltv:ltv, ltvBasis:ltvBasis, perDoor:perDoor, opex:opex, opexMo:opexMo };
     }
 
     function rate(val, redLt, yelLt){ // higher is better; returns class
@@ -1381,7 +1397,7 @@
         address:S.address||'', source:S.source||'',
         price:c.price, value:c.value, rehab:c.rehab, closing:c.closing, units:c.units,
         rentMonthly:c.rent, vacPct:(+S.vac||0),
-        opexMonthly:c.opex/12, debtMonthly:c.pi, down:c.down, loan:c.loan, cashIn:c.cashIn,
+        opexMonthly:c.opexMo, debtMonthly:c.pi, down:c.down, loan:c.loan, cashIn:c.cashIn,
         cap:c.cap, cfMo:c.cfMo, perDoor:c.perDoor,
         dscr:isFinite(c.dscr)?c.dscr:null, ltv:c.ltv, coc:isFinite(c.coc)?c.coc:null,
         verdict:v.kind, deal_id:DEAL_ID, ready:true, at:new Date().toISOString(),
@@ -1464,7 +1480,7 @@
     function analysisRecFor(c){
       var v=verdictOf(c);
       return { address:S.address||'', source:S.source||'', price:c.price, value:c.value, rehab:c.rehab, closing:c.closing,
-        units:c.units, rentMonthly:c.rent, vacPct:(+S.vac||0), opexMonthly:c.opex/12, debtMonthly:c.pi, down:c.down,
+        units:c.units, rentMonthly:c.rent, vacPct:(+S.vac||0), opexMonthly:c.opexMo, debtMonthly:c.pi, down:c.down,
         loan:c.loan, cashIn:c.cashIn, cap:c.cap, cfMo:c.cfMo, perDoor:c.perDoor, dscr:isFinite(c.dscr)?c.dscr:null,
         ltv:c.ltv, coc:isFinite(c.coc)?c.coc:null, verdict:v.kind, deal_id:DEAL_ID, ready:true, analyzer_inputs:inputsCopy() };
     }
@@ -1497,6 +1513,25 @@
         setSaveMsg('Not saved to your account. '+flDeals.message(r, 'create'), 'err');
       });
     }
+    // The plain words for the figures kept from another tile, and what releases each one.
+    function heldWords(){
+      var LABEL={ price:'price', rent:'rent', taxPct:'tax', ins:'insurance', mgmt:'management', maint:'upkeep', capex:'capex',
+                  downPct:'down payment', rate:'loan rate', term:'loan term' };
+      var parts=[];
+      for(var k in HELD_FEEDS){
+        if(HELD[k]==null) continue;
+        var boxes=HELD_FEEDS[k].map(function(b){ return LABEL[b]; });
+        var last=boxes.pop();
+        parts.push('The '+HELD_WORDS[k]+' ('+money(HELD[k])+') was changed in another tile and is kept as saved until you change the '+boxes.join(', ')+' or '+last+'.');
+      }
+      return parts.join(' ');
+    }
+    // A box the person changed releases every held figure it feeds: from then on that figure is worked out here.
+    function dropHeld(box){
+      var gone=false;
+      for(var k in HELD_FEEDS){ if(HELD[k]!=null && HELD_FEEDS[k].indexOf(box)>=0){ delete HELD[k]; gone=true; } }
+      if(gone) renderSave();
+    }
     function renderSave(){
       var msgEl=document.getElementById('ana-save-msg'), btn=document.getElementById('ana-save-btn');
       var note=document.getElementById('ana-save-note');
@@ -1517,7 +1552,7 @@
       msgEl.textContent=words;
       msgEl.className='save-msg'+(cls?' '+cls:'');
       if(btn){ btn.style.display=showBtn?'':'none'; btn.disabled=!!SAVING; }
-      if(note){ note.textContent=RESTORE_NOTE; note.style.display=RESTORE_NOTE?'':'none'; }
+      if(note){ var nw=(RESTORE_NOTE+' '+heldWords()).trim(); note.textContent=nw; note.style.display=nw?'':'none'; }
     }
 
     // ── the server's verdict on what is saved (GET /api/deals/{id}/underwrite) ──
@@ -1577,6 +1612,13 @@
       mon('down', price*((+inp.downPct||0)/100));
       exact('units', Math.max(1, +inp.units||1));
       exact('vacPct', +inp.vac||0);
+      // the figures worked out from the boxes (what this page would have written from these inputs)
+      var o={}, k; for(k in DEF){ o[k]=DEF[k]; }
+      for(k in inp){ if(Object.prototype.hasOwnProperty.call(inp,k) && inp[k]!==null && inp[k]!=='') o[k]=inp[k]; }
+      var c=calc(o);
+      mon('opexMonthly', c.opex/12);
+      mon('debtMonthly', c.pi);
+      mon('loan', c.loan);
       return out;
     }
     // The deal's saved numbers -> the boxes. A deal saved by this page carries analyzer_inputs (every box as
@@ -1591,13 +1633,17 @@
       var o={}, k;
       for(k in DEF){ o[k]=DEF[k]; }
       var inp=(a.analyzer_inputs && typeof a.analyzer_inputs==='object') ? a.analyzer_inputs : null;
-      RESTORE_NOTE='';
+      RESTORE_NOTE=''; HELD={};
       var changed = inp ? staleInputs(a, inp) : [];
       if(inp){
         for(var i=0;i<NUMKEYS.length;i++){
           k=NUMKEYS[i];
           if(Object.prototype.hasOwnProperty.call(inp,k)){ var v=inp[k]; o[k]=(v===null||v===''||isFinite(Number(v)))?(v===''?null:v):o[k]; }
         }
+      }
+      if(inp){
+        for(k in HELD_FEEDS){ if(changed.indexOf(k)>=0) HELD[k]=fin(a[k]); }
+        changed=changed.filter(function(x){ return !HELD_FEEDS[x]; });
       }
       if(inp && changed.length){
         // the changed figures from the saved keys; with a changed price the cost and down-payment shares are
@@ -1719,6 +1765,7 @@
           var isNum=e.target.getAttribute('data-num');
           S[k]= isNum ? num(e.target.value) : e.target.value;
           if(k==='rehab') RENO_KEY_USED='';
+          dropHeld(k);
           DIRTY=true;
           if(SAVE_CLS!=='err' || !DEAL_ID) { SAVE_MSG=''; SAVE_CLS=''; }
           save(); render();
@@ -1732,6 +1779,7 @@
         S={}; for(var k in DEF){ S[k]=DEF[k]; }
         S.address=addr; S.source=src;
         RENO_KEY_USED='';
+        HELD={};
         DIRTY=true;
         save(); syncInputs(); render(); showReno();
       });

@@ -267,9 +267,10 @@ async function main() {
   {
     const inputs = { price: 150000, rehab: 8000, closingPct: 2.5, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
                      sqft: 1400, downPct: 30, rate: 6.5, term: 25, taxPct: 1.8, ins: 1200, vac: 6, mgmt: 9, maint: 7, capex: 4 };
-    // the saved keys agree with what these boxes write (rehab 8000, closing 2.5% and 30% down of 150000, vacancy 6%)
+    // the saved keys agree with what these boxes write (rehab 8000, closing 2.5% and 30% down of 150000, vacancy 6%,
+    // and the operating costs, debt payment and loan they work out to)
     const row = deal({ stage: 'decider', analysis: Object.assign({}, deal().analysis,
-      { rehab: 8000, closing: 3750, down: 45000, vacPct: 6, analyzer_inputs: inputs }) });
+      { rehab: 8000, closing: 3750, down: 45000, vacPct: 6, opexMonthly: 625, debtMonthly: 708.97, loan: 105000, analyzer_inputs: inputs }) });
     const srv = server(row);
     const w = await openPage(srv.routes, { search: '?deal=' + D1, storage: [['fl_analyzer_assumptions_v1', STALE]] });
     eq(['price', 'rehab', 'closingPct', 'rate', 'term', 'mgmt', 'address'].map(k => w.box(k).value),
@@ -373,11 +374,46 @@ async function main() {
     const inputs = { price: 100000, rehab: 0, closingPct: 3, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
                      sqft: 1400, downPct: 30, rate: 6.25, term: 25, taxPct: 1.8, ins: 1200, vac: 5, mgmt: 9, maint: 7, capex: 4 };
     const a = Object.assign({}, deal().analysis, { price: 100000, value: 190000, rehab: 0, closing: 3000, down: 30000, rentMonthly: 1500,
-                                                   units: 1, vacPct: 5, analyzer_inputs: inputs });
+                                                   units: 1, vacPct: 5, opexMonthly: 550, debtMonthly: 461.77, loan: 70000, analyzer_inputs: inputs });
     const srv = server(deal({ stage: 'analyzer', analysis: a }));
     const w = await openPage(srv.routes, { search: '?deal=' + D1 });
     eq(['price', 'closingPct', 'downPct'].map(k => w.box(k).value), ['100000', '3', '30'], 'saved keys that agree: the boxes as typed');
     ok(!visible(w.$('ana-save-note')), 'and no note');
+  }
+  {
+    // V1-1: the Decider changed the operating costs, the debt payment and the loan amount, which no box holds.
+    // Opening the deal says so, and a change to a box that feeds none of them keeps the Decider's figures.
+    const inputs = { price: 100000, rehab: 0, closingPct: 3, market: 190000, replacement: null, rent: 1500, units: 1, beds: 3, baths: 2,
+                     sqft: 1400, downPct: 30, rate: 6.25, term: 25, taxPct: 1.8, ins: 1200, vac: 5, mgmt: 9, maint: 7, capex: 4 };
+    const a = Object.assign({}, deal().analysis, { price: 100000, value: 190000, rehab: 0, closing: 3000, down: 30000, rentMonthly: 1500,
+                                                   units: 1, vacPct: 5, opexMonthly: 999, debtMonthly: 111, loan: 70000,
+                                                   edited_in: 'decider', analyzer_inputs: inputs });
+    const srv = server(deal({ stage: 'decider', analysis: a }));
+    const w = await openPage(srv.routes, { search: '?deal=' + D1 });
+    const note = text(w.$('ana-save-note'));
+    ok(visible(w.$('ana-save-note')) && /operating costs \(\$999\) was changed in another tile/.test(note) && /debt payment \(\$111\)/.test(note),
+      'a Decider-changed operating cost and debt payment are named on opening: ' + note);
+    ok(!/loan amount/.test(note), 'a loan amount that still agrees is not named');
+    eq(w.box('price').value, '100000', 'the boxes are as typed');
+    await wait(40);
+    eq(srv.patches.length, 0, 'opening it changes nothing');
+    type(w.box('beds'), '4');
+    await wait(40);
+    let p = srv.patches[0] || { analysis: {} };
+    eq([p.analysis.opexMonthly, p.analysis.debtMonthly, p.analysis.loan, p.analysis.analyzer_inputs && p.analysis.analyzer_inputs.beds],
+      [999, 111, 70000, 4], "a change that feeds neither keeps the Decider’s operating costs and debt payment");
+    ok(Math.abs(p.analysis.cfMo - ((1500 * 12 * 0.95 - 999 * 12) / 12 - 111)) < 0.01, 'and the cash flow sent is figured from them: ' + p.analysis.cfMo);
+    type(w.box('mgmt'), '10');
+    await wait(40);
+    p = srv.patches[1] || { analysis: {} };
+    eq([Math.round(p.analysis.opexMonthly * 100) / 100, p.analysis.debtMonthly], [565, 111],
+      "changing management works the operating costs out here again; the debt payment is still the Decider’s");
+    ok(/debt payment/.test(text(w.$('ana-save-note'))) && !/operating costs/.test(text(w.$('ana-save-note'))), 'and the note now names only the debt payment');
+    type(w.box('rate'), '6.25');
+    await wait(40);
+    p = srv.patches[2] || { analysis: {} };
+    eq(Math.round(p.analysis.debtMonthly * 100) / 100, 461.77, 'changing the loan rate works the debt payment out here again');
+    ok(!visible(w.$('ana-save-note')), 'and the note goes away');
   }
   {
     // S-2: nothing typed while the deal is opening is silently thrown away; the boxes wait for the deal
