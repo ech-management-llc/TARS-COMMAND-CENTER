@@ -109,6 +109,29 @@ const FEEDS = { watchlist: { status: 'refused' }, deadlines: { status: 'ok' }, r
       answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
     await junk.R.build();
     eq(junk.calls, ['GET /api/brief?as_of=2026-12-04'], 'a knob that is not a number is not sent');
+    // F4: the Rent Roll's grace period and red line ride along, so the brief's late rent matches the Rent Roll screen
+    const rent = load({ authed: true, suffix: '::acct-1',
+      storage: { 'tcc_tile_settings::rent-roll::Rivergate::acct-1': JSON.stringify({ values: { grace_days: 3, late_red_days: '15' } }),
+        'tcc_tile_settings::rent-roll::Other::acct-2': JSON.stringify({ values: { grace_days: 20, late_red_days: 40 } }) },
+      answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
+    await rent.R.build();
+    eq(rent.calls, ['GET /api/brief?as_of=2026-12-04&grace_days=3&late_red_days=15'], "this person's Rent Roll grace period and red line are sent, not another account's");
+    const both = load({ authed: true,
+      storage: { 'tcc_tile_settings::maintenance::x': JSON.stringify({ values: { approval_threshold: 2500 } }),
+        'tcc_tile_settings::rent-roll::x': JSON.stringify({ values: { grace_days: 7 } }) },
+      answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
+    await both.R.build();
+    eq(both.calls, ['GET /api/brief?as_of=2026-12-04&wo_approval=2500&grace_days=7'], 'only the knobs saved are sent; a missing one is left to the server default');
+    const clamp = load({ authed: true,
+      storage: { 'tcc_tile_settings::rent-roll::x': JSON.stringify({ values: { grace_days: 45.4, late_red_days: 0 } }) },
+      answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
+    await clamp.R.build();
+    eq(clamp.calls, ['GET /api/brief?as_of=2026-12-04&grace_days=30&late_red_days=1'], 'out-of-range knobs are held to the range the Rent Roll uses (and the server accepts)');
+    const rjunk = load({ authed: true,
+      storage: { 'tcc_tile_settings::rent-roll::x': JSON.stringify({ values: { grace_days: 'soon', late_red_days: '' } }) },
+      answer: () => ({ ok: true, status: 200, data: { items: [] } }) });
+    await rjunk.R.build();
+    eq(rjunk.calls, ['GET /api/brief?as_of=2026-12-04'], 'Rent Roll knobs that are not numbers are not sent');
   }
 
   section('3. items map onto the unchanged {attn, brief} contract');

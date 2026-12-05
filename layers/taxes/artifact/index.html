@@ -102,11 +102,11 @@
   window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/fl-labels.js?v=20261204a"></script>
-<script src="../../../shared/fl-records-tile.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-labels.js?v=20261205a"></script>
+<script src="../../../shared/fl-records-tile.js?v=20261205a"></script>
 <script>
 /* TAXES_TILE — W2-19. Three sections, each from a real record:
      property tax due   GET /api/taxes/summary -> property_tax (bills = payables marked details.kind 'property_tax')
@@ -404,7 +404,7 @@
   });
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
 <script>try{ FLSettings.mount({tileId:'taxes'}); }catch(e){}</script>
 </body>
 </html>

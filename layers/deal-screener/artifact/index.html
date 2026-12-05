@@ -116,6 +116,7 @@
   <button type="button" class="path-btn" id="nav-analyzer">← 2 · Deal Analyzer</button>
   <span style="font-weight:700;color:#64748b">3 · Deal Decider — you are here</span>
 </div>
+<div id="ds-setbar"></div>
 
 <!-- YOUR DEALS — the account's saved deals (shared/fl-deals-list.js). Open loads one here. -->
 <div class="wrap">
@@ -309,11 +310,12 @@
   Deal Decider · the preview checks your deal against the Capital Rules as you type; the record shows the server's verdict on the deal as saved · numbers come only from what you enter and what is saved on your deals
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261128a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261205a"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261205a"></script>
 <script>
 const FIELDS = ['title','entity','type','units','year-built','asking','purchase','market-value','closing','rehab','reserves','down','loan','rents','vacancy','opex','debt','liq-current','liq-out','notes'];
 const STORAGE_KEY = 'ech-deal-screener-v1';
@@ -1483,5 +1485,6 @@ function analyzerCarry(){
   if(!__hadSavedDeal) take(); // first visit (no saved deal anywhere) with a carried analysis -> load it automatically
 }
 </script>
+<script>if (window.FLSettings) { FLSettings.mount({ tileId: 'deal-screener', host: '#ds-setbar', greet: false, employee: { name: 'Scout', role: 'Market & Deals lead', avatar: 'S', intro: 'Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go.' } }); }</script>
 </body>
 </html>

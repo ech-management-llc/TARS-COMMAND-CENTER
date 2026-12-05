@@ -176,11 +176,11 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261128a"></script>
-<script src="../../../shared/fl-api.js?v=20261128a"></script>
-<script src="../../../shared/fl-state.js?v=20261128a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261128a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261128a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261205a"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261205a"></script>
 <script>
   var BUYBOX_KEY='fl_buybox_v1', PIPE_KEY='fl_deal_pipeline_v1';
   var PENDING=null;   // the carry of a property whose save was refused (for "open without saving")
@@ -281,11 +281,11 @@
   }
 
   // Start a deal from a property + the buy box. Signed in: the deal is saved to the account (POST /api/deals), the
-  // screen says whether it was, and a saved deal opens where Your deals opens it (the Deal Decider, by its id). A
-  // refusal is shown in plain words and nothing opens until the person chooses to go on without saving. Signed out:
+  // screen says whether it was, and a saved deal opens where Your deals opens it (a found deal: the Deal Analyzer,
+  // by its id). A refusal is shown in plain words and nothing opens until the person chooses to go on without saving. Signed out:
   // the property goes to the Deal Analyzer on this device only.
-  // The Analyzer carry (fl_deal_pipeline_v1) never names a saved deal: the Analyzer cannot load a deal by its id yet
-  // (W2-07), so it would save its leftover figures from the last property worked on there over what was typed here.
+  // The Analyzer carry (fl_deal_pipeline_v1) never names a saved deal: a saved deal opens in the Analyzer by its id
+  // (W2-07), which wins over the carry, so the carry is only for a property that was not saved.
   function startDeal(entry){
     var pipe={ address:entry.address||'', price:entry.price, source:entry.source||'manual',
       rent:entry.rent, units:entry.units, beds:entry.beds, baths:entry.baths, sqft:entry.sqft,
@@ -308,7 +308,8 @@
       if(r && r.ok && r.data && r.data.id){
         if(DEALS) DEALS.reload();
         var where=(window.FLDealsList && FLDealsList.openByStage) ? FLDealsList.openByStage(r.data) : null;
-        status(where==='deal-screener' ? 'Saved to your deals. Opening it in the Deal Decider…'
+        status(where==='deal-analyzer' ? 'Saved to your deals. Opening it in the Deal Analyzer…'
+          : where==='deal-screener' ? 'Saved to your deals. Opening it in the Deal Decider…'
           : 'Saved to your deals. Open it from Your deals below.', 'ok');
         return r.data;
       }
@@ -376,7 +377,7 @@
   window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
 <script>FLSettings.mount({tileId:'deal-finder'});</script>
 </body>
 </html>

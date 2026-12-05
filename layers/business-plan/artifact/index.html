@@ -50,10 +50,10 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/fl-api-plans.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-plans.js?v=20261205a"></script>
 <script>
   // The whole controller lives in shared/fl-api-plans.js (W2-37): the eight sections save to the
   // account's plan, the one the Lender Packet reads, not to this tile.
@@ -65,7 +65,7 @@
     if(d&&d.type==='tcc:viewcfg'){ /* whole-tile sections are dynamic; view-config is a no-op here */ } });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
 <script>FLSettings.mount({tileId:'business-plan'});</script>
 </body>
 </html>

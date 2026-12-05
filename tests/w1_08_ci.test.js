@@ -106,6 +106,9 @@ ok(!/secrets: inherit/.test(deployCode1b), 'the deploy does not hand every secre
   const planted = run(['appointment']);   // a plain word the Calendar page uses, standing in for a private one
   eq(planted.status, 1, 'w1_14 fails when a listed word is on a scanned page');
   ok(!/appointment/i.test((planted.stdout || '') + (planted.stderr || '')), 'the failing run never prints the listed word');
+  const pair = run(['zzq notaword', 'your deals']);   // RC2-B1: a two-word line (the deals card says "Your deals")
+  eq(pair.status, 1, 'w1_14 fails when a listed two-word name is on a scanned page');
+  ok(!/your deals/i.test((pair.stdout || '') + (pair.stderr || '')), 'and never prints it');
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 

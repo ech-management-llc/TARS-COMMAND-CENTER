@@ -269,8 +269,8 @@ async function main() {
       deal({ id: 'd', stage: 'won' }), deal({ id: 'e', stage: 'dead' }), deal({ id: 'f', stage: 'dead' })];
     eq(U.counts(list), { open: 3, finder: 1, analyzer: 1, decider: 1, won: 1, dead: 2, all: 6 }, 'counts per chip');
     eq(U.filter(list, 'open').map(d => d.id), ['a', 'b', 'c'], 'In progress = found, analyzing, deciding');
-    eq(list.map(U.openTarget), ['deal-screener', 'deal-screener', 'deal-screener', 'deal-screener', 'deal-screener', 'deal-screener'],
-      'every saved deal opens in the Decider (the Analyzer cannot load a deal by id until W2-07)');
+    eq(list.map(U.openTarget), ['deal-analyzer', 'deal-analyzer', 'deal-screener', 'deal-screener', 'deal-screener', 'deal-screener'],
+      'a found or analyzing deal opens in the Analyzer (it opens a deal by its id since W2-07); every later stage in the Decider');
     ok(!('pipelineFor' in U), 'there is no Analyzer carry for a saved deal');
 
     const now = Date.parse('2026-12-03T10:00:00Z');
@@ -360,8 +360,8 @@ async function main() {
     const w = await mountCard({ 'GET /api/deals': { status: 200, body: LIST } });
     w.host.querySelector('[data-dl-open="' + D1 + '"]').click();
     ok(!w.ls.has('fl_deal_pipeline_v1'), 'Open on a found deal writes no Analyzer carry');
-    eq(JSON.parse(w.ls.get('fl_deal_open_v1')), { deal_id: D1, layer: 'deal-screener', at: JSON.parse(w.ls.get('fl_deal_open_v1')).at }, 'it leaves the open request for the Decider');
-    eq(w.posted, [{ type: 'tcc:open-layer', layer: 'deal-screener' }], 'and asks the board for the Decider');
+    eq(JSON.parse(w.ls.get('fl_deal_open_v1')), { deal_id: D1, layer: 'deal-analyzer', at: JSON.parse(w.ls.get('fl_deal_open_v1')).at }, 'it leaves the open request for the Analyzer');
+    eq(w.posted, [{ type: 'tcc:open-layer', layer: 'deal-analyzer' }], 'and asks the board for the Analyzer');
     w.host.querySelector('[data-dl-open="' + D2 + '"]').click();
     eq(w.posted[1], { type: 'tcc:open-layer', layer: 'deal-screener' }, 'a deal being decided opens in the Decider');
     eq([JSON.parse(w.ls.get('fl_deal_open_v1')).deal_id, w.ls.has('fl_deal_pipeline_v1')], [D2, false], 'with its own open request and no Analyzer carry');
@@ -422,9 +422,9 @@ async function main() {
       'the extra fields ride on the deal under the Analyzer\'s key names');
     const pipe = JSON.parse(w.ls.get('fl_deal_pipeline_v1'));
     eq([pipe.deal_id, pipe.rent, pipe.units, pipe.entity_code], [undefined, 1500, 2, 'RG1'], 'the Analyzer carry has the extra fields and names no saved deal');
-    eq(JSON.parse(w.ls.get('fl_deal_open_v1')).deal_id, NEW, 'the saved deal is left for the Decider to open');
-    eq(w.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-screener' }], 'then the Decider opens it');
-    ok(/^Saved to your deals\. Opening it in the Deal Decider/.test(w.$('dm-status').textContent), 'and the card says so: ' + w.$('dm-status').textContent);
+    eq(JSON.parse(w.ls.get('fl_deal_open_v1')), { deal_id: NEW, layer: 'deal-analyzer', at: JSON.parse(w.ls.get('fl_deal_open_v1')).at }, 'the saved (found) deal is left for the Analyzer to open');
+    eq(w.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-analyzer' }], 'then the Analyzer opens it');
+    ok(/^Saved to your deals\. Opening it in the Deal Analyzer/.test(w.$('dm-status').textContent), 'and the card says so: ' + w.$('dm-status').textContent);
     eq(lists, 2, 'and Your deals reloads');
   }
   {
@@ -704,19 +704,21 @@ async function main() {
   const STALE = { price: 99000, rent: 2600, units: 2, downPct: 20, rate: 7, term: 30, vac: 5, address: '9 Old Lane', source: 'mls', schema: 2 };
   const storageOf = w => Array.from(w.ls.entries());
   {
-    // Open on a found deal in the Finder's Your deals: never handed to the Analyzer, which cannot load a deal by id yet
-    // (W2-07) and would save its leftover figures onto it
+    // Open on a found deal in the Finder's Your deals: it opens in the Analyzer by its id (W2-07), with the deal's own
+    // numbers, never the Analyzer's leftover figures, and opening it sends nothing
     const found = deal({ id: D1, stage: 'finder', analysis: { address: '12 Rivergate Way', price: 150000, rentMonthly: 1500 }, verdict: null, decision: null });
     const routes = deciderRoutes({ 'GET /api/deals': () => ({ status: 200, body: [found] }) }, found);
     const f = await openPage(FINDER, FINDER_MARK, routes, { storage: [['fl_analyzer_assumptions_v1', STALE]] });
     f.$('df-deals').querySelector('[data-dl-open="' + D1 + '"]').click();
-    eq(f.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-screener' }], 'Open on a found deal opens it in the Decider');
+    eq(f.posted.filter(m => m.type === 'tcc:open-layer'), [{ type: 'tcc:open-layer', layer: 'deal-analyzer' }], 'Open on a found deal opens it in the Analyzer');
     ok(!f.ls.has('fl_deal_pipeline_v1'), 'and leaves the Analyzer no carry that names it');
     const after = storageOf(f);
     const a = await openPage(ANALYZER, ANALYZER_MARK, routes, { storage: after });
     await wait(40);
-    eq(callsTo(a, /^PATCH /).map(c => c.path), [], 'the Analyzer opened next sends nothing onto the saved deal');
-    const d = await openPage(DECIDER, DECIDER_MARK, routes, { storage: after });
+    const abox = k => a.doc.querySelector('[data-key="' + k + '"]').value;
+    eq([abox('address'), abox('price'), abox('rent')], ['12 Rivergate Way', '150000', '1500'], "the Analyzer takes the open request and shows the deal's own numbers, not its leftovers");
+    eq(callsTo(a, /^PATCH /).map(c => c.path), [], 'and sends nothing onto the saved deal');
+    const d = await openPage(DECIDER, DECIDER_MARK, routes, { search: '?deal=' + D1 });
     eq([d.$('title').value, d.$('purchase').value, d.$('rents').value], ['12 Rivergate Way', '150000', '1500'], 'the Decider opens the deal with its own numbers');
     ok(!visible(d.$('rec-diff')), 'a deal with no vacancy or units saved is not called different before anyone types: ' + d.$('rec-diff-txt').textContent);
     await wait(40);
@@ -731,18 +733,22 @@ async function main() {
       [150000, 1500, 5, 1, 400, 600, 1.71], 'Save these numbers fills in what the deal had no figure for (vacancy, units), with the figures that follow');
   }
   {
-    // a deal just saved in the Finder opens in the Decider; the Analyzer never rewrites it with another deal's figures
+    // a deal just saved in the Finder opens in the Analyzer by its id; it never rewrites it with another deal's figures
     let made = null;
     const routes = deciderRoutes({ 'POST /api/deals': b => { made = Object.assign(deal(), b, { id: NEW, decision: null, verdict: null }); return { status: 201, body: made }; },
-      'GET /api/deals': () => ({ status: 200, body: made ? [made] : [] }) });
+      'GET /api/deals': () => ({ status: 200, body: made ? [made] : [] }),
+      ['GET /api/deals/' + NEW]: () => (made ? { status: 200, body: made } : { status: 404, body: { detail: 'deal not found' } }) });
     const f = await openPage(FINDER, FINDER_MARK, routes, { storage: [['fl_analyzer_assumptions_v1', STALE]] });
     f.$('dm-addr').value = '40 Elm Bend'; f.$('dm-price').value = '99000'; f.$('dm-rent').value = '1500';
     f.$('dm-go').click();
     await settle();
     ok(!('deal_id' in JSON.parse(f.ls.get('fl_deal_pipeline_v1'))), 'the Analyzer carry names no saved deal');
-    eq(JSON.parse(f.ls.get('fl_deal_open_v1') || '{}').deal_id, NEW, 'the saved deal is left for the Decider to open');
+    const req = JSON.parse(f.ls.get('fl_deal_open_v1') || '{}');
+    eq([req.deal_id, req.layer], [NEW, 'deal-analyzer'], 'the saved deal is left for the Analyzer to open');
     const a = await openPage(ANALYZER, ANALYZER_MARK, routes, { storage: storageOf(f) });
     await wait(40);
+    const abox = k => a.doc.querySelector('[data-key="' + k + '"]').value;
+    eq([abox('address'), abox('price'), abox('rent')], ['40 Elm Bend', '99000', '1500'], 'the Analyzer opens the saved deal with what was typed in the Finder, not its leftovers');
     eq(callsTo(a, /^PATCH /).map(c => c.path), [], 'the Analyzer opened next does not overwrite the rent the person typed');
   }
   {
@@ -896,7 +902,18 @@ async function main() {
   }
   ok(/No candidates yet\. Connect a listing source or enter one by hand\./.test(FINDER), 'Finder: the honest candidates empty state stays');
   ok(!/Scout will scan|Scout scrapes|returns real matches with links/.test(FINDER), 'Finder: no promise of a search that does not exist');
-  ok(/flEntities\.listX\(\)/.test(DECIDER) && /<select id="entity">\s*<option value="">—<\/option>\s*<\/select>/.test(DECIDER), 'Decider: companies come only from the API');
+  {
+    // TD-097: the Decider carries the shared settings bar with Scout, loaded after fl-api.js with the page's own token
+    const dsrcs = (DECIDER.match(/<script src="[^"]+"/g) || []).map(s => s.replace(/^<script src="\.\.\/\.\.\/\.\.\/shared\//, '').replace(/\?v=.*$/, ''));
+    ok(dsrcs.indexOf('fl-tile-settings.js') > dsrcs.indexOf('fl-api.js') && dsrcs.indexOf('fl-api.js') >= 0, 'Decider: fl-tile-settings.js loads after fl-api.js');
+    eq((DECIDER.match(/fl-tile-settings\.js\?v=([^"]+)"/) || [])[1], (DECIDER.match(/fl-api\.js\?v=([^"]+)"/) || [])[1], 'Decider: the settings script carries the page\'s existing ?v= token');
+    ok(/<div class="path">[\s\S]*?<\/div>\s*<div id="ds-setbar"><\/div>/.test(DECIDER), 'Decider: the settings bar sits right after the deal path');
+    ok(/FLSettings\.mount\(\{ tileId: 'deal-screener', host: '#ds-setbar', greet: false, employee: \{ name: 'Scout'/.test(DECIDER), 'Decider: the page mounts the bar with Scout');
+    const TS = JSON.parse(read('data/STUB_TILE_SETTINGS.json')).tiles;
+    ok(['deal-analyzer', 'deal-screener'].every(t => TS[t] && TS[t].employee.name === 'Scout' && Array.isArray(TS[t].params) && !TS[t].params.length),
+      'the settings file names Scout for the Analyzer and the Decider, with no questions');
+  }
+  ok(/flEntities\.listX\(\)/.test(DECIDER) &&/<select id="entity">\s*<option value="">—<\/option>\s*<\/select>/.test(DECIDER), 'Decider: companies come only from the API');
   const SW = read('sw.js');
   ok(SW.indexOf("'./shared/fl-api-deals.js'") >= 0 && SW.indexOf("'./shared/fl-deals-list.js'") >= 0, 'both new shared files are precached');
   // the wave integrator stamps CACHE_NAME once per wave (wave 2a moved it to 20261204a after this

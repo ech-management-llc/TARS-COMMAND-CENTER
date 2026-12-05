@@ -64,17 +64,34 @@ function structuralHits(text) {
     .filter(h => !PLACEHOLDERS.has(h.trim()));
 }
 // Private word list (never committed): FL_PURGE_WORDS_FILE=<path outside this repo>, one word per line.
-let WORDS = null;
-if (process.env.FL_PURGE_WORDS_FILE) {
-  WORDS = new Set(fs.readFileSync(process.env.FL_PURGE_WORDS_FILE, 'utf8').split(/\r?\n/)
-    .map(w => w.trim().toLowerCase()).filter(w => w && !w.startsWith('#')));
+// A line may hold more than one word (a two-word name): it is matched as those words in a row, whatever
+// spaces, line breaks or punctuation sit between them in the text (RC2-B1: such a line used to match nothing).
+function wordList(lines) {
+  const list = { single: new Set(), multi: [] };
+  lines.forEach(function (l) {
+    const w = l.trim().toLowerCase();
+    if (!w || w.startsWith('#')) return;
+    const parts = w.split(/[^a-z0-9]+/).filter(Boolean);
+    if (parts.length === 1) list.single.add(parts[0]);
+    else if (parts.length > 1) list.multi.push(' ' + parts.join(' ') + ' ');
+  });
+  return list;
 }
-function wordHits(text) {
-  if (!WORDS) return [];
+function hitsIn(list, text) {
+  const tokens = String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const hits = new Set();
-  String(text).toLowerCase().split(/[^a-z0-9]+/).forEach(function (w) { if (w && WORDS.has(w)) hits.add(w); });
+  tokens.forEach(function (w) { if (list.single.has(w)) hits.add(w); });
+  if (list.multi.length) {
+    const joined = ' ' + tokens.join(' ') + ' ';
+    list.multi.forEach(function (p) { if (joined.indexOf(p) >= 0) hits.add(p.trim()); });
+  }
   return Array.from(hits);
 }
+let WORDS = null;
+if (process.env.FL_PURGE_WORDS_FILE) {
+  WORDS = wordList(fs.readFileSync(process.env.FL_PURGE_WORDS_FILE, 'utf8').split(/\r?\n/));
+}
+function wordHits(text) { return WORDS ? hitsIn(WORDS, text) : []; }
 // Two deliberate, invisible-to-customers exceptions, cut out before the scan:
 //  - the Deal Decider's existing browser storage key (renaming it would lose every saved draft);
 //  - the earlier default owner name in fl-tile-settings.js, kept ONLY so saved settings are not lost.
@@ -86,6 +103,15 @@ ok(structuralHits('see 12 Oak St or 40 Elm · Rivergate, call 555-201-0199').len
    structuralHits('enter 123 Main St here; 12 units at $400').length === 0,
   'the structural guard can fail (planted address, town line and phone are caught; the placeholder is not)');
 ok(!/[0-9a-f]{16}","[0-9a-f]{16}/.test(read('tests/w1_14_identity_purge.test.js')), 'no hashed word list ships in this public test');
+{
+  // RC2-B1: a two-word line in the list matches those words in a row (made-up words only)
+  const L = wordList(['Zorbo', '  Quell  Vantry ', '# a comment', '']);
+  eq(hitsIn(L, 'Call QUELL\n  vantry today').length, 1, 'a two-word entry matches across any spacing and case');
+  eq(hitsIn(L, 'the quell-vantry file').length, 1, 'and across punctuation');
+  eq(hitsIn(L, 'quell and vantry, apart').length, 0, 'the two words apart are not a hit');
+  eq(hitsIn(L, 'quellvantry, quell vantryx').length, 0, 'nor run together or inside a longer word');
+  eq(hitsIn(L, 'zorbo').length, 1, 'a one-word entry still matches');
+}
 const SCANNED = TILES.map(ART)
   .concat(TILES.filter(t => exists('layers/' + t + '/learning/EMPLOYEE.md')).map(t => 'layers/' + t + '/learning/EMPLOYEE.md'))
   .concat(['config/tenant.json', 'shared/fl-tile-settings.js'])

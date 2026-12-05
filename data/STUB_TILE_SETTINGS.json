@@ -356,6 +356,26 @@
       "params": [],
       "section": "market-deals"
     },
+    "deal-analyzer": {
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S",
+        "intro": "Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go."
+      },
+      "params": [],
+      "section": "market-deals"
+    },
+    "deal-screener": {
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S",
+        "intro": "Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go."
+      },
+      "params": [],
+      "section": "market-deals"
+    },
     "build-renovate": {
       "employee": {
         "name": "Jordan",

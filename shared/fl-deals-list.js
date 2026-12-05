@@ -5,8 +5,8 @@
      var list = FLDealsList.mount({
        host: '#deals-host',            // a selector or an element
        onOpen: function (deal) {},     // optional: what Open does on this page (the Decider opens the deal in place).
-                                       //   Left out: open by stage (util.openTarget). Every saved deal opens in the
-                                       //   Deal Decider for now (see openTarget).
+                                       //   Left out: open by stage (util.openTarget): a found or analyzing deal
+                                       //   opens in the Deal Analyzer, every later stage in the Deal Decider.
        onChange: function (deals) {},  // optional: after every load
        emptyText: '...'                // optional: the words when the account has no deals yet
      });
@@ -21,9 +21,9 @@
      fl_deal_open_v1      {deal_id, layer, at}: "open this deal" for the tile it names; takeOpen(layer) reads it once
                           and only for ten minutes
    On its own (no board around the tile), Open goes straight to the other tile's page with ?deal=<id>.
-   A saved deal is never handed to the Deal Analyzer through its Finder carry (fl_deal_pipeline_v1): the Analyzer
-   cannot load a deal by its id yet, so it would save its own leftover figures from the last property worked on
-   there onto the deal (W2-07 gives it "open by id"; openTarget is the one line to change then).
+   A saved deal is never handed to the Deal Analyzer through its Finder carry (fl_deal_pipeline_v1), which names no
+   deal: the Analyzer opens a saved deal by its id (?deal=<id> or takeOpen('deal-analyzer'), W2-07), and a deal it
+   was asked to open wins over the carry and over its own leftover figures.
 
    FLDealsList.util holds the pure parts the node tests run: CHIPS, filter, counts, openTarget. */
 (function () {
@@ -64,12 +64,11 @@
     CHIPS.forEach(function (ch) { c[ch[0]] = filter(list, ch[0]).length; });
     return c;
   }
-  // Which tile opens a saved deal: the Deal Decider, at every stage. It reads the deal by its id and changes nothing
-  // until the person does. The Deal Analyzer cannot load a deal by id yet (W2-07): opened on a saved deal, it saves
-  // its leftover figures from the last property worked on there onto that deal. When it can, found and analyzing
-  // deals can open there again (this function is the one place to change).
+  // Which tile opens a saved deal: a found or analyzing deal opens in the Deal Analyzer, every later stage (deciding,
+  // bought, dropped) in the Deal Decider. Both read the deal by its id (W2-07 gave the Analyzer "open by id") and
+  // change nothing until the person does.
   function openTarget(deal) {
-    return 'deal-screener';
+    return (deal && (deal.stage === 'finder' || deal.stage === 'analyzer')) ? 'deal-analyzer' : 'deal-screener';
   }
 
   /* ── this person's browser copy ──────────────────────────────── */

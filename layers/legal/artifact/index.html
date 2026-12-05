@@ -99,11 +99,11 @@
   <div style="font-size:11px;color:var(--dim);margin-top:10px">Documents live in <button class="xref" type="button" onclick="flOpen('document-navigator')" title="Open Document Navigator">Document Navigator</button>; signed copies in <button class="xref" type="button" onclick="flOpen('sign')" title="Open Sign">Sign</button>; leases in <button class="xref" type="button" onclick="flOpen('rent-roll')" title="Open Rent Roll">Rent Roll</button>; regulatory items in <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance">Compliance</button>. Informational, not legal advice.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-api-legal.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/docdrop.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-legal.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/docdrop.js?v=20261205a"></script>
 <script>
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
@@ -338,7 +338,7 @@
   window.FLLegalPage = { load: load, state: function(){ return { MATTERS: MATTERS, LEASES: LEASES, EDITING: EDITING, LOAD_ERROR: LOAD_ERROR }; } };
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
 <script>FLSettings.mount({tileId:'legal'});</script>
 </body>
 </html>

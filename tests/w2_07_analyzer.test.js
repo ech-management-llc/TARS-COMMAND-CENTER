@@ -394,6 +394,17 @@ async function main() {
     ok(visible(w.$('ana-save-note')) && /operating costs \(\$999\) was changed in another tile/.test(note) && /debt payment \(\$111\)/.test(note),
       'a Decider-changed operating cost and debt payment are named on opening: ' + note);
     ok(!/loan amount/.test(note), 'a loan amount that still agrees is not named');
+    // V2-1: the risk what-ifs start from the same held figures as the cash flow shown (999 and 111)
+    const risk = text(w.$('ana-risk'));
+    const cf0 = (1500 * 12 * 0.95 - 999 * 12) / 12 - 111;                                     // 315
+    const cfRent = (1350 * 12 * 0.95 - (999 - 1500 * 0.2 * 0.1) * 12) / 12 - 111;             // percentage costs fall with the rent
+    const pmt = (L, ratePct, yrs) => { const r = ratePct / 100 / 12, n = yrs * 12; return L * r / (1 - Math.pow(1 + r, -n)); };
+    const climb = pmt(70000, 7.25, 25) - pmt(70000, 6.25, 25);
+    const m = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString();
+    ok(risk.indexOf('Cash flow goes from ' + m(cf0) + ' to ' + m(cfRent) + '/mo') >= 0 && cfRent < cf0,
+      'a 10% rent drop is figured from the held 999/111 and lowers the cash flow: ' + risk);
+    ok(risk.indexOf('Monthly payment climbs ~' + m(climb) + '. Cash flow drops to ' + m(cf0 - climb) + '/mo') >= 0 && cf0 - climb < cf0,
+      'a 1% rate rise adds to the held payment and lowers the cash flow: ' + risk);
     eq(w.box('price').value, '100000', 'the boxes are as typed');
     await wait(40);
     eq(srv.patches.length, 0, 'opening it changes nothing');
@@ -414,6 +425,21 @@ async function main() {
     p = srv.patches[2] || { analysis: {} };
     eq(Math.round(p.analysis.debtMonthly * 100) / 100, 461.77, 'changing the loan rate works the debt payment out here again');
     ok(!visible(w.$('ana-save-note')), 'and the note goes away');
+  }
+  {
+    // V2-2: a deal saved here with blank boxes (insurance, loan rate) reopens with no "changed in another tile" note
+    const srv = server(null);
+    const w = await openPage(srv.routes);
+    type(w.box('address'), '40 Elm Bend'); type(w.box('price'), '120000'); type(w.box('rent'), '1500');
+    type(w.box('ins'), ''); type(w.box('rate'), '');
+    await wait(40);
+    w.$('ana-save-btn').click();
+    await settle();
+    const b = srv.posts[0] || { analysis: {} }, ai = b.analysis.analyzer_inputs || {};
+    eq([ai.ins, ai.rate], [null, null], 'the blank insurance and loan rate are saved blank');
+    const w2 = await openPage(srv.routes, { search: '?deal=' + NEW });
+    eq([w2.box('ins').value, w2.box('rate').value], ['', ''], 'reopened, they are still blank');
+    ok(!visible(w2.$('ana-save-note')), 'and no note says another tile changed anything: ' + text(w2.$('ana-save-note')));
   }
   {
     // S-2: nothing typed while the deal is opening is silently thrown away; the boxes wait for the deal

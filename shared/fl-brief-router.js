@@ -19,6 +19,10 @@
    • "Today" is the browser's own day, sent as as_of (the server's clock is UTC).
    • The work-order approval threshold is the Maintenance tile's knob (saved per person), sent
      to the server so the brief and the tile agree.
+   • Rent lateness uses the Rent Roll tile's knobs (grace_days, late_red_days, saved per person),
+     read and clamped the way the Rent Roll reads them (fl-rent-roll.js settings) and sent, so the
+     brief calls the same rent late as the Rent Roll screen. A knob not saved is not sent: the
+     server's defaults are the Rent Roll's defaults.
    ════════════════════════════════════════════════════════════════ */
 (function(){
   if (window.FLBriefRouter) return;
@@ -51,6 +55,23 @@
     var v=lsValues('tcc_tile_settings::maintenance::')||{};
     var n=(v.approval_threshold!=null && v.approval_threshold!=='') ? Number(v.approval_threshold) : NaN;
     return (isFinite(n) && n>=0 && n<=10000000) ? n : null;   // null: the server's default
+  }
+  // The Rent Roll's grace_days / late_red_days, as its screen reads them (fl-rent-roll.js intIn:
+  // rounded, then held to the settings file's range). A knob not saved, or not a number, is left
+  // out ({}), so the server's default (the Rent Roll's default) applies.
+  function rentKnobs(){
+    var v=lsValues('tcc_tile_settings::rent-roll::')||{}, out={};
+    function one(key, lo, hi){
+      var raw=v[key];
+      if(raw===null || raw===undefined || raw==='') return;
+      var n=Number(raw);
+      if(!isFinite(n)) return;
+      n=Math.round(n);
+      out[key]=Math.min(hi, Math.max(lo, n));
+    }
+    one('grace_days', 0, 30);
+    one('late_red_days', 1, 60);
+    return out;
   }
 
   // 'YYYY-MM-DD' in the browser's own day (the day the person is living in), the same as the
@@ -103,9 +124,11 @@
   function build(){
     // Signed out (or no API client): nothing to read and nothing invented.
     if (!(window.flApi && flApi.callX && flApi.authed && flApi.authed())) return Promise.resolve(empty({}, false));
-    var n=approvalThreshold();
+    var n=approvalThreshold(), rk=rentKnobs();
     var path='/api/brief?as_of='+encodeURIComponent(localDay(new Date()))
-      +(n!=null ? ('&wo_approval='+encodeURIComponent(String(n))) : '');
+      +(n!=null ? ('&wo_approval='+encodeURIComponent(String(n))) : '')
+      +(rk.grace_days!=null ? ('&grace_days='+encodeURIComponent(String(rk.grace_days))) : '')
+      +(rk.late_red_days!=null ? ('&late_red_days='+encodeURIComponent(String(rk.late_red_days))) : '');
     return new Promise(function(res){ res(flApi.callX('GET', path)); }).then(function(r){
       if (!r || !r.ok){
         var st=(r && (r.status===401 || r.status===403)) ? 'refused' : 'down';

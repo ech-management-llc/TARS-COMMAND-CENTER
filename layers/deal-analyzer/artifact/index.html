@@ -948,14 +948,14 @@
 
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261204a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261204a"></script>
-<script src="../../../shared/fl-api-portfolio.js?v=20261204a"></script>
-<script src="../../../shared/fl-api-reno.js?v=20261204a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261205a"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-reno.js?v=20261205a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
 <script>
   // ── globals called from inline handlers ──
   function setMode(mode) {
@@ -1063,9 +1063,12 @@
 
     // ── core underwriting math ──
     // calc() with no argument is this page's own deal: figures held from another tile (HELD) stand in for the
-    // ones the boxes would give. calc(o) for a what-if or a check is the plain math.
-    function calc(o){
-      var useHeld=!o;
+    // ones the boxes would give. calc(o) for a check is the plain math. calc(o, true) is a what-if on this deal:
+    // it starts from the same held figures and moves each by what the what-if changes in the box math (a rent
+    // drop lowers the percentage costs, a rate rise raises the payment), so every scenario uses one set of inputs.
+    function calc(o, whatIf){
+      var useHeld=!o || !!whatIf;
+      var plainBase=(o && whatIf) ? calc(M({})) : null;
       o=o||S;
       var price=+o.price||0, rehab=+o.rehab||0, closing=price*((+o.closingPct||0)/100);
       var rent=+o.rent||0, units=Math.max(1, +o.units||1);
@@ -1084,9 +1087,9 @@
       else { pi=0; }
       var opexMo=opex/12;
       if(useHeld){
-        if(HELD.opexMonthly!=null){ opexMo=HELD.opexMonthly; opex=opexMo*12; noi=egi-opex; }
-        if(HELD.loan!=null) loan=HELD.loan;
-        if(HELD.debtMonthly!=null) pi=HELD.debtMonthly;
+        if(HELD.opexMonthly!=null){ opexMo=HELD.opexMonthly+(plainBase?opexMo-plainBase.opexMo:0); opex=opexMo*12; noi=egi-opex; }
+        if(HELD.loan!=null) loan=HELD.loan+(plainBase?loan-plainBase.loan:0);
+        if(HELD.debtMonthly!=null) pi=HELD.debtMonthly+(plainBase?pi-plainBase.pi:0);
       }
       var ads=pi*12;
       var cfMo=noi/12-pi, cfYr=noi-ads;
@@ -1366,7 +1369,7 @@
     function renderRisk(c){
       var rows='';
       // rent -10%
-      var rd=calc(M({rent:(+S.rent||0)*0.9}));
+      var rd=calc(M({rent:(+S.rent||0)*0.9}), true);
       rows+=riskRow('Rent drops 10%', 'Cash flow goes from <span class="number">'+money(c.cfMo)+'</span> to <span class="'+(rd.cfMo<c.perDoor*0+300?'alert':'ok')+'">'+money(rd.cfMo)+'/mo</span>'+(rd.perDoor<300?' — <b>below your $300 floor.</b>':'.'));
       // one month vacant
       var lost=(+S.rent||0);
@@ -1376,7 +1379,7 @@
       var rmonths = c.cfMo>0 ? (8000/c.cfMo) : null;
       rows+=riskRow('Major repair ($8K)', 'New roof or HVAC = '+(rmonths!=null?'<span class="alert">~'+(rmonths>=12?(rmonths/12).toFixed(1)+' years':Math.round(rmonths)+' months')+' of cash flow.</span>':'<span class="alert">more than a year of cash flow.</span>')+' Budget for it — pro reality, not catastrophe.');
       // refi +1%
-      var rr=calc(M({rate:(+S.rate||0)+1}));
+      var rr=calc(M({rate:(+S.rate||0)+1}), true);
       rows+=riskRow('Rate ↑ 1% (refi)', 'Monthly payment climbs ~<span class="number">'+money(rr.pi-c.pi)+'</span>. Cash flow drops to <span class="'+(rr.perDoor<300?'alert':'ok')+'">'+money(rr.cfMo)+'/mo</span>'+(rr.perDoor<300?', <b>below your floor.</b>':'.'));
       html('ana-risk', rows);
     }
@@ -1612,9 +1615,13 @@
       mon('down', price*((+inp.downPct||0)/100));
       exact('units', Math.max(1, +inp.units||1));
       exact('vacPct', +inp.vac||0);
-      // the figures worked out from the boxes (what this page would have written from these inputs)
+      // the figures worked out from the boxes (what this page would have written from these inputs). The boxes
+      // are built as fillFromDeal builds them: a box saved blank stays blank (the math reads it as 0), never DEF's.
       var o={}, k; for(k in DEF){ o[k]=DEF[k]; }
-      for(k in inp){ if(Object.prototype.hasOwnProperty.call(inp,k) && inp[k]!==null && inp[k]!=='') o[k]=inp[k]; }
+      for(var i=0;i<NUMKEYS.length;i++){
+        k=NUMKEYS[i];
+        if(Object.prototype.hasOwnProperty.call(inp,k)){ var v=inp[k]; if(v===null||v==='') o[k]=null; else if(isFinite(Number(v))) o[k]=v; }
+      }
       var c=calc(o);
       mon('opexMonthly', c.opex/12);
       mon('debtMonthly', c.pi);
@@ -1941,7 +1948,7 @@
   if (window.FLSettings) {
     FLSettings.mount({
       tileId: 'deal-analyzer', host: '#ana-setbar', greet: false,
-      // the same Scout the Deal Finder's settings name (data/STUB_TILE_SETTINGS.json lists no deal-analyzer entry yet)
+      // the same Scout the Deal Finder's settings name (data/STUB_TILE_SETTINGS.json lists it under deal-analyzer too)
       employee: { name: 'Scout', role: 'Market & Deals lead', avatar: 'S',
         intro: 'Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go.' }
     });
