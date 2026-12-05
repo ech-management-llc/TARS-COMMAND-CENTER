@@ -46,7 +46,9 @@ const STATE = {
   tenant: null,
   registry: null,
   county: null,
-  data:   { fl:null, reventure:null, census:null, dealcheck:null, fred:null },
+  data:   { fl:null, reventure:null, census:null, dealcheck:null },
+  area:   null,                     // the picked county {v, state, county, fips} (W3-10: saved per person, 'market_area')
+  market: null,                     // GET /api/market/indicators for that place: {seq, geo, r, status, byId} (W3-10)
   briefRouter: null,                // TARS cross-section brief items, read from GET /api/brief by shared/fl-brief-router.js
   status: { fl:'pending' },         // 'pending' | 'ok' | 'down'
   lastGoodKey: 'tcc_fl_last_success'
@@ -129,11 +131,14 @@ function startApp(){
   STATE.user = s;
   applySessionRole(s);
   if (window.Agents) Agents.init(STATE);         // global TARS + per-layer employees
+  syncArea();           // W3-10: the first paint uses this person's browser copy of their county
   renderChrome();
   renderHome();
   loadBoardSetup();     // TD-262: the account's setup state (the first paint used this person's browser copy)
+  loadMarketArea();     // W3-10: this person's county, as their account has it (repaints when it lands)
   loadEmployees();      // the server's AI-employee roster: "hired" as the server has it
   fetchAll();
+  loadApprovals();      // W3-10: the "N to review" badge (W3-08's inbox)
   recheckAccess();      // the first read of the access fact, in the same one-at-a-time slot as every later one — and of
                         // the server role (TD-101, GET /api/me: loadRole), read again with it every time
   wireGlobalControls();
@@ -200,6 +205,7 @@ function applyMe(r){
   if (STATE.tenant) STATE.tenant.current_role = STATE.role;
   const changed = [STATE.role, STATE.serverRole, STATE.roleState].join('|') !== before;
   if (changed && STATE.registry && $('verbar')){ renderChrome(); renderHome(); }
+  if (changed && STATE.role === 'member'){ loadTeamMe(); loadBoardView(); }   // W3-10: the member home's access strip and view choice
   return changed;
 }
 function loadRole(){
@@ -357,8 +363,12 @@ function resumeAfterSignIn(was){
   refreshIdentity();   // the corner says "signed in" now, not after the next read answers (it said "not signed in" when the session ended)
   if (Auth.isReal(s)){ if (STATE.me) applyMe({ ok:true, status:200, data: STATE.me }); loadRole(); }   // the new record object gets the role it had; then it is read again
   loadBoardSetup();    // the account's setup state, read again now that a token is back
+  loadMarketArea();    // W3-10: this person's county, read again
   loadEmployees();
   fetchAll();
+  loadApprovals();
+  if (STATE.role === 'member'){ loadTeamMe(); loadBoardView(); }
+  if (fieldHomeOn()) loadFieldHome();
   checkNewOperator();
   if (window.flAuth && flAuth.mountReportButton) flAuth.mountReportButton();
 }
@@ -565,6 +575,30 @@ function areaHire(g){
   const s = serverEmployee(employeeKey(g));
   if (s && s.hired) return 'hire';
   return own === 'hire' ? null : own;
+}
+
+// W3-10: who will really answer in a tile's "Ask …" chip. The registry names the area's lead on every tile; once the
+// server's roster is read, an un-hired lead does not answer — TARS does, and the chip says so. A hired lead is an advisor
+// that proposes and waits for a person's OK (L1). A lead the roster does not list, an always-on employee (TARS), or no
+// roster read at all (signed out, a local demo, no answer) leaves the tile's own chip as it is. agents.js draws the chip
+// from the copy this returns; the layer itself is never changed.
+function leadKeyFor(l){
+  const emp = l && l.employee;
+  if (!emp || !SERVER_EMP) return null;
+  const byName = String(emp.name || '').toLowerCase();
+  if (SERVER_EMP[byName]) return byName;
+  return employeeKey(l.group);
+}
+function chipLayer(l){
+  const emp = l && l.employee;
+  if (!emp || !SERVER_EMP) return l;
+  const s = serverEmployee(leadKeyFor(l));
+  if (!s || s.always_on) return l;
+  const copy = Object.assign({}, l);
+  copy.employee = s.hired
+    ? Object.assign({}, emp, { role: (emp.role || 'Area lead') + ' · advisor, proposes only (you approve)' })
+    : { name: 'TARS', avatar: 'T', role: 'Chief of staff — answering for ' + (emp.name || 'this area’s lead') + ' (not hired)' };
+  return copy;
 }
 
 function refreshBoard(){ if (typeof renderChrome==='function') renderChrome(); if (typeof renderHome==='function') renderHome(); }
@@ -818,6 +852,289 @@ function openEmployeesManager(){
   loadEmployees().then(function(){ if ($('setup-modal') && $('setup-modal').classList.contains('on') && !busy) paint(); });
 }
 
+/* ════════════════════════════════════════════════════════════════
+   MEMBER HOME, FIELD HOME, APPROVAL BADGE (W3-10)
+   ════════════════════════════════════════════════════════════════ */
+// ── the member home: "Your access" ──
+// A member (server role 'user') keeps every lasso — the server shows each tile only the rows of the companies granted —
+// and sees above them which companies those are, read from GET /api/team/me. Nothing here says who may create or change
+// anything: that is the server's to decide on each request.
+let teamMeSeq = 0;
+STATE.teamMe = null;     // { status:'pending'|'ok'|'signed_out'|'refused'|'down'|'not_loaded', data? }
+function loadTeamMe(){
+  if (STATE.role !== 'member'){ STATE.teamMe = null; return Promise.resolve(null); }
+  const seq = ++teamMeSeq;
+  const land = (t) => {
+    if (seq !== teamMeSeq) return;
+    const before = JSON.stringify(STATE.teamMe);
+    STATE.teamMe = t;
+    if (JSON.stringify(t) !== before && STATE.registry && $('home') && STATE.role === 'member') renderHome();
+  };
+  if (!boardSignedIn()){ land({ status:'signed_out' }); return Promise.resolve(null); }
+  if (!(window.flTeam && flTeam.me)){ land({ status:'not_loaded' }); return Promise.resolve(null); }
+  if (!STATE.teamMe || STATE.teamMe.status !== 'ok') STATE.teamMe = { status:'pending' };
+  return new Promise(res => res(flTeam.me())).then(r => r, () => ({ ok:false, status:0, data:null })).then(r => {
+    const st = r ? r.status : 0;
+    land(r && r.ok && r.data && typeof r.data === 'object' ? { status:'ok', data:r.data }
+      : (!st && !boardSignedIn()) || st === 401 ? { status:'signed_out' }
+      : st === 403 ? { status:'refused' } : { status:'down' });
+    return r;
+  });
+}
+const TEAM_ME_WORDS = {
+  pending: 'Checking which companies you can see…',
+  signed_out: 'Sign in to see which companies you can see.',
+  refused: 'Your company list isn’t shared with this sign-in. Ask the owner of this account.',
+  down: 'Couldn’t read which companies you can see just now. Reload this page to try again.',
+  not_loaded: 'Your company list can’t be read on this page.'
+};
+function memberAccessStrip(){
+  if (STATE.role !== 'member') return '';
+  const t = STATE.teamMe || { status:'pending' };
+  let body = '';
+  if (t.status === 'ok'){
+    const ents = Array.isArray(t.data.entities) ? t.data.entities.filter(e => e && (e.code || e.name)) : [];
+    if (!ents.length){
+      const w = accessWords({ kind:'none' });
+      body = STATE.accessKind === 'none' ? '' : '<div class="note">'+esc(w.head)+' '+esc(w.body)+'</div>';
+    } else {
+      body = '<ul class="acc-list" style="margin:4px 0 6px;padding-left:18px">'+ents.map(e =>
+        '<li class="acc-ent" data-code="'+esc(e.code || '')+'"><b>'+esc(e.name || e.code)+'</b> — '+
+        (e.level === 'edit' ? 'view and edit' : 'view')+(e.active === false ? ' · company marked inactive' : '')+'</li>').join('')+'</ul>'+
+        '<div class="note">Figures show only for these companies — the owner manages access.</div>';
+    }
+  } else {
+    body = '<div class="note acc-words">'+esc(TEAM_ME_WORDS[t.status] || TEAM_ME_WORDS.down)+'</div>';
+  }
+  return '<section class="member-access" id="member-access" style="border:1.5px solid var(--line,#2a3446);border-radius:12px;padding:12px 16px;margin-bottom:14px">'+
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:14px;font-weight:800">Your access</span>'+
+    '<button type="button" class="btn sm" id="board-view-field" style="margin-left:auto">Switch to field view</button></div>'+
+    body+'</section>';
+}
+
+// ── the field home ──
+// For the local demo's Field role, and for a member whose own view choice ('board_view', saved per person) says field.
+// The view choice is a display preference and never a permission (TD-101): the server decides every read.
+const VIEW_KEY = 'board_view', VIEW_LS = 'fl_board_view_v1';
+let VIEW;                 // undefined = not read yet (then this person's browser copy); null = nothing saved
+let viewSeq = 0;
+function viewClean(v){ return v && typeof v === 'object' && v.v === 1 && (v.mode === 'field' || v.mode === 'full') ? { v:1, mode:v.mode } : null; }
+function boardViewMode(){
+  let v = VIEW;
+  if (v === undefined){ try { v = viewClean(window.FLState && FLState.local ? FLState.local(VIEW_LS) : null); } catch(e){ v = null; } }
+  return v ? v.mode : 'full';
+}
+function fieldHomeOn(){ return STATE.role === 'field' || (STATE.role === 'member' && boardViewMode() === 'field'); }
+function loadBoardView(){
+  if (!(window.FLState && FLState.load)) return Promise.resolve(null);
+  const seq = ++viewSeq;
+  return FLState.load(VIEW_KEY, VIEW_LS).then(r => {
+    if (seq !== viewSeq || !r) return r;
+    const before = fieldHomeOn();
+    VIEW = (r.source === 'server' || r.source === 'local') ? viewClean(r.value) : null;
+    if (fieldHomeOn() !== before && STATE.registry && $('home')) refreshBoard();
+    return r;
+  }).catch(() => null);
+}
+function setBoardView(mode){
+  ++viewSeq;                                         // a read asked before this choice never lands over it
+  VIEW = { v:1, mode: mode === 'field' ? 'field' : 'full' };
+  if (fieldHomeOn()) STATE.fieldAsked = false;       // read the field sections afresh on the way in
+  refreshBoard();
+  if (!fieldHomeOn()) fetchAll({ keepCards:true });
+  if (!(window.FLState && FLState.saveNow)) return Promise.resolve({ ok:false });
+  return FLState.saveNow(VIEW_KEY, VIEW_LS, VIEW).catch(() => ({ ok:false }));
+}
+
+const FIELD_SECTIONS = {
+  wo:    { title:'Open work orders',     tile:'maintenance', noun:'work orders',   empty:'No open work orders.' },
+  punch: { title:'Open punch tasks',     tile:'punch-list',  noun:'punch tasks',   empty:'Nothing open on the punch list.' },
+  cal:   { title:'Today’s appointments', tile:'calendar',    noun:'appointments',  empty:'Nothing on the calendar today.' },
+  tt:    { title:'Text TARS',            tile:null,          noun:'Text-TARS line', empty:'' }
+};
+const WO_OPEN = { open:'open', in_progress:'in progress', awaiting_vendor:'waiting on a vendor' };   // src/models/work_order.py:26
+const FIELD_ROWS_MAX = 8;
+STATE.field = { wo:{ status:'pending' }, punch:{ status:'pending' }, cal:{ status:'pending' }, tt:{ status:'pending' } };
+STATE.fieldAsked = false;
+let fieldSeq = 0;
+function fieldAnswer(r){
+  if (r && r.ok) return { status:'ok', data:r.data };
+  const st = r ? r.status : 0;
+  const detail = r && r.data && typeof r.data.detail === 'string' ? r.data.detail : '';
+  if ((!st && !boardSignedIn()) || st === 401) return { status:'signed_out' };
+  if (st === 403) return { status:'refused' };
+  if (st === 503 && /database update|not been applied|needs_update/i.test(detail)) return { status:'not_set_up' };
+  if (st === 404) return { status:'missing' };
+  return { status:'down' };
+}
+function loadFieldHome(){
+  const seq = ++fieldSeq;
+  STATE.fieldAsked = true;
+  const today = isoDay();
+  const reads = {
+    wo:    () => (window.flWorkOrders && flWorkOrders.listX) ? flWorkOrders.listX() : null,
+    punch: () => (window.flPunchTasks && flPunchTasks.list) ? flPunchTasks.list({ status:'open' }) : null,
+    cal:   () => (window.flCalendar && flCalendar.events) ? flCalendar.events() : null,
+    tt:    () => (window.flConnections && flConnections.status) ? flConnections.status() : null
+  };
+  Object.keys(reads).forEach(k => {
+    if (!boardSignedIn()){ STATE.field[k] = { status:'signed_out' }; return; }
+    let p = null;
+    try { p = reads[k](); } catch(e){ p = null; }
+    if (!p){ STATE.field[k] = { status:'not_loaded' }; return; }
+    if (!STATE.field[k] || STATE.field[k].status !== 'ok') STATE.field[k] = { status:'pending' };
+    Promise.resolve(p).then(r => r, () => ({ ok:false, status:0, data:null })).then(r => {
+      if (seq !== fieldSeq) return;                  // an older read never lands over a newer one
+      STATE.field[k] = fieldAnswer(r);
+      STATE.field[k].today = today;
+      paintFieldSection(k);
+    });
+  });
+  ['wo', 'punch', 'cal', 'tt'].forEach(paintFieldSection);
+}
+function fieldWords(k, status){
+  const n = FIELD_SECTIONS[k].noun;
+  if (status === 'pending') return 'Checking…';
+  if (status === 'signed_out') return 'Sign in to see your ' + n + '.';
+  if (status === 'refused') return 'Your ' + n + (k === 'tt' ? ' isn’t' : ' aren’t') + ' shared with this sign-in.';
+  if (status === 'not_set_up') return 'Your ' + n + ' need' + (k === 'tt' ? 's' : '') + ' a database update that hasn’t been applied yet.';
+  if (status === 'missing') return 'Your ' + n + (k === 'tt' ? ' isn’t' : ' aren’t') + ' available on this server yet.';
+  if (status === 'not_loaded') return 'Your ' + n + ' can’t be read on this page.';
+  return 'Couldn’t read your ' + n + ' just now.';
+}
+function woSummary(w){
+  const d = (w && w.details && typeof w.details === 'object') ? w.details : {};
+  const s = typeof d.summary === 'string' && d.summary.trim() ? d.summary : (typeof d.issue === 'string' && d.issue.trim() ? d.issue : '');
+  return s || '(no summary)';
+}
+function localDay(iso){
+  if (typeof iso !== 'string') return null;
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? null : isoDay(d);
+}
+function fieldRows(k, data, today){
+  const rows = Array.isArray(data) ? data : [];
+  if (k === 'wo'){
+    return rows.filter(w => w && WO_OPEN[w.status]).map(w => ({ t: woSummary(w),
+      s: [WO_OPEN[w.status], w.priority ? w.priority + ' priority' : '', dayOf(w.due || w.due_date) ? 'due ' + niceDay(w.due || w.due_date) : ''].filter(Boolean).join(' · ') }));   // WorkOrder's field is `due`
+  }
+  if (k === 'punch'){
+    const open = rows.filter(t => t && t.status !== 'done');
+    const sorted = (window.flPunchTasks && flPunchTasks.group) ? flPunchTasks.group(open, today).open : open;
+    return sorted.map(t => ({ t: (typeof t.title === 'string' && t.title) || '(no title)',
+      s: [dayOf(t.due_date) ? (dayOf(t.due_date) < today ? 'overdue · was due ' : 'due ') + niceDay(t.due_date) : '', t.priority ? t.priority + ' priority' : ''].filter(Boolean).join(' · '),
+      warn: !!(dayOf(t.due_date) && dayOf(t.due_date) < today) }));
+  }
+  if (k === 'cal'){
+    return rows.filter(e => e && !e.cancelled && localDay(e.start_at) === today)
+      .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)))
+      .map(e => { const d = new Date(e.start_at);
+        return { t: (typeof e.summary === 'string' && e.summary) || 'An appointment with no title',
+          s: [d.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit' }), typeof e.location === 'string' ? e.location : ''].filter(Boolean).join(' · ') }; });
+  }
+  return [];
+}
+// The Text-TARS card only says whether the account's line is on (GET /api/connections/status). It sends nothing.
+function textTarsWords(d){
+  const t = d && d.text_tars;
+  if (!t || t.available === false) return 'Whether your account’s Text-TARS line is on can’t be checked for this sign-in.';
+  if (!t.entitled) return 'Text TARS isn’t on your account’s plan, so the line is off.';
+  if (!t.configured) return 'Text TARS is on your account’s plan, but its number isn’t set up yet, so the line is off.';
+  return 'Your account’s Text-TARS line is on. Text it from your phone.';
+}
+function fieldSectionInner(k){
+  const sec = FIELD_SECTIONS[k], st = STATE.field[k] || { status:'pending' };
+  let body;
+  if (st.status !== 'ok') body = '<div class="note field-words" data-state="'+esc(st.status)+'">'+esc(fieldWords(k, st.status))+'</div>';
+  else if (k === 'tt') body = '<div class="note field-words" data-state="ok">'+esc(textTarsWords(st.data))+'</div><div class="small muted">Nothing is sent from this card.</div>';
+  else {
+    const rows = fieldRows(k, st.data, st.today || isoDay());
+    if (!rows.length) body = '<div class="note field-words" data-state="empty">'+esc(sec.empty)+'</div>';
+    else body = rows.slice(0, FIELD_ROWS_MAX).map(r => '<button type="button" class="field-row" data-field-open="'+esc(sec.tile)+'" style="display:block;width:100%;text-align:left;margin:4px 0;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#2a3446);background:var(--surf2,#1a1d27);color:inherit;font:inherit;cursor:pointer">'+
+      '<div style="font-weight:700">'+esc(r.t)+'</div>'+(r.s ? '<div class="small" style="'+(r.warn ? 'color:var(--red,#f87171)' : 'color:var(--mut,#9aa3b2)')+'">'+esc(r.s)+'</div>' : '')+'</button>').join('')+
+      (rows.length > FIELD_ROWS_MAX ? '<button type="button" class="field-more" data-field-open="'+esc(sec.tile)+'">and '+(rows.length - FIELD_ROWS_MAX)+' more — open the tile</button>' : '');
+  }
+  const open = sec.tile ? '<button type="button" class="btn sm" data-field-open="'+esc(sec.tile)+'" style="margin-left:auto">Open</button>' : '';
+  return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="font-size:14px;font-weight:800">'+esc(sec.title)+'</span>'+open+'</div>'+body;
+}
+function paintFieldSection(k){ const el = $('field-' + k); if (el) el.innerHTML = fieldSectionInner(k); }
+function renderFieldHome(){
+  const back = STATE.role === 'member'
+    ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button type="button" class="btn sm" id="board-view-full">Full board</button></div>' : '';
+  const sty = 'border:1.5px solid var(--line,#2a3446);border-radius:12px;padding:12px 16px;margin-bottom:12px';
+  $('home').innerHTML = '<div class="field-home" id="field-home">'+back+
+    '<div class="mkt-intro">Today’s work — tap a row to open it.</div>'+
+    ['wo', 'punch', 'cal', 'tt'].map(k => '<section class="field-sec'+(k === 'tt' ? ' field-tt' : '')+'" id="field-'+k+'" data-field="'+k+'" style="'+sty+'">'+fieldSectionInner(k)+'</section>').join('')+
+    '</div>';
+  if (!STATE.fieldAsked) loadFieldHome();
+}
+document.addEventListener('click', e => {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t) return;
+  const open = t.closest('[data-field-open]');
+  if (open){ e.preventDefault(); openLayer(open.getAttribute('data-field-open')); return; }
+  if (t.closest('#board-view-field')){ e.preventDefault(); setBoardView('field'); return; }
+  if (t.closest('#board-view-full')){ e.preventDefault(); setBoardView('full'); }
+});
+
+// ── the approval badge (W3-08's inbox) ──
+// The count only: the server decides whose drafts a person sees (an owner the account's queue, anyone else their own,
+// ai_actions.py list_pending), so the badge never says who may approve. Hidden at 0, signed out, or when the inbox's
+// script is not on the page; a refused or failed read shows no number rather than an old one.
+let apprSeq = 0;
+STATE.approvals = { total:0, by_employee:{} };
+function readApprovals(){
+  const A = window.flApprovals;
+  if (typeof A.summary === 'function') return Promise.resolve(A.summary());
+  if (typeof A.load === 'function') return Promise.resolve(A.load()).then(r => {
+    const good = !!(r && (r.state === 'ok' || r.state === 'partial'));
+    const c = (r && r.counts) || {};
+    return { ok: good, status: good ? 200 : 0, total: good ? c.total : 0, ai: c.ai, calendar: c.calendar, by_employee: good ? c.byEmployee : {} };
+  });
+  if (typeof A.count === 'function') return Promise.resolve(A.count()).then(r => {
+    const good = !!(r && (r.state === 'ok' || r.state === 'partial'));
+    return { ok: good, status: good ? 200 : 0, total: good ? r.total : 0, by_employee: {} };
+  });
+  return Promise.resolve({ ok:false, status:0, total:0, by_employee:{} });
+}
+function loadApprovals(){
+  const seq = ++apprSeq;
+  if (!(window.flApprovals && boardSignedIn())){ STATE.approvals = { total:0, by_employee:{} }; paintApprovals(); return Promise.resolve(null); }
+  return readApprovals().then(r => r, () => null).then(r => {
+    if (seq !== apprSeq) return null;
+    const good = !!(r && r.ok);
+    const total = good && cNum(r.total) && r.total > 0 ? Math.floor(r.total) : 0;
+    const by = {};
+    if (good && r.by_employee && typeof r.by_employee === 'object')
+      Object.keys(r.by_employee).forEach(k => { const n = r.by_employee[k]; if (/^[a-z]{2,12}$/.test(k) && cNum(n) && n > 0) by[k] = Math.floor(n); });
+    STATE.approvals = { total: total, by_employee: by };
+    paintApprovals();
+    return r;
+  });
+}
+function approvalsShown(){ return !!window.flApprovals && boardSignedIn() && STATE.approvals.total > 0; }
+function paintApprovals(){
+  const show = approvalsShown(), a = STATE.approvals;
+  const b = $('approvals-btn');
+  if (b){
+    b.hidden = !show; b.style.display = show ? '' : 'none';
+    b.textContent = show ? a.total + ' to review' : '';
+    b.setAttribute('aria-label', show ? a.total + ' AI proposals waiting for review — open the approval inbox' : 'Approval inbox');
+  }
+  const tb = $('appr-tile-employees');
+  if (tb){ tb.textContent = show ? a.total + ' to review' : ''; tb.style.display = show ? '' : 'none'; }
+  document.querySelectorAll('[data-appr-emp]').forEach(el => {
+    const n = show ? (a.by_employee[el.getAttribute('data-appr-emp')] || 0) : 0;
+    el.textContent = n ? n + ' to review' : '';
+    el.style.display = n ? '' : 'none';
+  });
+}
+function openApprovals(){
+  const A = window.flApprovals;
+  if (A && typeof A.open === 'function'){ try { A.open(); } catch(e){} return; }
+  openLayer('employees', { hash:'#approvals' });
+}
+
 /* ── entitlement: the registry flag only (wave 1 integration, W1-13) ──
    A grant saved in this browser ('tcc_entitlements', written by older Plans & Billing builds) no longer turns a layer
    on: paid layers come from the registry, later from GET /api/entitlements. Any leftover copy is removed on load. */
@@ -900,7 +1217,7 @@ function mountDrillIdentity(){
   const panel = $('panel'); if (!panel) return;
   let bar = $('drill-id');
   if (!bar){ bar = document.createElement('div'); bar.id = 'drill-id'; bar.className = 'idbar'; panel.insertBefore(bar, panel.firstChild); }
-  const h = '<span>'+identityHtml()+'</span>'+
+  const h = '<span>'+identityHtml()+'</span>'+securityBtn()+
     '<button type="button" class="vb-signout" data-id-act="signout">sign out</button>';
   if (bar.innerHTML !== h) bar.innerHTML = h;
 }
@@ -928,7 +1245,15 @@ document.addEventListener('click', e => {
   if (!b) return;
   if (b.getAttribute('data-id-act') === 'signout') signOutEverywhere();
   else if (b.getAttribute('data-id-act') === 'signin') requestSignIn();
+  else if (b.getAttribute('data-id-act') === 'security' && hasSecurity()) { try { flAuth.openSecurity(); } catch(err){} }
 });
+// W3-11's Account page (change password, sign out everywhere, two-step sign-in): offered only when fl-auth.js has it,
+// and only to a live sign-in. W3-11 never edits this file; the board feature-detects it.
+function hasSecurity(){ return !!(window.flAuth && typeof flAuth.openSecurity === 'function'); }
+function securityBtn(){
+  const live = !!(window.flApi && flApi.authed && flApi.authed());
+  return hasSecurity() && live ? '<button type="button" class="vb-signout" data-id-act="security">security</button>' : '';
+}
 // Phase 2 (+ polish) — setup entry. Shows until setup is COMPLETE (not merely explored), so
 // "explore on my own" is never a one-way door: a persistent path back to setup always remains.
 // First run = the prominent flashing CTA on the locked board; after exploring = a compact resume bar.
@@ -1007,13 +1332,16 @@ function renderChrome(){
     '<div class="vb-meta"><b>'+dateStr+'</b><span>'+timeOfDay()+(u.name && u.name!==roleLabel ? ' · '+esc(u.name) : '')+' · '+esc(roleLabel)+scopeStr+'</span></div>'+
     '<div class="vb-status">'+
       '<span class="live" id="live-wrap"><span class="pulse"></span> <span id="live-label">Live</span></span>'+
+      '<button class="aibtn" id="approvals-btn" type="button" hidden style="display:none"></button>'+   // W3-10: "N to review" (paintApprovals)
       '<button class="aibtn" id="refresh-btn" type="button">↻ REFRESH</button>'+
     '</div>';
+  $('approvals-btn').onclick = openApprovals;
+  paintApprovals();
   // who is signed in + the way out: one right-aligned line above the ribbon — the page's top-right corner at any
   // width (inside the ribbon it wrapped to a second row). "sign out" moved here from the ribbon with its id.
   let top = $('top-id');
   if (!top){ top = document.createElement('div'); top.id = 'top-id'; top.className = 'idbar'; $('verbar').parentNode.insertBefore(top, $('verbar')); }
-  top.innerHTML = '<span id="vb-id">'+identityHtml()+'</span>'+
+  top.innerHTML = '<span id="vb-id">'+identityHtml()+'</span>'+securityBtn()+
     '<button type="button" id="signout-btn" class="vb-signout">sign out</button>';
   $('signout-btn').onclick = signOutEverywhere;
   $('refresh-btn').onclick = forceRefresh;   // this ribbon is redrawn on every board refresh; a redrawn button had no handler
@@ -1023,7 +1351,7 @@ function renderChrome(){
   // global TARS button — pinned at top; hidden for the scoped Field role
   const g = STATE.tenant.global_agent || {};
   const tarsBtn = $('tars-btn');
-  if (STATE.role === 'field'){
+  if (fieldHomeOn()){                        // the field home has no TARS button (W3-10: a member's field view too)
     tarsBtn.style.display = 'none';
   } else {
     tarsBtn.style.display = '';
@@ -1204,9 +1532,31 @@ function renderLoginGate(opts){
     const res = await flAuth.signIn(email, pass);
     btn.disabled=false; btn.textContent='Sign in';
     if(res && res.error){ err.style.display='block'; err.textContent=res.error; return; }
-    Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'default',   // no role: the server's (/api/me)
-      contact: email, supabase: true, at: new Date().toISOString() });
-    done();
+    const finish = () => {
+      Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'default',   // no role: the server's (/api/me)
+        contact: email, supabase: true, at: new Date().toISOString() });
+      done();
+    };
+    if (mfaStep(res, err, btn, finish)) return;   // W3-11: a two-step code first; the session is written only after it
+    finish();
+  }
+  // W3-11 hook. When the sign-in answers {mfa_required:true}, the board's record is written (and the app started) only
+  // once flAuth.mountMfaChallenge says the code was accepted (onDone). Without that hook the sign-in is not finished here:
+  // it is said plainly, and nothing is written. Any other answer: false, and today's path runs unchanged.
+  function mfaStep(res, err, btn, finish){
+    if (!(res && res.mfa_required === true)) return false;
+    if (window.flAuth && typeof flAuth.mountMfaChallenge === 'function'){
+      if (btn) btn.disabled = true;
+      flAuth.mountMfaChallenge(el.querySelector('#gate-form-host') || el, {
+        onDone: () => { if (btn) btn.disabled = false; finish(); },
+        onCancel: () => { if (btn) btn.disabled = false; err.style.display='block'; err.style.color='var(--red)';
+          err.textContent='Two-step sign-in was cancelled — you’re not signed in.'; }
+      });
+      return true;
+    }
+    err.style.display='block'; err.style.color='var(--red)';
+    err.textContent='This account asks for a two-step code, and this page can’t ask for it yet. You’re not signed in.';
+    return true;
   }
   const signinBtn = el.querySelector('#gate-signin');
   signinBtn.onclick = real ? realSignIn : () => {
@@ -1261,9 +1611,13 @@ function renderLoginGate(opts){
       const s = await flAuth.signIn(email, pass);   // normal JWT path; no token minted client-side
       btn.disabled=false; btn.textContent='Create account & sign in';
       if(s && s.error){ err.style.display='block'; err.textContent='Account created — sign-in failed: '+s.error+'. Try Sign in.'; return; }
-      Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'default',   // no role: the server's (/api/me)
-        contact: email, supabase:true, at:new Date().toISOString() });
-      done();   // lands in their own empty workspace — create your first entity next
+      const finish = () => {
+        Auth.signIn({ name: email.split('@')[0], tenant: STATE.tenant.tenant_id||'default',   // no role: the server's (/api/me)
+          contact: email, supabase:true, at:new Date().toISOString() });
+        done();   // lands in their own empty workspace — create your first entity next
+      };
+      if (mfaStep(s, err, btn, finish)) return;
+      finish();
       return;
     }
     btn.disabled=false; btn.textContent='Create account & sign in';
@@ -1316,41 +1670,75 @@ const GROUP_STYLE = {
 };
 function collapsedSet(){ try { return new Set(JSON.parse(localStorage.getItem('tcc_collapsed')||'[]')); } catch(e){ return new Set(); } }
 
-/* ── source connection chips (per-group; GREEN = connected/live, RED = not connected) ──
-   The chips sit on the header of the group whose tiles the source actually feeds:
-   MARKET → REV/CEN/FRED/DEALCHECK · OVERVIEW → FL (Capital Rules + System). */
-function srcConnected(tag){
-  switch(tag){
-    case 'FL':        return STATE.status.fl === 'ok' || STATE.status.fl === 'refused';   // FL ledger API answered (a refusal is an answer)
-    case 'REV':       return !!STATE.data.reventure;      // Reventure snapshot present
-    case 'CEN':       return !!STATE.data.census;         // Census snapshot present
-    case 'FRED':      return !!STATE.data.fred;           // FRED snapshot present
-    case 'DEALCHECK': return !!STATE.data.dealcheck;      // DealCheck snapshot present
-    default:          return false;
-  }
-}
+/* ── source chips (per group, W3-10) ──
+   The chips sit on the header of the group whose tiles the source feeds: MARKET → FRED/CEN/REV (and DEALCHECK while a
+   layer still names it) · OVERVIEW → FL (Capital Rules + System). Each chip says how its figures stand — live, stale, a
+   snapshot, no figure yet, or not available to this sign-in — and opens a small panel that explains where the figures
+   come from. Nothing here sends anyone to a vendor's sign-up page or to a raw API address: the host keeps the market
+   feeds (FL_SYSTEM_REQUIREMENTS_MANIFEST.md), and there is nothing for an owner to connect. */
 function groupSrcTags(grpId){
   const tags = [];
   layersInGroup(grpId).forEach(l => { if (l.source_tag && !tags.includes(l.source_tag)) tags.push(l.source_tag); });
   if (grpId === 'overview' && !tags.includes('FL')) tags.unshift('FL');   // FL feeds Capital Rules + System
+  // a drawn market figure is credited to the source it came from (a Census figure on a REV tile shows a CEN chip)
+  const H = HM();
+  if (grpId === 'market' && H && H.cardTags) H.cardTags(srcCtx()).forEach(t => { if (!tags.includes(t)) tags.push(t); });
   return tags;
 }
-// Where each source goes to (re)connect — so if a feed drops, the chip is the way back in.
-const SRC_CONNECT = {
-  FL:'https://api.foundationlayerhq.com/api/dashboard/scoped',
-  FRED:'https://fredaccount.stlouisfed.org/apikeys',
-  REV:'https://www.reventure.app/',
-  CEN:'https://api.census.gov/data/key_signup.html',
-  DEALCHECK:'https://app.dealcheck.io/'
+function srcCtx(){ return { layers: layersInGroup('market'), market: STATE.market, snaps: marketSnaps(), area: STATE.area, flStatus: STATE.status.fl }; }
+// 'live' | 'stale' | 'snapshot' | 'none' | 'off' | 'checking'
+function srcState(tag){
+  const H = HM();
+  if (H) return H.srcState(tag, srcCtx());
+  if (tag === 'FL') return (STATE.status.fl === 'ok' || STATE.status.fl === 'refused') ? 'live' : STATE.status.fl === 'down' ? 'off' : 'checking';
+  return 'off';
+}
+const SRC_CHIP_WORDS = { live:'live', stale:'stale — the newest figure is old', snapshot:'snapshot — saved figures with their date',
+  none:'no figure yet', off:'not available for this sign-in right now', checking:'checking…' };
+const SRC_CHIP_STYLE = {
+  stale:'background:var(--yellowbg);color:var(--yellow);border:1px solid var(--yellowln)',
+  snapshot:'background:var(--yellowbg);color:var(--yellow);border:1px solid var(--yellowln)',
+  none:'background:var(--surf2);color:var(--mut);border:1px solid var(--line)',
+  checking:'background:var(--surf2);color:var(--mut);border:1px solid var(--line)'
 };
 function srcChip(tag){
-  const on = srcConnected(tag);
-  const url = SRC_CONNECT[tag] || '#';
-  return '<a class="srcpill conn-'+(on?'on':'off')+'" href="'+url+'" target="_blank" rel="noopener" '+
-    'title="'+(on?'Connected · live — open '+esc(tag)+' ↗':'Not connected — open '+esc(tag)+' to connect ↗')+'" '+
-    'onclick="event.stopPropagation()"><span class="cdot"></span>'+esc(tag)+' ↗</a>';
+  const st = srcState(tag);
+  const words = tag === 'DEALCHECK' ? 'not connected — DealCheck import is not built' : (SRC_CHIP_WORDS[st] || '');
+  const base = st === 'live' ? ' conn-on' : st === 'off' ? ' conn-off' : '';
+  return '<button type="button" class="srcpill conn-'+esc(st)+base+'" data-srcinfo="'+esc(tag)+'" data-state="'+esc(st)+'" '+
+    'title="'+esc(tag+': '+words+' — tap for where this comes from')+'" aria-label="'+esc(tag+': '+words+'. Tap for where this comes from.')+'" '+
+    'style="cursor:pointer;font-family:inherit;'+(SRC_CHIP_STYLE[st] || '')+'"><span class="cdot"'+
+    (SRC_CHIP_STYLE[st] ? ' style="background:currentColor"' : '')+'></span>'+esc(tag)+'</button>';
 }
 function groupChipsInner(grpId){ return groupSrcTags(grpId).map(srcChip).join(''); }
+// The chip's panel: the source, the newest figure date, who keeps it up, and one way on.
+function srcInfoFor(tag){
+  const H = HM();
+  if (H) return H.srcInfo(tag, srcCtx());
+  return { tag, name: tag, state: srcState(tag), words: '', newest: '', keeper: '', open: tag === 'FL' ? 'system' : 'market-info-catalog',
+    openLabel: tag === 'FL' ? 'Open the System tile' : 'Open the Market catalog' };
+}
+function openSrcInfo(tag){
+  const info = srcInfoFor(tag);
+  const newest = tag === 'FL' || tag === 'DEALCHECK' ? '' :
+    '<div class="small" style="margin:6px 0"><b>Newest figure:</b> '+esc(info.newest || 'none yet')+'</div>';
+  showSetupModal(
+    '<div class="setup-modal-top"><span class="setup-modal-title">'+esc(info.name)+'</span>'+
+      '<button type="button" class="setup-x" data-act="close" aria-label="Close">✕</button></div>'+
+    '<div class="setup-sec"><div class="src-info-state" data-state="'+esc(info.state)+'" style="font-weight:700">'+esc(info.words)+'</div>'+newest+
+      '<div class="small muted src-info-keeper">'+esc(info.keeper)+'</div></div>'+
+    '<div class="setup-btns"><button type="button" class="btn primary" data-act="open" data-open="'+esc(info.open)+'">'+esc(info.openLabel)+'</button></div>');
+  const card = $('setup-modal-card');
+  card.querySelectorAll('[data-act=close]').forEach(b => { b.onclick = closeSetupModal; });
+  const go = card.querySelector('[data-act=open]');
+  if (go) go.onclick = () => { closeSetupModal(); openLayer(info.open); };
+}
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-srcinfo]') : null;
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  openSrcInfo(b.getAttribute('data-srcinfo'));
+});
 function refreshGroupChips(){
   document.querySelectorAll('[data-srcgrp]').forEach(el => {
     el.innerHTML = groupChipsInner(el.getAttribute('data-srcgrp'));
@@ -1527,12 +1915,14 @@ document.addEventListener('input', e => {
 });
 
 function renderHome(){
+  if (fieldHomeOn()){ renderFieldHome(); return; }   // W3-10: the single-purpose field home (demo Field role, or a member's own choice)
   const groups = STATE.registry.groups || [];
   const collapsed = collapsedSet();
   let html = '';
   if (STATE.newOperator) html += newOperatorCard();   // first-run: create form, never "read-only"
 
   html += accessNote();
+  html += memberAccessStrip();                        // W3-10: a member sees which companies their figures cover
   let firstCard = true;
   const locked = !boardUnlocked();      // Phase 2: locked until explored or setup-complete
   const LIVE_AREA = 'admin';            // only Administration is live until setup completes
@@ -1580,10 +1970,13 @@ function renderHome(){
     const emp = areaEmployee(grp.id);
     if (emp && !emp.always && !adminPartial && !isDemoAccount() && STATE.role !== 'member'){   // hiring is the owner's (server: owner-only)
       const h = areaHire(grp.id);
-      const st = h==='hire' ? '<span class="emp-on">🤝 '+esc(emp.name)+' hired</span>'
-               : h==='skip' ? '<span class="emp-off">'+esc(emp.name)+' · manual</span>'
-               :              '<span class="emp-q">'+esc(emp.name)+' available to hire</span>';
-      body = '<div class="area-emp">'+st+'<button type="button" class="area-emp-btn" data-setup-area="'+esc(grp.id)+'">⚙ Set up / employee</button></div>'+body;
+      // W3-10: who answers in this area, said plainly — a hired lead proposes and waits for your OK; otherwise TARS answers
+      const st = h==='hire' ? '<span class="emp-on">🤝 '+esc(emp.name)+' hired · proposes, you approve</span>'
+               : h==='skip' ? '<span class="emp-off">'+esc(emp.name)+' not hired (manual) — TARS answers for this area</span>'
+               :              '<span class="emp-q">'+esc(emp.name)+' not hired — TARS answers for this area</span>';
+      const ek = employeeKey(grp.id);
+      const appr = ek ? '<span class="appr-emp badge b-yellow" data-appr-emp="'+esc(ek)+'" style="display:none;margin-left:6px"></span>' : '';
+      body = '<div class="area-emp">'+st+appr+'<button type="button" class="area-emp-btn" data-setup-area="'+esc(grp.id)+'">⚙ Set up / employee</button></div>'+body;
     }
     const isCol = locked ? false : collapsed.has(grp.id);
     const styleAttr = gs.a ? ' style="--ga:'+gs.a+';--gabg:'+gs.bg+'"' : '';
@@ -1605,6 +1998,7 @@ function renderHome(){
   bindGroupHeaders();
   bindBrief();
   loadBriefEmail();
+  paintApprovals();
 }
 
 /* ── Daily Brief "EMAIL" section (Google connector) — AI-ranked important unread + threads
@@ -1827,7 +2221,9 @@ function artTile(l){
   const cls = 'art'+(l.featured?' feat':'')+(soon||add?' disabled':'')+(add?' add':'');
   const corner = soon ? '<span class="soon">SOON</span>' : add ? '<span class="soon">+ ADD</span>' : (l.tier?'<span class="L">'+esc(l.tier)+'</span>':'');
   const step = l.step ? '<span class="stepb">'+esc(l.step)+'</span>' : '';
-  return '<button type="button" class="'+cls+'" data-tile="'+esc(l.id)+'">'+corner+step+
+  // W3-10: the Employees card carries the approval count (filled by paintApprovals; hidden at 0)
+  const appr = l.id === 'employees' ? '<span class="badge b-yellow appr-tile" id="appr-tile-employees" style="display:none;margin-left:6px"></span>' : '';
+  return '<button type="button" class="'+cls+'" data-tile="'+esc(l.id)+'">'+corner+step+appr+
     '<div class="ico">'+esc(l.icon||'▫')+'</div>'+
     '<div class="nm">'+esc(l.title)+'</div>'+
     '<div class="ds">'+esc(l.desc||'')+'</div>'+
@@ -1853,7 +2249,9 @@ function renderMarketGroup(ls){
   // State + County/Parish cascade
   const picker = '<div class="pickrow">'+
     '<select class="picker" id="state-picker" aria-label="State"></select>'+
-    '<select class="picker" id="county-picker" aria-label="County or parish"></select></div>';
+    '<select class="picker" id="county-picker" aria-label="County or parish"></select></div>'+
+    '<div class="small muted" id="market-area-note" role="status" style="margin:-4px 2px 8px"></div>'+
+    '<div class="small" id="market-area-msg" role="status" style="margin:-4px 2px 8px;color:var(--red,#f87171)"></div>';
   // split market value tiles: first 4 in a grid4, remainder in grid2 (mirrors the visual target)
   const top = dataTiles.slice(0,4), rest = dataTiles.slice(4);
   let h = '<div class="mkt-intro">Your area at a glance — context, not chores. Tap any tile to see what it means.</div>' +
@@ -1875,48 +2273,146 @@ function renderMarketGroup(ls){
 }
 
 const STATE_NAMES = { TX:'Texas', LA:'Louisiana', OK:'Oklahoma', AR:'Arkansas', NM:'New Mexico', MS:'Mississippi' };
-function countyOptions(){
-  // union of counties present in BOTH market files, so every market tile has a value
-  const rev = STATE.data.reventure && STATE.data.reventure.counties || {};
-  const cen = STATE.data.census && STATE.data.census.counties || {};
-  const keys = Object.keys(rev).filter(k => cen[k]);
-  return keys.map(k => ({ key:k, label: (rev[k] && rev[k].label) || (cen[k] && cen[k].label) || k, state: (rev[k] && rev[k].state) || 'TX' }));
+// W3-10: the picker lists every Census-snapshot county (each carries its place code) plus any Reventure county, by the
+// Census name (shared/fl-home-market.js countyOptions). A county with no place code is listed; its API figures say so.
+function countyOptions(){ return HM() ? HM().countyOptions(STATE.data.census, STATE.data.reventure) : []; }
+function stateOptions(){
+  const out = [];
+  countyOptions().forEach(o => { if (o.state && out.indexOf(o.state) < 0) out.push(o.state); });
+  return out;
 }
-function stateOptions(){ const seen={}, out=[]; countyOptions().forEach(o=>{ if(!seen[o.state]){ seen[o.state]=1; out.push(o.state); } }); return out; }
+
+/* ── the picked county, per person (W3-10, ruling A-1: per person) ──
+   Saved through FLState under 'market_area' ({v:1, state, county, fips}; browser copy 'fl_market_area_v1'), so each
+   person's county follows them to another browser and two people sharing one browser keep their own. Order: the saved
+   choice, then the account's default (config/tenant.json market.default_county), then NO county — the national rates
+   still show and the local cards ask the person to pick. Nothing is picked for anyone on a guess. */
+const AREA_KEY = 'market_area', AREA_LS = 'fl_market_area_v1';
+let AREA;                 // undefined = not read yet (then this person's browser copy); null = nothing saved
+let areaSeq = 0;
+function HM(){ return window.FLHomeMarket || null; }
+function areaClean(v){ return HM() ? HM().areaOk(v) : null; }
+function savedArea(){
+  if (AREA !== undefined) return AREA;
+  let local = null;
+  try { local = (window.FLState && FLState.local) ? FLState.local(AREA_LS) : null; } catch(e){ local = null; }
+  return areaClean(local);
+}
+function currentArea(){
+  const saved = savedArea();
+  if (saved) return saved;
+  const def = STATE.tenant && STATE.tenant.market && STATE.tenant.market.default_county;
+  if (def){
+    const o = countyOptions().find(x => x.key === def);
+    if (o) return { v:1, state: o.state || null, county: o.key, fips: o.fips };
+  }
+  return null;
+}
+// STATE.area / STATE.county follow the current choice; returns the picked county or null.
+function syncArea(){
+  const a = currentArea();
+  STATE.area = a && a.county ? a : null;
+  STATE.county = STATE.area ? STATE.area.county : null;
+  return STATE.area;
+}
+function marketSnaps(){ return { reventure: STATE.data.reventure, census: STATE.data.census }; }
+function marketGeo(){ return STATE.area && STATE.area.fips ? STATE.area.fips : 'US'; }
+function areaChanged(){
+  syncArea();
+  if (STATE.registry && $('county-picker')) bindMarketPicker();
+  loadMarket();
+}
+// Read this person's saved county (startApp, and again after a sign-in that keeps the page).
+function loadMarketArea(){
+  if (!(window.FLState && FLState.load)) return Promise.resolve(null);
+  const seq = ++areaSeq;
+  return FLState.load(AREA_KEY, AREA_LS).then(r => {
+    if (seq !== areaSeq || !r) return r;
+    const before = JSON.stringify(currentArea());
+    AREA = (r.source === 'server' || r.source === 'local') ? areaClean(r.value) : null;
+    if (JSON.stringify(currentArea()) !== before) areaChanged();
+    return r;
+  }).catch(() => null);
+}
+// A picker change: shown at once, saved to this person's account, and the figures asked again for the new place.
+function setMarketArea(area){
+  ++areaSeq;                                         // a read asked before this change never lands over it
+  AREA = areaClean(area);
+  areaChanged();
+  if (!(window.FLState && FLState.saveNow)) return Promise.resolve({ ok:false });
+  return FLState.saveNow(AREA_KEY, AREA_LS, AREA).then(r => {
+    const m = $('market-area-msg');
+    if (m) m.textContent = (r && r.ok) ? '' : boardSignedIn()
+      ? 'Your county wasn’t saved to your account just now'+(r && r.status ? ' (the server answered '+r.status+')' : '')+' — it shows here until this page is reloaded.'
+      : 'Saved on this browser only — you’re not signed in, so it isn’t on your account.';
+    return r;
+  }, () => ({ ok:false }));
+}
+function countyKeyLabel(k){ return String(k || '').split(/[-_]/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
 
 function bindMarketPicker(){
   const ssel = $('state-picker'), csel = $('county-picker');
   if (!csel) return;
   const opts = countyOptions();
-  if (!opts.length){
+  const area = syncArea(), saved = currentArea();
+  const note = $('market-area-note');
+  if (!opts.length && !area){
     if (ssel){ ssel.innerHTML='<option>…</option>'; ssel.disabled=true; }
-    csel.innerHTML='<option>loading…</option>'; csel.disabled=true; return;
+    csel.innerHTML='<option>loading…</option>'; csel.disabled=true;
+    if (note) note.textContent = '';
+    return;
   }
   const states = stateOptions();
-  // default the State from the tenant's default county
-  if (!STATE.stateSel || !states.includes(STATE.stateSel)){
-    const defC = (STATE.tenant.market && STATE.tenant.market.default_county) || opts[0].key;
-    STATE.stateSel = (opts.find(o=>o.key===defC) || opts[0]).state;
-  }
+  if (saved && saved.state && states.indexOf(saved.state) < 0) states.push(saved.state);
+  const stSel = (saved && saved.state) || (states.length === 1 ? states[0] : '');
+  STATE.stateSel = stSel || null;
   if (ssel){
     ssel.disabled = false;
-    ssel.innerHTML = states.map(s => '<option value="'+esc(s)+'"'+(s===STATE.stateSel?' selected':'')+'>'+esc(STATE_NAMES[s]||s)+'</option>').join('');
-    ssel.onchange = () => {
-      STATE.stateSel = ssel.value;
-      const inSt = opts.filter(o=>o.state===STATE.stateSel);
-      STATE.county = inSt[0] ? inSt[0].key : null;
-      bindMarketPicker(); refreshDataTiles();
-    };
+    ssel.innerHTML = (stSel ? '' : '<option value="" selected>Pick a state</option>')+
+      states.map(s => '<option value="'+esc(s)+'"'+(s===stSel?' selected':'')+'>'+esc(STATE_NAMES[s]||s)+'</option>').join('');
+    ssel.onchange = () => { setMarketArea({ v:1, state: ssel.value || null, county: null, fips: null }); };   // no county is picked for her
   }
-  // counties for the selected state
-  const inState = opts.filter(o => o.state === STATE.stateSel);
-  if (!STATE.county || !inState.find(o=>o.key===STATE.county)){
-    const defC = (STATE.tenant.market && STATE.tenant.market.default_county);
-    STATE.county = (defC && inState.find(o=>o.key===defC)) ? defC : (inState[0] ? inState[0].key : null);
-  }
+  const inState = opts.filter(o => !stSel || !o.state || o.state === stSel);
+  const known = area ? opts.find(o => o.key === area.county) : null;
   csel.disabled = false;
-  csel.innerHTML = inState.map(o => '<option value="'+esc(o.key)+'"'+(o.key===STATE.county?' selected':'')+'>📍 '+esc(o.label)+'</option>').join('');
-  csel.onchange = () => { STATE.county = csel.value; refreshDataTiles(); };
+  csel.setAttribute('data-opts', String(opts.length));   // refreshDataTiles rebinds when the county list changes
+  csel.innerHTML = '<option value=""'+(area ? '' : ' selected')+'>Pick your county</option>'+
+    inState.map(o => '<option value="'+esc(o.key)+'"'+(area && o.key===area.county?' selected':'')+'>📍 '+esc(o.label)+'</option>').join('')+
+    (area && !known ? '<option value="'+esc(area.county)+'" selected>📍 '+esc(countyKeyLabel(area.county))+' (no market snapshot yet)</option>' : '');
+  csel.onchange = () => {
+    const k = csel.value;
+    if (!k){ setMarketArea({ v:1, state: stSel || null, county: null, fips: null }); return; }
+    const o = opts.find(x => x.key === k);
+    if (o) setMarketArea({ v:1, state: o.state || stSel || null, county: o.key, fips: o.fips });
+  };
+  if (note) note.textContent = !area ? 'Pick your county to see local figures. The national rates show either way.'
+    : !known ? 'No market snapshot for your area yet — its figures are asked for by its place code.'
+    : !area.fips ? 'This county has no place code yet, so its local figures can’t be asked for.' : '';
+}
+
+/* ── the market figures (W3-10): GET /api/market/indicators for the picked county's place code, or 'US' with no
+   county (the national rates still show). Each ask is numbered: an older answer arriving after a newer ask is dropped. */
+let marketSeq = 0;
+function loadMarket(){
+  syncArea();
+  const geo = marketGeo();
+  const seq = ++marketSeq;
+  const paint = () => { if (STATE.registry && $('home')) refreshDataTiles(); };
+  if (!HM() || !(window.flMarket && flMarket.indicators)){
+    STATE.market = { seq, geo, r:null, status:'down', byId:{}, why:'not_loaded' }; paint(); return Promise.resolve(null);
+  }
+  if (!boardSignedIn()){ STATE.market = { seq, geo, r:null, status:'signed_out', byId:{} }; paint(); return Promise.resolve(null); }
+  // the same place asked again (REFRESH): its figures stay up until the answer; a new place starts at "Checking…"
+  if (!(STATE.market && STATE.market.geo === geo && STATE.market.status === 'ok')){
+    STATE.market = { seq, geo, r:null, status:'pending', byId:{} }; paint();
+  }
+  return new Promise(res => res(flMarket.indicators(geo))).then(r => r, () => ({ ok:false, status:0, data:null })).then(r => {
+    if (seq !== marketSeq) return null;
+    const expired = !!(window.flApi && flApi.authExpired && flApi.authExpired());
+    STATE.market = Object.assign({ seq, r }, HM().marketFrom(r, geo, { authed: boardSignedIn(), expired }));
+    paint();
+    return r;
+  });
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -1930,18 +2426,28 @@ function refreshDataTiles(){
     el.innerHTML = renderTile(l);
   });
   // market picker may need (re)populating once data arrives
-  if (!$('county-picker') || $('county-picker').disabled) bindMarketPicker();
+  // …or when a snapshot landed after it was bound (a saved county binds it early, with an empty list)
+  const cp = $('county-picker');
+  if (!cp || cp.disabled || cp.getAttribute('data-opts') !== String(countyOptions().length)) bindMarketPicker();
   refreshGroupChips();   // repaint source connection chips as live data lands
   bindTileClicks();
 }
 
 function renderTile(l){
+  if (isMarketCard(l)) return tileMarketCard(l);   // W3-10: every market figure card, the gap included
   switch (l.data && l.data.type){
     case 'fl_api':   return l.data.source === 'portfolio' ? tilePortfolio(l) : tileCapitalRules(l);
-    case 'json_file':return tileJsonFile(l);
-    case 'computed': return l.data.source==='system_health' ? tileSystem(l) : tileGap(l);
+    case 'json_file':return l.id === 'portfolio' ? tilePortfolio(l) : tileGeneric(l);
+    case 'computed': return l.data.source==='system_health' ? tileSystem(l) : tileGeneric(l);
     default:         return tileGeneric(l);
   }
+}
+// A Market lasso tile backed by a market series (FLHomeMarket.MARKET_SERIES, or the layer's own data.series), or the gap.
+function isMarketCard(l){
+  if (!l || l.group !== 'market') return false;
+  const H = HM();
+  if (H) return !!H.seriesFor(l) || H.isGap(l);
+  return !!(l.data && (l.data.type === 'json_file' || l.data.source === 'vacancy_gap')) && l.id !== 'portfolio';
 }
 
 function badge(cls, txt){ return '<span class="badge '+cls+'">'+esc(txt)+'</span>'; }
@@ -2106,68 +2612,35 @@ function tileCapitalRules(l){
   return tileWrap(l, inner, !!l.drilldown);
 }
 
-/* JSON-FILE tiles: portfolio (DealCheck), market (Reventure/Census/FRED) */
-function tileJsonFile(l){
-  const sel = l.data.select;
-  // market county-keyed (Reventure / Census)
-  if (l.data.county_keyed){
-    const src = l.data.source.indexOf('REVENTURE')>-1 ? STATE.data.reventure
-             : l.data.source.indexOf('CENSUS')>-1   ? STATE.data.census : null;
-    return tileMarketValue(l, src);
-  }
-  // FRED (file absent for v1)
-  if (l.data.source.indexOf('FRED')>-1){
-    return tileMarketAbsent(l, 'FRED');
-  }
-  // Portfolio (DealCheck) — graceful awaiting
-  if (l.id === 'portfolio'){ return tilePortfolio(l); }
-  return tileGeneric(l);
-}
-
-// calm status pill (Version A): "In range" / "Just context" / "Healthy" etc.
+/* MARKET cards (W3-10) — the live market API first (GET /api/market/indicators, STATE.market), with its own date and
+   stale verdict. The committed snapshot (REVENTURE_LATEST.json / CENSUS_VACANCY_LATEST.json) is shown — labelled
+   "snapshot · <date>" with a stale verdict from the series' cadence — only for a series the API answered it has no
+   figure for. Every state without a figure says why in words; nothing is a bare number without a date. */
 function marketTag(l){
   if (!l.tag) return '';
   const tone = l.tag.tone || 'fyi';
   return '<span class="mtag t-'+esc(tone)+'"><span class="mtdot"></span>'+esc(l.tag.label)+'</span>';
 }
-
-function tileMarketValue(l, src){
-  const stag = l.source_tag || '';
-  const tagCls = {REV:'src-rev',CEN:'src-cen'}[stag]||'src-rev';
-  const head = '<div class="top"><span class="lbl">'+esc(l.title)+'</span><span class="srcpill '+tagCls+'">'+esc(stag)+'</span></div>';
-  if (!src || !src.counties || !STATE.county || !src.counties[STATE.county]){
-    // no figure, no verdict: the pill would otherwise sit next to "—" (PG12)
-    return tileWrap(l, head+'<div class="big muted">—</div><div class="mean">'+esc(l.plain||'awaiting snapshot')+'</div>', !!l.drilldown);
+function tileMarketCard(l){
+  const H = HM();
+  const gap = H ? H.isGap(l) : false;
+  const st = !H ? null : gap ? H.gapState(STATE.market, marketSnaps(), STATE.area) : H.cardState(l, STATE.market, marketSnaps(), STATE.area);
+  // the pill names where the drawn figure came from (a Census figure is CEN even on a REV tile); else the tile's tag
+  const stag = (st && (st.kind === 'api' || st.kind === 'snapshot') && st.tag) || l.source_tag || '';
+  const tagCls = { REV:'src-rev', CEN:'src-cen', FRED:'src-fred' }[stag] || 'src-rev';
+  const pill = stag ? '<span class="srcpill '+tagCls+'">'+esc(stag)+'</span>' : '';
+  const top = (extra) => '<div class="top"><span class="lbl">'+esc(l.title)+'</span>'+pill+(extra || '')+'</div>';
+  if (!H) return tileWrap(l, top()+'<div class="big muted">—</div><div class="mean mkt-words" data-mkt="not_loaded">'+esc('Market figures aren’t loaded on this page')+'</div>', !!l.drilldown);
+  if (st.kind === 'api' || st.kind === 'snapshot'){
+    const stale = st.stale ? ' '+badge('b-yellow', 'STALE') : '';
+    const asOf = '<div class="stamp mkt-asof" data-mkt="'+esc(st.kind)+'">'+esc(st.asOf + (st.label ? ' · ' + st.label : ''))+'</div>';
+    const suspect = st.suspect ? '<div class="sub mkt-suspect">check flagged — this figure failed one of its own checks</div>' : '';
+    return tileWrap(l, top(stale)+
+      '<div class="big"'+(gap ? ' style="color:var(--teal)"' : '')+'>'+esc(H.valueText(st))+'</div>'+asOf+suspect+
+      '<div class="mean">'+esc(l.plain || '')+'</div>'+marketTag(l), !!l.drilldown);
   }
-  const c = src.counties[STATE.county];
-  let val='—';
-  if (l.data.select==='cap_rate'){ val=pct(c.cap_rate&&c.cap_rate.value); }
-  else if (l.data.select==='vacancy_rate'){ val=pct(c.vacancy_rate&&c.vacancy_rate.value); }
-  else if (l.data.select==='rental_vacancy_rate_pct'){ val=pct(c.rental_vacancy_rate_pct); }
-  return tileWrap(l, head+'<div class="big">'+esc(val)+'</div><div class="mean">'+esc(l.plain||'')+'</div>'+marketTag(l), !!l.drilldown);
-}
-
-function tileMarketAbsent(l, tag){
-  const tagCls = {FRED:'src-fred'}[tag]||'src-fl';
-  return tileWrap(l,
-    '<div class="top"><span class="lbl">'+esc(l.title)+'</span><span class="srcpill '+tagCls+'">'+esc(tag)+'</span></div>'+
-    '<div class="big muted">—</div><div class="mean">'+esc(l.plain||'')+'</div>'+
-    '<span class="mtag t-connect"><span class="mtdot"></span>Tap to connect</span>', !!l.drilldown);
-}
-
-/* CENSUS vs REV GAP — computed */
-function tileGap(l){
-  const rev = STATE.data.reventure, cen = STATE.data.census, k = STATE.county;
-  const head = '<div class="top"><span class="lbl">'+esc(l.title)+'</span></div>';
-  if (!rev||!cen||!k||!rev.counties[k]||!cen.counties[k]){
-    return tileWrap(l, head+'<div class="big muted">—</div><div class="sub">awaiting snapshot</div>', !!l.drilldown);
-  }
-  const total = rev.counties[k].vacancy_rate && rev.counties[k].vacancy_rate.value;
-  const rental = cen.counties[k].rental_vacancy_rate_pct;
-  if (total==null||rental==null) return tileWrap(l, head+'<div class="big muted">—</div>', !!l.drilldown);
-  const gap = Math.round((total-rental)*10)/10;   // W2-04: total minus rental, the same as the drill-in
-  const sign = gap>0?'+':'';
-  return tileWrap(l, head+'<div class="big" style="color:var(--teal)">'+sign+gap+'pp</div><div class="mean">'+esc(l.plain||'seasonal stock')+'</div>'+marketTag(l), !!l.drilldown);
+  // no figure, no verdict: the calm tag would otherwise sit next to "—" (PG12)
+  return tileWrap(l, top()+'<div class="big muted">—</div><div class="mean mkt-words" data-mkt="'+esc(st.kind)+'">'+esc(st.words)+'</div>', !!l.drilldown);
 }
 
 /* PORTFOLIO — the account's own properties and portfolio facts (W2-41). Properties and doors come
@@ -2608,21 +3081,28 @@ function fetchAll(opts){
         STATE.data.fl=d; STATE.status.fl='ok'; try{localStorage.setItem(STATE.lastGoodKey, JSON.stringify({ts:d.generated_at}));}catch(e){} refreshDataTiles(); updLiveBar(); })
       .catch(()=>{ if (seq !== figuresSeq) return; STATE.status.fl='down'; refreshDataTiles(); updLiveBar(); });
   }
-  // committed snapshots (graceful absence)
+  // W3-10: the market figures come from the market API (GET /api/market/indicators); the board never fetches FRED or
+  // Census itself. The two committed snapshots stay as the labelled fallback (and the county list) for a series the API
+  // has no figure for yet. (No FRED file is ever produced: TD-136 — the national rates are the API's alone.)
+  loadMarket();
   loadSnapshot('./data/REVENTURE_LATEST.json',      d=>STATE.data.reventure=d);
   loadSnapshot('./data/CENSUS_VACANCY_LATEST.json', d=>STATE.data.census=d);
-  // DealCheck + FRED snapshots are produced by their scraper skills and committed to data/ when they
-  // first run — they're NOT in the repo yet. Fetching an absent optional snapshot logs an uncatchable
-  // "404" console error on every board load (loadSnapshot already .catches it, so the chips correctly
-  // show "not connected"); we just don't request it until it exists. Re-enable each line when its
-  // scraper commits data/DEALCHECK_PORTFOLIO.json / data/FRED_LATEST.json (chips flip to connected then).
+  // The DealCheck snapshot is produced by its scraper skill and committed to data/ when it first runs — it is NOT in
+  // the repo. Fetching an absent optional snapshot logs an uncatchable 404 on every board load, so it is not requested
+  // until it exists.
   if (window.FL_SNAPSHOTS_DEALCHECK) loadSnapshot('./data/DEALCHECK_PORTFOLIO.json', d=>STATE.data.dealcheck=d);
-  if (window.FL_SNAPSHOTS_FRED)      loadSnapshot('./data/FRED_LATEST.json',         d=>STATE.data.fred=d);
 }
 function loadSnapshot(url, set){
   fetch(url, {cache:'no-store'})
     .then(r=>{ if(!r.ok) throw 0; return r.json(); })
-    .then(d=>{ set(d); refreshDataTiles(); })
+    .then(d=>{
+      set(d);
+      // the county list grew: an account default may now resolve to a place code, which changes what is asked for
+      const geo = STATE.market && STATE.market.geo;
+      syncArea();
+      if (geo && geo !== marketGeo()) loadMarket();
+      refreshDataTiles();
+    })
     .catch(()=>{ /* absent → tiles already show graceful state */ });
 }
 
@@ -2654,14 +3134,20 @@ function bindTileClicks(){
   });
 }
 
-function openLayer(id){
-  if (id === 'employees') return openEmployeesManager();   // central Employees manager (modal, not a drill-in)
-  if (id === 'market-info-catalog') return openDrillURL('./layers/market-catalog/artifact/index.html','Information Tiles','➕');
+function openLayer(id, opts){
+  if (id === 'employees'){
+    // W3-10: the Employees drill-in (W3-08's layers/employees/, once the registry gives the entry its drilldown);
+    // until then the central Employees manager (modal). openEmployeesManager stays for TARS's "Hire or skip" chip.
+    const emp = layerById('employees');
+    if (emp && emp.drilldown) return openDrill(emp, opts);
+    return openEmployeesManager();
+  }
+  if (id === 'market-info-catalog' || id === 'market-catalog') return openDrillURL('./layers/market-catalog/artifact/index.html','Information Tiles','➕');
   const l = layerById(id); if (!l) return;
   if (l.kind === 'add') return openAddLayer();
   if (l.status_rules === 'soon') return openSoon(l);
   if (!l.drilldown) return;                         // glance-only tile (market/system)
-  openDrill(l);
+  openDrill(l, opts);
 }
 
 // open an arbitrary drill-in URL (used by the Market "Information Tiles" catalog)
@@ -2697,18 +3183,20 @@ function injectExplainThis(panel, l){
   bar.appendChild(b);
 }
 
-function openDrill(l){
+function openDrill(l, opts){
   const panel = $('panel');
   STATE.openLayer = l.id;
   let src = l.drilldown;
   // market-indicator explainer: pass the currently-selected county so it highlights yours
   if (src.indexOf('market-info') > -1 && STATE.county) src += (src.indexOf('?')>-1?'&':'?') + 'c=' + encodeURIComponent(STATE.county);
+  // a section of the page to land on (the approval badge opens Employees at #approvals)
+  if (opts && typeof opts.hash === 'string' && /^#[a-z0-9_-]{1,40}$/.test(opts.hash) && src.indexOf('#') < 0) src += opts.hash;
   panel.innerHTML = pbar(l) +
     '<iframe class="drillframe" id="drill-iframe" src="'+esc(src)+'" title="'+esc(l.title)+'" loading="lazy"></iframe>';
   // "Explain this" copilot affordance (routes to Learn & Coach), then the per-layer
   // employee chat (both core-rendered into the overlay chrome).
   injectExplainThis(panel, l);
-  if (window.Agents) Agents.injectLayerEmployee(panel, l);
+  if (window.Agents) Agents.injectLayerEmployee(panel, chipLayer(l));   // W3-10: TARS answers for a lead not hired
   // push any saved in-tile view edits once the drill-in loads
   const fr = $('drill-iframe');
   if (fr) fr.addEventListener('load', () => { if (window.Agents) Agents.pushViewConfig(l.id); });
@@ -2736,7 +3224,7 @@ function openAddLayer(){
   panel.innerHTML =
     '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="drill-back">← Back</button><div class="ptitle">➕ Add a layer</div></div></div>'+
     '<iframe class="drillframe" id="drill-iframe" src="'+esc(url)+'" title="Add a layer" loading="lazy"></iframe>';
-  if (window.Agents && pb) Agents.injectLayerEmployee(panel, pb);
+  if (window.Agents && pb) Agents.injectLayerEmployee(panel, chipLayer(pb));
   $('drill-back').onclick = closeDrill;
   showOverlay('ov');
 }
@@ -2799,7 +3287,9 @@ function wireGlobalControls(){
     syncSignIn();
   });
   // back on this tab (or restored from the browser's back/forward cache): what was granted meanwhile shows
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheckAccess(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ recheckAccess(); loadApprovals(); } });
+  // W3-08's inbox announces a decision (approve / turn down / confirm): the badge is read again, once
+  window.addEventListener('tcc:approvals-changed', () => { loadApprovals(); });
   window.addEventListener('pageshow', e => { if (e && e.persisted) recheckAccess(); });
   // offline: the banner follows the browser's own online/offline answer
   window.addEventListener('online', renderOfflineBanner);
@@ -2820,6 +3310,8 @@ function wireGlobalControls(){
     }
     // a tile's sign-in card asks for the sign-in form (same origin only — a tile of this site)
     if (d && d.type === 'tcc:signin:request') requestSignIn();
+    // the Employees drill-in (W3-08) decided a draft: the badge and the roster are read again
+    if (d && d.type === 'tcc:approvals-changed'){ loadApprovals(); loadEmployees(); }
     // cross-tile nav: a drill-in iframe asks the shell to open another tile
     // (front-end cross-reference only — artifacts post {type:'tcc:open-layer', layer:'<id>'})
     if (d && d.type === 'tcc:open-layer' && typeof d.layer === 'string') openLayer(d.layer);
@@ -2845,6 +3337,9 @@ function forceRefresh(){
   STATE.status.fl='pending'; refreshDataTiles();
   fetchAll();
   recheckAccess();
+  loadApprovals();
+  if (STATE.role === 'member') loadTeamMe();
+  if (fieldHomeOn()) loadFieldHome();
   setTimeout(()=>{ btn.textContent='↻ REFRESH'; btn.classList.remove('refreshing'); }, 900);
 }
 
@@ -2854,7 +3349,8 @@ else boot();
 
 /* expose a few internals for the agents module */
 window.TCC = { STATE, layerById, visibleLayers, fmtMoney, fmtTs, esc,
-  cardFigure, cardFigures: CARD_FIGURES, systemRollup, systemVerdict, portfolioFigures };
+  cardFigure, cardFigures: CARD_FIGURES, systemRollup, systemVerdict, portfolioFigures,
+  chipLayer, srcState, loadMarket, loadApprovals };
 
 /* Phase 3 dual-mode setup API — the TARS chips (agents.js) call THESE to execute setup AS THE
    SIGNED-IN USER (create entities, turn areas on, hire/skip employees, file to Document Navigator).
