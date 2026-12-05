@@ -172,16 +172,28 @@
     }).map(function (w) { return w.it; });
   }
   function countItems(items) {
-    var c = { ai: 0, calendar: 0, total: 0, byEmployee: {} };
+    // byEmployee counts everything waiting per employee; aiByEmployee only the AI drafts (the ones an
+    // un-hire turns down, since the server's un-hire cancels ai_pending_actions and not calendar drafts).
+    var c = { ai: 0, calendar: 0, total: 0, byEmployee: {}, aiByEmployee: {} };
     items.forEach(function (it) {
       if (it.source === 'ai') c.ai++; else c.calendar++;
       c.total++;
-      if (it.employee_key) c.byEmployee[it.employee_key] = (c.byEmployee[it.employee_key] || 0) + 1;
+      if (it.employee_key) {
+        c.byEmployee[it.employee_key] = (c.byEmployee[it.employee_key] || 0) + 1;
+        if (it.source === 'ai') c.aiByEmployee[it.employee_key] = (c.aiByEmployee[it.employee_key] || 0) + 1;
+      }
     });
     return c;
   }
 
   // ── outcome words (pure) ───────────────────────────────────────────────────
+  // A 409 means "someone already decided" only when the server says so (or says nothing). Other 409s
+  // (dates that cannot be read, Google not connected, a committer's duplicate) leave the draft waiting.
+  function decided409(res) {
+    if (!res || res.status !== 409) return false;
+    var said = detailOf(res);
+    return !said || /already decided|not approvable|not in an? \w+ state|in flight/i.test(said);
+  }
   var VERB = { approve: 'approve', reject: 'turn down', affirm: 'confirm', hire: 'change', read: 'read' };
   function errorWords(res, verb) {
     var st = res ? res.status : 0;
@@ -191,7 +203,11 @@
     if (st === 401) return 'Your sign-in ran out. Sign in again.';
     if (st === 403) return sentence(said) || ('You are not allowed to ' + v + ' this one.');
     if (st === 404) return 'That draft is gone. The list was refreshed.';
-    if (st === 409) return 'Someone already decided this one. The list was refreshed.';
+    if (st === 409) {
+      if (decided409(res)) return 'Someone already decided this one. The list was refreshed.';
+      if (/unparseable|inverted|cannot be committed/i.test(said)) return 'The times on this appointment cannot be read. Turn it down and ask again.';
+      return sentence(said) + ' Nothing was saved.';
+    }
     if (st === 422) return sentence(said) || 'The server did not accept that. Nothing was saved.';
     if (st === 503) {
       if (/calendar event creation is not enabled/i.test(said)) return 'Google Calendar writes are not turned on yet. Nothing was saved.';
@@ -352,6 +368,17 @@
     if (!item.rationale) return '';
     return '<div class="ap-why"><div class="small ap-why-h">The AI\'s reasoning, check it yourself</div><div class="small">' + esc(item.rationale) + '</div></div>';
   }
+  // Quinn's company dropdown lists only the companies this sign-in can read, and that list may be empty
+  // (not loaded yet, failed, or the draft's company is not in it). Without the draft's own company as an
+  // option, collect() would send entity_code null and the server would overwrite the draft's company.
+  function withDraftEntity(item, entities) {
+    var list = Array.isArray(entities) ? entities.slice() : [];
+    var code = item && item.args && item.args.entity_code;
+    if (typeof code === 'string' && code && !list.some(function (e) { return e && e.code === code; })) {
+      list.push({ code: code, name: 'The company on the draft' });
+    }
+    return list;
+  }
   function tileName(t) { return TILE_NAME[t] || words(t); }
   function cardBody(item, entities) {
     var id = item.id;
@@ -365,7 +392,7 @@
     if (item.tool === TOOL_ADMIN) {
       if (quinnReady()) {
         var html = '';
-        try { html = root.FLQuinn.card(item.raw, entities || []); } catch (e) { html = ''; }
+        try { html = root.FLQuinn.card(item.raw, withDraftEntity(item, entities)); } catch (e) { html = ''; }
         if (html) return '<div class="ap-quinn" data-apquinn="' + esc(id) + '">' + html + '</div>';
       }
       return fieldList(item) + reasoning(item) +
@@ -397,8 +424,12 @@
 
   function mount(host, opts) {
     opts = opts || {};
-    var state = { filter: NAMES[opts.employee] ? opts.employee : null, result: null, msg: '', msgCls: '', entities: opts.entities || [] };
+    var state = { filter: NAMES[opts.employee] ? opts.employee : null, result: null, msg: '', msgCls: '', entities: opts.entities || [], dirty: false };
     if (!host) return { reload: function () { return Promise.resolve(null); }, setFilter: function () {} };
+    // Anything typed or ticked on a card marks the inbox as edited, so a late redraw never wipes it.
+    function markDirty() { state.dirty = true; }
+    host.addEventListener('input', markDirty);
+    host.addEventListener('change', markDirty);
 
     function byKey(it) { return it.source + ':' + it.id; }
     function findItem(key) {
@@ -437,12 +468,13 @@
       } else {
         body = items.map(function (it) { return cardHtml(it, state.entities); }).join('');
       }
+      state.dirty = false;
       host.innerHTML = top + notes + filt + body +
         '<div class="small dim ap-foot">Nothing here happens until a person approves it. Turned down means nothing is saved.</div>';
       wire();
     }
 
-    function after(res, verb) {
+    function after(res, verb, b) {
       if (res.ok) {
         say(res.msg, 'ok');
         return reload().then(function (r) {
@@ -454,8 +486,10 @@
       }
       say(res.msg, 'err');
       if (res.status === 401) post({ type: 'tcc:signin:request' });
-      if (res.status === 404 || res.status === 409) return reload().then(function () { return res; });
-      render();
+      if (res.status === 404 || decided409(res)) return reload().then(function () { return res; });
+      // Any other refusal keeps the card as the person left it (typed edits, ticks, picks): only the
+      // status line changes, and the clicked button works again so they can fix it and retry.
+      if (b) b.disabled = false;
       return Promise.resolve(res);
     }
 
@@ -514,7 +548,7 @@
           var p = act === 'approve'
             ? approve(item, { edits: item.source === 'ai' ? genericEdits(cardEl, item) : null, acks: acksOf(cardEl) })
             : reject(item);
-          p.then(function (res) { return after(res, act); });
+          p.then(function (res) { return after(res, act, b); });
         });
       });
       // Quinn's own card (shared/quinn.js): its approve / reject / affirm buttons and check-offs
@@ -538,7 +572,7 @@
               say('Confirming…', 'muted');
               p = affirm(item, { kind: ks ? ks.value : null, entity_code: got.edits.entity_code, edits: got.edits });
             } else { b.disabled = false; return; }
-            p.then(function (res) { return after(res, act); });
+            p.then(function (res) { return after(res, act, b); });
           });
         });
       });
@@ -565,7 +599,11 @@
     if (!state.entities.length && root.flEntities && typeof root.flEntities.list === 'function' && signedIn()) {
       try {
         Promise.resolve(root.flEntities.list()).then(function (rows) {
-          if (Array.isArray(rows) && rows.length) { state.entities = rows; if (state.result) render(); }
+          if (Array.isArray(rows) && rows.length) {
+            state.entities = rows;
+            // redraw for the fuller company list only while nothing on the cards has been touched
+            if (state.result && !state.dirty) render();
+          }
         }, function () {});
       } catch (e) {}
     }

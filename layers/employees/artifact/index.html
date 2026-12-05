@@ -125,7 +125,9 @@
   function words(res, verb){ return AP ? AP.errorWords(res, verb) : 'Something went wrong. Nothing was saved.'; }
   function queryEmployee(){
     var m=/[?&]employee=([^&#]*)/.exec(String((window.location&&window.location.search)||''));
-    var k=m?decodeURIComponent(m[1]).toLowerCase():'';
+    var k='';
+    // a malformed link (?employee=%E0) shows everyone instead of stopping the page
+    if(m){ try{ k=decodeURIComponent(m[1]).toLowerCase(); }catch(e){ k=''; } }
     return KEYS.indexOf(k)>=0?k:null;
   }
   function nameOf(row){ return (row && typeof row.display==='string' && row.display) || (row && row.key) || 'This employee'; }
@@ -172,6 +174,7 @@
     box.innerHTML=ROSTER.map(staffRow).join('');
     wireStaff(box);
   }
+  function aiWaiting(key){ var m=COUNTS.aiByEmployee||{}; return m[key]||0; }
   function rowByKey(key){ return (ROSTER||[]).filter(function(r){ return r && r.key===key; })[0]||null; }
   function setBusy(on){ BUSY=on; document.querySelectorAll('#staff-list button').forEach(function(b){ b.disabled=!!on; }); }
   function afterHire(){
@@ -180,7 +183,8 @@
   }
   function hire(key, hired){
     var row=rowByKey(key); if(!row || BUSY) return;
-    var name=nameOf(row), n=(COUNTS.byEmployee&&COUNTS.byEmployee[key])||0;
+    // only AI drafts: the server's un-hire turns those down, never calendar drafts
+    var name=nameOf(row), n=aiWaiting(key);
     if(!hired && !window.confirm('Un-hiring '+name+' turns down the '+n+' drafts '+name+' has waiting. Continue?')) return;
     var setup=boardSetup();
     setBusy(true); say('staff-msg','muted', hired?('Hiring '+name+'…'):('Un-hiring '+name+'…'));
@@ -188,8 +192,23 @@
       // In the board: its own engine asks the server, so the board's flag and the server stay one.
       Promise.resolve(setup.hireArea(GROUP[key], hired?'hire':null)).then(function(r){
         setBusy(false);
-        say('staff-msg', r&&r.ok?'ok':'err', (r&&r.msg)||(r&&r.ok?'Done.':'Nothing was changed.'));
-        if(r&&r.ok) afterHire();
+        if(!(r&&r.ok)){ say('staff-msg','err', (r&&r.msg)||'Nothing was changed.'); return; }
+        say('staff-msg','muted', (r.msg||'')+' Checking with the server…');
+        // The board's answer does not carry what the server did, so re-read the roster and the inbox
+        // and report what actually changed there.
+        afterHire().then(function(){
+          var now=rowByKey(key);
+          if(!now || ROSTER_STATE!=='ok'){ say('staff-msg','err', (r.msg?r.msg+' ':'')+'Your AI staff could not be read just now, so this could not be checked.'); return; }
+          if(!!now.hired!==!!hired){
+            say('staff-msg','err', 'Nothing changed on the server: '+name+(now.hired?' is still hired.':' is still not hired.')+' Reload the board and try again.');
+            return;
+          }
+          if(hired) say('staff-msg','ok', name+' is hired on your account. Nothing is billed, billing for employees is not turned on.');
+          else {
+            var c=Math.max(0, n-aiWaiting(key));
+            say('staff-msg','ok', name+' is not hired now. '+(c===1?'1 waiting draft was turned down.':(c+' waiting drafts were turned down.')));
+          }
+        });
       }, function(){ setBusy(false); say('staff-msg','err','Nothing was changed.'); });
       return;
     }
@@ -258,11 +277,16 @@
     else if(!polRes.data.length) html+='<div class="small muted" style="margin-top:6px">No limits are set. Every proposal waits for a person either way.</div>';
     else html+='<div style="margin-top:6px">'+polRes.data.map(function(p){
       p=p||{};
-      var params=(p.params && typeof p.params==='object' && !Array.isArray(p.params))?p.params:{};
+      // the server's list sends params as JSON text (jsonb with no codec); one policy read sends an object
+      var raw=p.params;
+      if(typeof raw==='string'){ try{ raw=JSON.parse(raw); }catch(e){ raw=null; } }
+      var params=(raw && typeof raw==='object' && !Array.isArray(raw))?raw:{};
       var lines=Object.keys(params).map(function(k){ return '<li>'+esc(paramWords(k, params[k]))+'</li>'; }).join('');
       var lvl=p.level==='L2' ? 'Automatic (on paper)' : 'A person approves each one';
       return '<div class="l2-row"><div class="small"><b>'+esc(ACTION_WORDS[p.action_type]||plain(p.action_type)||'An action')+'</b> · '+esc(lvl)+'</div>'+
-        (p.level==='L2'?'<div class="small ap-warn">Set to automatic on paper, but nothing runs on its own because the master switch is off.</div>':'')+
+        (p.level==='L2'?'<div class="small ap-warn">'+esc(on
+          ? 'Set to automatic on paper, but automatic approval is not built, so a person still approves each one.'
+          : 'Set to automatic on paper, but nothing runs on its own because the master switch is off.')+'</div>':'')+
         (lines?'<ul>'+lines+'</ul>':'')+'</div>';
     }).join('')+'</div>';
     html+='<div class="small dim" style="margin-top:6px">These limits are shown here, not changed here.</div>';

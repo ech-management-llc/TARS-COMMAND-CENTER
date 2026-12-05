@@ -187,6 +187,13 @@ function server(opts) {
     eq(t.confirms, ['Un-hiring Reed turns down the 2 drafts Reed has waiting. Continue?'], 'the un-hire question carries the count');
     eq(posts(t.calls).length, 0, 'declining makes no call');
 
+    // the count is AI drafts only: the server's un-hire never turns down calendar drafts
+    s = server({ ai: [aiRow('a1', 'reed')], cal: [{ id: 'c1', status: 'pending', source: 'reed', target: 'fl', proposed: { summary: 'Walk-through' }, created_at: '2026-12-02T00:00:00Z' }] });
+    t = loadPage({ respond: s.respond, confirm: false }); await settle();
+    ok(/2 waiting/.test(text(t.doc.querySelector('[data-strow="reed"]'))), 'the row counts both waiting drafts');
+    t.doc.querySelector('[data-stunhire="reed"]').click(); await settle();
+    eq(t.confirms, ['Un-hiring Reed turns down the 1 drafts Reed has waiting. Continue?'], 'the un-hire question counts only the AI drafts it will turn down');
+
     s = server({ ai: [aiRow('a1', 'reed'), aiRow('a2', 'reed')], hire: () => ({ ok: true, status: 200, data: { key: 'reed', hired: false, cancelled_draft_ids: ['a1', 'a2'] } }) });
     t = loadPage({ respond: s.respond }); await settle();
     s.ai = []; s.emps = roster({ reed: { hired: false } });
@@ -203,6 +210,7 @@ function server(opts) {
       restartSetup: () => { asked.push(['restart']); return Promise.resolve({ ok: true, msg: 'Setup restarted.' }); } };
     s = server({ emps: roster({ reed: { hired: false } }) });
     t = loadPage({ respond: s.respond, setup }); await settle();
+    s.emps = roster();   // the board engine asked the server, which now has Reed hired
     ok(t.doc.querySelector('[data-stskip="reed"]') !== null, 'in the board, area leads get a Skip (do it by hand) button');
     ok(t.doc.querySelector('[data-stskip="tars"]') === null && t.doc.querySelector('[data-stskip="casey"]') === null, 'no Skip for always-on or unavailable employees');
     t.doc.querySelector('[data-sthire="reed"]').click(); await settle();
@@ -213,6 +221,23 @@ function server(opts) {
     eq(asked[1], ['financial', 'skip'], 'Skip asks the board engine for skip');
     t.doc.getElementById('restart-setup').click(); await settle();
     eq(asked[2], ['restart'], 'Restart setup goes through the board engine');
+
+    // embedded un-hire: the roster and inbox are re-read and what the server did is reported
+    const asked2 = [];
+    const setup2 = { hireArea: (g, v) => { asked2.push([g, v]); return Promise.resolve({ ok: true, msg: 'Reed is not hired on your account.' }); } };
+    s = server({ ai: [aiRow('a1', 'reed'), aiRow('a2', 'reed')] });
+    t = loadPage({ respond: s.respond, setup: setup2 }); await settle();
+    s.ai = []; s.emps = roster({ reed: { hired: false } });
+    t.doc.querySelector('[data-stunhire="reed"]').click(); await settle();
+    eq(asked2, [['portfolio', null]], 'embedded un-hire goes through the board engine');
+    eq(text(t.doc.getElementById('staff-msg')), 'Reed is not hired now. 2 waiting drafts were turned down.', 'and reports how many drafts were turned down, from the re-read');
+    // a stale board copy: ok with no words, and the server still has Reed hired
+    const setup3 = { hireArea: () => Promise.resolve({ ok: true, msg: '' }) };
+    s = server({ ai: [aiRow('a1', 'reed')] });
+    t = loadPage({ respond: s.respond, setup: setup3 }); await settle();
+    t.doc.querySelector('[data-stunhire="reed"]').click(); await settle();
+    ok(/Nothing changed on the server: Reed is still hired\./.test(text(t.doc.getElementById('staff-msg'))) && !/Done/.test(text(t.doc.getElementById('staff-msg'))), 'an ok that changed nothing on the server is not reported as done');
+    ok(t.doc.querySelector('[data-stunhire="reed"]') !== null, 'and the row still shows Reed hired');
     t = loadPage({ respond: server().respond, direct: true }); await settle();
     t.doc.getElementById('restart-setup').click(); await settle();
     ok(/Restart setup works from the board/.test(text(t.doc.getElementById('restart-msg'))), 'opened directly, Restart says where it works');
@@ -232,6 +257,15 @@ function server(opts) {
     t = loadPage({ respond: server({ status: { ok: true, status: 200, data: { switches: { l2_enabled: { on: true, declared: true } } } } }).respond }); await settle();
     box = text(t.doc.getElementById('l2-body'));
     ok(/The master switch reads on, but automatic approval is not built, so every proposal still waits for a person\./.test(box) && !/Automatic approval is off/.test(box), 'switch reading on: still waits for a person');
+    t = loadPage({ respond: server({ status: { ok: true, status: 200, data: { switches: { l2_enabled: { on: true, declared: true } } } }, policies: pol }).respond }); await settle();
+    box = text(t.doc.getElementById('l2-body'));
+    ok(!/master switch is off/.test(box) && /Set to automatic on paper, but automatic approval is not built, so a person still approves each one\./.test(box), 'switch reading on: an L2 row does not claim the switch is off');
+    // the real list route sends params as JSON text
+    const polStr = { ok: true, status: 200, data: [Object.assign({}, pol.data[0], { params: JSON.stringify(pol.data[0].params) }), { id: 'p2', action_type: 'calendar_create', level: 'L1', params: '{not json' }] };
+    t = loadPage({ respond: server({ policies: polStr }).respond }); await settle();
+    box = text(t.doc.getElementById('l2-body'));
+    ok(/Only between 09:00 and 17:00/.test(box) && /No longer than 60 minutes/.test(box) && /Up to \$50/.test(box), 'params sent as JSON text are still shown in plain words');
+    ok(/A person approves each one/.test(box) && !/not json/.test(box), 'params that are not readable JSON show no limits and do not break the panel');
     t = loadPage({ respond: server({ policies: { ok: false, status: 403, data: { detail: 'only a Tenant-Owner can manage action policies' } } }).respond }); await settle();
     ok(/Only the account owner can see these limits\./.test(text(t.doc.getElementById('l2-body'))), '403: the owner sentence');
     t = loadPage({ respond: server({ policies: { ok: false, status: 500, data: null } }).respond }); await settle();
@@ -247,6 +281,9 @@ function server(opts) {
     eq(t.scrolled.length, 1, '#approvals scrolls the inbox into view');
     t = loadPage({ respond: s.respond, search: '?employee=<script>' }); await settle();
     eq(t.doc.querySelectorAll('#ap-host [data-apcard]').length, 3, 'an unknown ?employee is ignored');
+    const bad = loadPage({ respond: s.respond, search: '?employee=%E0' }); await settle();
+    eq(bad.doc.querySelectorAll('#ap-host [data-apcard]').length, 3, 'a malformed ?employee=%E0 shows the unfiltered inbox instead of stopping the page');
+    eq(bad.doc.querySelectorAll('[data-strow]').length, 10, 'and the roster still draws');
     eq(t.scrolled.length, 0, 'no hash, no scroll');
     t.doc.querySelector('[data-stfilter="quinn"]').click();
     eq(t.doc.querySelectorAll('#ap-host [data-apcard]').length, 1, 'clicking "1 waiting" filters the inbox to that employee');

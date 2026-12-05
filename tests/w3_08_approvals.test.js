@@ -178,6 +178,9 @@ function quinnRow(over) {
     eq(W(403, 'only the requester or the Tenant-Owner can act on this draft'), 'Only the requester or the Tenant-Owner can act on this draft.', '403 requester rule');
     eq(W(404), 'That draft is gone. The list was refreshed.', '404');
     eq(W(409), 'Someone already decided this one. The list was refreshed.', '409');
+    eq(W(409, 'draft is not approvable (already decided or in flight)'), 'Someone already decided this one. The list was refreshed.', '409 already decided, in the server\'s words');
+    eq(W(409, "the draft's start/end dates are unparseable or inverted — it cannot be committed; reject it and re-propose"), 'The times on this appointment cannot be read. Turn it down and ask again.', '409 for unreadable dates is not "already decided"');
+    eq(W(409, 'Google is not connected for this account'), 'Google is not connected for this account. Nothing was saved.', 'any other 409 is the server\'s own sentence');
     eq(W(422, 'unsupported draft tool'), 'Unsupported draft tool.', '422 is the server\'s detail');
     eq(W(422, [{ msg: 'field required' }]), 'Field required.', '422 with a validation list');
     eq(W(503, 'calendar event creation is not enabled'), 'Google Calendar writes are not turned on yet. Nothing was saved.', '503 calendar');
@@ -315,6 +318,30 @@ function quinnRow(over) {
     host.querySelector('[data-apact="approve"]').click(); await settle();
     ok(/Reed is not hired for this account\./.test(text(host)) && host.querySelector('[data-apact="approve"]'), '403 words, and the card stays');
 
+    // a 422 on a generic card keeps the open edit form and what was typed in it
+    s = server({ ai: [aiRow()], decide: () => ({ ok: false, status: 422, data: { detail: 'amount must be a whole number' } }) });
+    t = makeWin({ respond: s.respond });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    host.querySelector('[data-apact="edit"]').click();
+    const amt = host.querySelector('[data-apfield="amount"]');
+    amt.value = '1250.5'; amt.dispatchEvent(new Event('input', { bubbles: true }));
+    host.querySelector('[data-apact="approve"]').click(); await settle();
+    ok(/Amount must be a whole number\./.test(text(host)), '422 words on a generic card');
+    eq([host.querySelector('[data-apfield="amount"]').value, host.querySelector('[data-apedit]').hidden, host.querySelector('[data-apact="approve"]').disabled], ['1250.5', false, false], 'the typed value stays, the form stays open, Approve works again');
+    eq(gets(t.calls), 1, 'a 422 does not reload the list');
+
+    // a calendar 409 for unreadable dates says so and does not pretend the list changed
+    s = server({ cal: [calRow({ proposed: { summary: 'Walk-through', start_iso: '2026-12-09T16:00:00Z', end_iso: '2026-12-09T15:00:00Z' } })],
+      decide: () => ({ ok: false, status: 409, data: { detail: "the draft's start/end dates are unparseable or inverted — it cannot be committed; reject it and re-propose" } }) });
+    t = makeWin({ respond: s.respond });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    host.querySelector('[data-apact="approve"]').click(); await settle();
+    ok(/The times on this appointment cannot be read\. Turn it down and ask again\./.test(text(host)) && !/already decided/.test(text(host)), 'a dates 409 tells the person to turn it down');
+    eq(t.calls.filter((c) => c.p === '/api/calendar/pending').length, 1, 'and does not reload as if it were decided');
+    ok(host.querySelector('[data-apact="reject"]') && !host.querySelector('[data-apact="approve"]').disabled, 'the card stays with its buttons');
+
     // declining the turn-down confirm sends nothing
     t = makeWin({ respond: server({ ai: [aiRow()] }).respond, confirm: false });
     host = t.doc.getElementById('host');
@@ -365,12 +392,52 @@ function quinnRow(over) {
     ok(!host.querySelector('[data-qact="approve"]').disabled, 'ticking it unlocks Approve');
     host.querySelector('[data-qfield="lender"]').value = 'Rivergate Savings';
     host.querySelector('[data-qact="approve"]').click(); await settle();
-    eq(t.calls.filter((c) => c.m === 'POST')[0], { m: 'POST', p: '/api/ai/pending/q1/approve', b: { edits: { details: { lender: 'Rivergate Savings', account_last4: '4321' }, label: 'Rivergate Bank loan', entity_code: null }, acks: ['account_last4'] } }, 'Quinn approve posts collect()\'s {edits, acks}');
+    eq(t.calls.filter((c) => c.m === 'POST')[0], { m: 'POST', p: '/api/ai/pending/q1/approve', b: { edits: { details: { lender: 'Rivergate Savings', account_last4: '4321' }, label: 'Rivergate Bank loan', entity_code: 'RVG' }, acks: ['account_last4'] } }, 'Quinn approve posts collect()\'s {edits, acks}, keeping the draft\'s company while the company list is empty');
     const aff = host.querySelector('[data-qact="affirm"]');
     ok(!!aff, 'a needs_input admin record shows Quinn\'s ask card');
     aff.click(); await settle();
     const ap2 = t.calls.filter((c) => c.m === 'POST')[1];
-    eq([ap2.p, ap2.b.kind], ['/api/ai/pending/q2/affirm', 'loan'], 'the ask card calls affirm with the chosen kind');
+    eq([ap2.p, ap2.b.kind, ap2.b.entity_code], ['/api/ai/pending/q2/affirm', 'loan', 'RVG'], 'the ask card calls affirm with the chosen kind and the draft\'s company');
+
+    // the draft's company survives when the viewer's company list does not hold it
+    t = makeWin({ respond: server({ ai: [quinnRow({ confidence: { overall: 0.9 } })] }).respond, quinn: true });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, { entities: [{ code: 'OTH', name: 'Other Holdings' }] }); await settle();
+    eq(host.querySelector('[data-qent]').value, 'RVG', 'the draft\'s company is selected even when it is not in the list');
+    host.querySelector('[data-qact="approve"]').click(); await settle();
+    eq(t.calls.filter((c) => c.m === 'POST')[0].b.edits.entity_code, 'RVG', 'and approve keeps it');
+
+    // the company list arriving late never wipes what was typed
+    t = makeWin({ respond: server({ ai: [quinnRow()] }).respond, quinn: true });
+    let releaseEnts;
+    t.win.flEntities = { list: () => new Promise((r) => { releaseEnts = r; }) };
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    let lf = host.querySelector('[data-qfield="lender"]');
+    lf.value = 'Typed Bank'; lf.dispatchEvent(new Event('input', { bubbles: true }));
+    releaseEnts([{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'OTH', name: 'Other Holdings' }]); await settle();
+    eq(host.querySelector('[data-qfield="lender"]').value, 'Typed Bank', 'a late company list does not redraw over typed edits');
+    t = makeWin({ respond: server({ ai: [quinnRow()] }).respond, quinn: true });
+    t.win.flEntities = { list: () => new Promise((r) => { releaseEnts = r; }) };
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    releaseEnts([{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'OTH', name: 'Other Holdings' }]); await settle();
+    eq(host.querySelectorAll('[data-qent] option').length, 3, 'untouched, the card is redrawn with the full company list');
+    eq(host.querySelector('[data-qent]').value, 'RVG', 'with the draft\'s company still selected');
+
+    // a refusal (422) keeps the Quinn card as the person left it
+    s = server({ ai: [quinnRow()], decide: () => ({ ok: false, status: 422, data: { detail: 'phone looks wrong' } }) });
+    t = makeWin({ respond: s.respond, quinn: true });
+    host = t.doc.getElementById('host');
+    t.AP.mount(host, {}); await settle();
+    const qk2 = host.querySelector('[data-qack="account_last4"]');
+    qk2.checked = true; qk2.dispatchEvent(new Event('change', { bubbles: true }));
+    lf = host.querySelector('[data-qfield="lender"]');
+    lf.value = 'Fixed Bank'; lf.dispatchEvent(new Event('input', { bubbles: true }));
+    host.querySelector('[data-qact="approve"]').click(); await settle();
+    ok(/Phone looks wrong\./.test(text(host)), '422 shows the server\'s words');
+    eq([host.querySelector('[data-qfield="lender"]').value, host.querySelector('[data-qack="account_last4"]').checked], ['Fixed Bank', true], 'after a 422 the typed value and the tick are still there');
+    ok(!host.querySelector('[data-qact="approve"]').disabled, 'and Approve works again for the retry');
 
     t = makeWin({ respond: server({ ai: [quinnRow()] }).respond });
     host = t.doc.getElementById('host');
