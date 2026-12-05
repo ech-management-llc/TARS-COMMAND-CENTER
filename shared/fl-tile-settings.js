@@ -26,6 +26,16 @@
      migrated up on first signed-in load (needs fl-auth.js + fl-api.js loaded first — degrades
      to localStorage-only when they're absent).
    • Quote-safe: addEventListener + data-attributes — NO inline onclick / JSON.stringify (TD-096).
+   • THEME-ADAPTIVE (TD-097): every colour reads the page's own token first — the artifact.css
+     names (--surf, --line, --mut ...), then the names bespoke pages use (--surface, --border,
+     --text-dim ...), then a light or dark fallback picked from the page's own background. A page
+     that does not load artifact.css (Deal Analyzer, Deal Decider) also gets the bar's buttons
+     styled here, so the bar never renders unstyled. artifact.css tiles look as before.
+   • OWNERS FROM THE ACCOUNT: signed in, the companies in the account (GET /api/entities, active
+     ones) are offered in "These settings apply to", beside the default owner and any owner the
+     settings file names. Signed out or refused, the list is what it was.
+   • A tile the settings file does not list yet can pass its employee (opts.employee =
+     {name, avatar, intro}) so the bar names who runs the tile instead of "your employee".
    ════════════════════════════════════════════════════════════════ */
 (function(){
   if (window.FLSettings) return;                         // singleton guard
@@ -37,7 +47,7 @@
   // written and the old copy dropped), so renaming the default never silently loses saved rules.
   var LEGACY_DEFAULT_OWNERS = ['ECH Management (self-managed)'];
   var cfgPromise = null;                                 // one shared fetch of the settings file
-  var cssDone = false, modalEl = null;
+  var cssDone = false, modalEl = null, cardOwner = null;   // cardOwner: the mounted instance whose setup card is open
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ if(n==null||isNaN(n)) return '—'; return '$'+Number(n).toLocaleString('en-US'); }
@@ -51,27 +61,112 @@
     return cfgPromise;
   }
 
+  /* ── theme detection (TD-097) ── */
+  // A custom property's computed value on the root ('' when the page does not set it); null when computed styles
+  // cannot be read at all.
+  function cssVar(name){
+    try{
+      if(typeof getComputedStyle!=='function' || !document.documentElement) return null;
+      return String(getComputedStyle(document.documentElement).getPropertyValue(name)||'').trim();
+    }catch(e){ return null; }
+  }
+  // [r,g,b,a] from 'rgb(...)', 'rgba(...)', '#rgb' or '#rrggbb'; null when it cannot be read.
+  function parseColor(c){
+    c=String(c||'').trim().toLowerCase();
+    var m=/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,\/]\s*([\d.]+%?))?\s*\)$/.exec(c);
+    if(m){
+      var a=m[4]===undefined?1:(/%$/.test(m[4])?parseFloat(m[4])/100:parseFloat(m[4]));
+      return [+m[1],+m[2],+m[3],a];
+    }
+    m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(c);
+    if(m){
+      var h=m[1]; if(h.length===3) h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+      return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16),1];
+    }
+    return null;
+  }
+  // true = a dark colour, false = a light one, null = it says nothing (transparent or unreadable)
+  function darkness(c){
+    var p=parseColor(c); if(!p || p[3]===0) return null;
+    return (0.2126*p[0]+0.7152*p[1]+0.0722*p[2]) < 128;
+  }
+  // Is the page dark? Its own --bg token, then the body's and the root's painted background, then the viewer's
+  // light/dark preference; light when nothing says.
+  function isDarkPage(){
+    var d=darkness(cssVar('--bg'));
+    try{
+      if(d===null && typeof getComputedStyle==='function'){
+        if(document.body) d=darkness(getComputedStyle(document.body).backgroundColor);
+        if(d===null && document.documentElement) d=darkness(getComputedStyle(document.documentElement).backgroundColor);
+      }
+      if(d===null && typeof matchMedia==='function') d=!!matchMedia('(prefers-color-scheme: dark)').matches;
+    }catch(e){}
+    return d===true;
+  }
+  function schemeFallbacks(dark){
+    return dark
+      ? { surf:'#161616', surf2:'#1f1f1f', line:'#2a2a2e', mut:'#a1a1aa', fg:'#e8e8ea', bg:'#0d0f14', green:'#10b981', pbg:'#1c1830', pln:'#5b4b8a' }
+      : { surf:'#ffffff', surf2:'#f1f5f9', line:'#d6dde6', mut:'#5b6577', fg:'#1a1a2e', bg:'#ffffff', green:'#10b981', pbg:'#efeafc', pln:'#a996e0' };
+  }
+  // Does the page carry the artifact.css tokens? Unknown (no computed styles) counts as yes: the old path.
+  function hasSharedTokens(){ var v=cssVar('--surf'); return v===null || v!==''; }
+  function ownClass(){ return hasSharedTokens() ? '' : ' fls-own'; }
+
+  // The names the owner picker offers for the account's companies: active ones, by name (the code when a company
+  // has no name), with the code added when two companies share a name. Plain text (escaped where rendered).
+  function entityOwnerNames(list){
+    var rows=(Array.isArray(list)?list:[]).filter(function(e){ return e && e.active!==false && (e.name||e.code); });
+    var count={};
+    rows.forEach(function(e){ var n=String(e.name||e.code).trim(); count[n]=(count[n]||0)+1; });
+    var out=[];
+    rows.forEach(function(e){
+      var n=String(e.name||e.code).trim();
+      if(count[n]>1 && e.code) n=n+' ('+String(e.code).trim()+')';
+      if(n && out.indexOf(n)<0) out.push(n);
+    });
+    return out;
+  }
+
   function injectCss(){
     if(cssDone) return; cssDone = true;
+    var pal = schemeFallbacks(isDarkPage());
+    // Each colour: the page's artifact.css token, then the bespoke pages' name for it, then the scheme fallback.
     var css =
-      '.fls-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surf);border:1px solid var(--line);border-radius:var(--radius-sm);padding:9px 12px;margin-bottom:12px;font-size:13px}'+
-      '.fls-si{font-weight:600}.fls-mut{color:var(--mut)}'+
+      '.fls-bar,.fls-modal{'+
+        '--fls-surf:var(--surf,var(--surface,'+pal.surf+'));'+
+        '--fls-surf2:var(--surf2,var(--surface-2,'+pal.surf2+'));'+
+        '--fls-line:var(--line,var(--border,'+pal.line+'));'+
+        '--fls-mut:var(--mut,var(--text-dim,'+pal.mut+'));'+
+        '--fls-fg:var(--fg,var(--text,'+pal.fg+'));'+
+        '--fls-bg:var(--bg,'+pal.bg+');'+
+        '--fls-green:var(--green,'+pal.green+');'+
+        '--fls-pbg:var(--purplebg,'+pal.pbg+');'+
+        '--fls-pln:var(--purpleln,'+pal.pln+');'+
+        '--fls-r:var(--radius,12px);--fls-rs:var(--radius-sm,8px)}'+
+      '.fls-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--fls-surf);color:var(--fls-fg);border:1px solid var(--fls-line);border-radius:var(--fls-rs);padding:9px 12px;margin-bottom:12px;font-size:13px}'+
+      '.fls-si{font-weight:600}.fls-mut{color:var(--fls-mut)}'+
       '.fls-emp{display:inline-flex;align-items:center;gap:6px;font-weight:700}'+
-      '.fls-av{width:22px;height:22px;border-radius:50%;background:var(--purplebg,#1c1830);border:1px solid var(--purpleln,#5b4b8a);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}'+
-      '.fls-link{background:none;border:0;color:var(--mut);font-weight:600;cursor:pointer;font-size:12px;margin-left:auto;text-decoration:underline}'+
+      '.fls-av{width:22px;height:22px;border-radius:50%;background:var(--fls-pbg);border:1px solid var(--fls-pln);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}'+
+      '.fls-link{background:none;border:0;color:var(--fls-mut);font-weight:600;cursor:pointer;font-size:12px;margin-left:auto;text-decoration:underline}'+
       '.fls-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:18px;z-index:60}'+
       '.fls-modal.on{display:flex}'+
-      '.fls-card{background:var(--bg,#0d0f14);border:1px solid var(--line);border-radius:var(--radius);max-width:460px;width:100%;padding:18px;max-height:85vh;overflow:auto}'+
+      '.fls-card{background:var(--fls-bg);color:var(--fls-fg);border:1px solid var(--fls-line);border-radius:var(--fls-r);max-width:460px;width:100%;padding:18px;max-height:85vh;overflow:auto}'+
       '.fls-card h3{margin:0 0 4px;font-size:16px}'+
-      '.fls-x{float:right;cursor:pointer;color:var(--mut);font-size:20px;line-height:1;border:0;background:none}'+
+      '.fls-x{float:right;cursor:pointer;color:var(--fls-mut);font-size:20px;line-height:1;border:0;background:none}'+
       '.fls-q{margin-top:14px}.fls-q label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}'+
-      '.fls-in{width:100%;background:var(--surf2);border:1px solid var(--line);color:var(--fg,#e8e8ea);border-radius:var(--radius-sm);padding:10px 12px;font-size:15px;box-sizing:border-box}'+
-      '.fls-seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}'+
-      '.fls-seg button{background:var(--surf2);border:0;color:var(--mut);padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer}'+
-      '.fls-seg button.on{background:var(--green);color:#06150f}'+
-      '.fls-act{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--surf2);border:1px solid var(--line);color:var(--fg,#e8e8ea);border-radius:var(--radius-sm);padding:11px 13px;margin-top:8px;cursor:pointer;font-size:14px;font-weight:600}'+
-      '.fls-act:hover{border-color:var(--green)}.fls-act .ico{font-size:17px}'+
-      '.fls-note{background:var(--surf);border:1px solid var(--line);border-radius:var(--radius-sm);padding:11px;margin-top:12px;font-size:12px;color:var(--mut);line-height:1.5}';
+      '.fls-in{width:100%;background:var(--fls-surf2);border:1px solid var(--fls-line);color:var(--fls-fg);border-radius:var(--fls-rs);padding:10px 12px;font-size:15px;box-sizing:border-box}'+
+      '.fls-seg{display:inline-flex;border:1px solid var(--fls-line);border-radius:999px;overflow:hidden}'+
+      '.fls-seg button{background:var(--fls-surf2);border:0;color:var(--fls-mut);padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer}'+
+      '.fls-seg button.on{background:var(--fls-green);color:#06150f}'+
+      '.fls-act{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--fls-surf2);border:1px solid var(--fls-line);color:var(--fls-fg);border-radius:var(--fls-rs);padding:11px 13px;margin-top:8px;cursor:pointer;font-size:14px;font-weight:600}'+
+      '.fls-act:hover{border-color:var(--fls-green)}.fls-act .ico{font-size:17px}'+
+      '.fls-note{background:var(--fls-surf);border:1px solid var(--fls-line);border-radius:var(--fls-rs);padding:11px;margin-top:12px;font-size:12px;color:var(--fls-mut);line-height:1.5}'+
+      // A page without artifact.css has no .btn / .small / .muted, so the bar styles its own. Scoped to .fls-own,
+      // which is set only on such a page: the artifact.css tiles keep their own buttons.
+      '.fls-own .btn{font:inherit;font-size:12px;font-weight:700;background:var(--fls-surf2);color:var(--fls-fg);border:1px solid var(--fls-line);border-radius:999px;padding:4px 12px;cursor:pointer}'+
+      '.fls-own .btn:hover{border-color:var(--fls-green)}'+
+      '.fls-own .btn.primary{background:var(--fls-green);border-color:var(--fls-green);color:#06150f}'+
+      '.fls-own .small{font-size:12px}.fls-own .muted{color:var(--fls-mut)}';
     var st = document.createElement('style'); st.id='fls-css'; st.textContent=css; document.head.appendChild(st);
   }
 
@@ -79,7 +174,7 @@
     if(modalEl) return modalEl;
     injectCss();
     modalEl = document.createElement('div');
-    modalEl.className = 'fls-modal';
+    modalEl.className = 'fls-modal'+ownClass();
     modalEl.innerHTML = '<div class="fls-card" id="fls-card"></div>';
     document.body.appendChild(modalEl);
     modalEl.addEventListener('click', function(e){ if(e.target===modalEl) closeModal(); });
@@ -87,7 +182,7 @@
     return modalEl;
   }
   function setCard(html){ ensureModal(); document.getElementById('fls-card').innerHTML = html; modalEl.classList.add('on'); }
-  function closeModal(){ if(modalEl) modalEl.classList.remove('on'); }
+  function closeModal(){ if(modalEl) modalEl.classList.remove('on'); cardOwner = null; }
 
   /* ── one mounted instance per tile ── */
   function mount(opts){
@@ -101,7 +196,7 @@
       else { var _w=document.querySelector('.art-wrap')||document.body; _w.insertBefore(hostEl, _w.firstChild); }
     }
     var onChange= opts.onChange || function(){};
-    var SETCFG=null, OWNER=null, BASE_OWNER=null, EMP=true, MODE='guided';
+    var SETCFG=null, OWNER=null, BASE_OWNER=null, START_OWNER=null, EMP=true, MODE='guided';
     var SRV=null;                                  // server copy: {owners:{<owner>:{by,values,at}}}
 
     function srvKey(){ return 'tile_settings::'+tileId; }
@@ -140,9 +235,13 @@
       flTileState.put(srvKey(), SRV);
     }
 
+    var ENT_OWNERS=[];                             // the account's companies (GET /api/entities), names only
     function tileCfg(){ return (SETCFG && SETCFG.tiles && SETCFG.tiles[tileId]) || {params:[]}; }
     function params(){ return tileCfg().params || []; }
-    function emp(){ return tileCfg().employee || {name:'your employee', avatar:'•', intro:''}; }
+    function emp(){
+      var e=tileCfg().employee || opts.employee;     // the settings file first; a tile it does not list yet may pass one
+      return (e && e.name) ? e : {name:'your employee', avatar:'•', intro:''};
+    }
     function title(){ return opts.title || tileCfg().title || tileId; }
     function lsKey(owner){ return 'tcc_tile_settings::'+tileId+'::'+owner; }
     // TD-264: the knobs are this person's — FLState keys them by account ('<lsKey>::<account>') and clears them at
@@ -166,12 +265,31 @@
       var ls=savedFor(owner); if(ls&&ls.values){ for(var k2 in ls.values) out[k2]=ls.values[k2]; }
       return out;
     }
-    function ownersList(){ var l=[OWNER]; var o=tileCfg().owners||{}; Object.keys(o).forEach(function(k){ if(l.indexOf(k)<0) l.push(k); }); return l; }
+    // Who settings can apply to: the one picked now, the starting owner, the account's companies, and any owner the
+    // settings file names. Each name once.
+    function ownersList(){
+      var l=[];
+      function add(k){ if(k && l.indexOf(k)<0) l.push(k); }
+      add(OWNER); add(START_OWNER);
+      ENT_OWNERS.forEach(add);
+      Object.keys(tileCfg().owners||{}).forEach(add);
+      return l;
+    }
+    // Signed in: the account's active companies join the owner list. A refusal or no answer leaves it as it was.
+    function loadEntityOwners(){
+      if(!(window.flApi && flApi.authed && flApi.authed() && window.flEntities && typeof flEntities.listX==='function')) return;
+      var p; try{ p=flEntities.listX(); }catch(e){ return; }
+      Promise.resolve(p).then(function(r){
+        if(!(r && r.ok && Array.isArray(r.data))) return;
+        ENT_OWNERS=entityOwnerNames(r.data);
+        if(modalEl && cardOwner===ctrl) showSetup();         // an open setup card gets the new names
+      }, function(){});
+    }
 
     function renderSetbar(){
       if(!hostEl) return;
       injectCss();                                 // ensure styles exist even before any modal opens
-      hostEl.className='fls-bar';
+      hostEl.className='fls-bar'+ownClass();
       var e=emp(), hasParams=params().length>0;
       if(hasParams && configured(OWNER)){
         var saved=savedFor(OWNER), by=saved.by||(EMP?'guided':'manual'), eff=effective(OWNER);
@@ -228,7 +346,7 @@
       return head+toggle+osel+fields+actions+note;
     }
 
-    function showSetup(){ setCard(setupBody()); wireSetup(); }
+    function showSetup(){ setCard(setupBody()); cardOwner=ctrl; wireSetup(); }
     function openSetup(mode){ if(mode) MODE=mode; if(!EMP) MODE='manual'; showSetup(); }
     function wireSetup(){
       var card=document.getElementById('fls-card'); if(!card) return;
@@ -264,16 +382,19 @@
       SETCFG = cfg || {};
       OWNER  = opts.owner || SETCFG.default_owner || DEFAULT_OWNER;
       BASE_OWNER = opts.owner ? null : OWNER;            // legacy-name reads apply to the default owner only
+      START_OWNER = OWNER;
       if(SETCFG.employee_plugin_enabled===false) EMP=false;
       MODE = EMP ? 'guided' : 'manual';
       renderSetbar();
       onChange(effective(OWNER));                                   // initial effective params
       syncFromServer();                                             // authoritative copy (Part B)
+      loadEntityOwners();                                           // the account's companies as owners
       if(opts.greet!==false && params().length && !configured(OWNER)) openSetup();  // employee greets first
       if(opts.onReady) opts.onReady(ctrl);
     });
     return ctrl;
   }
 
-  window.FLSettings = { mount: mount };
+  window.FLSettings = { mount: mount,
+    util: { parseColor: parseColor, darkness: darkness, schemeFallbacks: schemeFallbacks, entityOwnerNames: entityOwnerNames } };
 })();
