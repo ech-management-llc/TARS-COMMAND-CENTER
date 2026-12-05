@@ -412,6 +412,25 @@ async function scenario(title, fn) {
     seed(d.store);
     const rd = await d.w.flAuth.signOutAll();
     check('network down: revoked:false, reason network', rd.revoked === false && rd.reason === 'network', JSON.stringify(rd));
+    // (e)-(g) V1-1: the session is alive but the refresh fails for a TEMPORARY reason (503, 429, or the request
+    // rejects) and the logout refuses the expired token with 401. No refresh gave a verdict, so the answer is
+    // 'network' (the other devices could not be reached), never 'session_expired'.
+    const temp = [['503', [503, { msg: 'unavailable' }]], ['429', [429, { msg: 'slow down' }]], ['reject', 'reject']];
+    for (const [label, answer] of temp) {
+      const e = makeWindow((r) => {
+        if (r.path === REFRESH_PATH) return answer;
+        if (r.path === '/auth/v1/logout?scope=global') return logoutAnswer(r);
+        return [500, {}];
+      });
+      seed(e.store);
+      e.store.set('fl_auth_exp', String(Date.now() - 10 * 60 * 1000));
+      const re = await e.w.flAuth.signOutAll();
+      const refreshes = e.reqs.filter((r) => r.path === REFRESH_PATH).length;
+      check('refresh ' + label + ' + logout 401: revoked:false, reason network (not session_expired)',
+        re.ok === true && re.revoked === false && re.reason === 'network', JSON.stringify(re));
+      check('refresh ' + label + ': the refresh was tried before and after the 401, local sign-out still runs',
+        refreshes === 2 && e.store.size === 0, refreshes + ' ' + JSON.stringify([...e.store.keys()]));
+    }
   });
 
   await scenario('(13) verify answers that are not a wrong code', async () => {

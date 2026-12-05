@@ -332,14 +332,21 @@
       var tok = await _liveToken();
       if (tok) {
         var r = await _gotrue('POST', LOGOUT, tok);
+        var noVerdict = false;
         if (r.status === 401) {
           var again = false;
           try { again = await refresh(); } catch (e) { again = false; }
           var tok2 = token();
           if (again && tok2 && tok2 !== tok) r = await _gotrue('POST', LOGOUT, tok2);
+          // The refresh failed but left the session in place (network, 429, 5xx): the sign-in service gave no
+          // verdict, so the session may well be alive. That is "could not be reached", not "already run out".
+          // Only a refresh that cleared the session (refresh token refused) proves it had run out.
+          else if (!again && tok2) noVerdict = true;
         }
         revoked = !!r.ok;
-        if (!revoked) reason = (r.status === 401 || r.status === 403) ? 'session_expired' : 'network';
+        if (!revoked) {
+          reason = noVerdict ? 'network' : (r.status === 401 || r.status === 403) ? 'session_expired' : 'network';
+        }
       }
     } catch (e) { revoked = false; reason = 'network'; }
     signOut();
