@@ -11,6 +11,8 @@
 <script src="../../../shared/fl-auth.js?v=20261204a"></script>
 <script src="../../../shared/fl-api.js?v=20261204a"></script>
 <script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-access.js?v=20261204a"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20261204a"></script>
 <script src="../../../shared/fl-labels.js?v=20261204a"></script>
 <script src="../../../shared/fl-records-tile.js?v=20261204a"></script>
 <script>
@@ -30,7 +32,9 @@ try {
       { key: 'email', label: 'Email', type: 'text' },
       { key: 'phone', label: 'Phone', type: 'text' },
       { key: 'w9', label: 'W-9', type: 'select', options: ['On file', 'Requested', 'Missing'] },
-      { key: 'coi', label: 'Insurance (COI)', type: 'select', options: ['On file', 'Expired', 'Missing'] }
+      { key: 'coi', label: 'Insurance (COI)', type: 'select', options: ['On file', 'Expired', 'Missing'] },
+      // the key FL's calendar reads for the insurance-expiry reminder (W2-36 loan_deadline: coi_expires)
+      { key: 'coi_expires', label: 'Insurance (COI) expires', type: 'date', hint: 'The end date printed on the insurance certificate.' }
     ]
   });
 } catch (e) {}
