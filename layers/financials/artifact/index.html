@@ -18,6 +18,7 @@
   #entities tr.entrow.sel td{background:var(--greenbg)}
   #entities tr.entrow.sel td:first-child{box-shadow:inset 3px 0 0 var(--green)}
   #entities .ck{display:inline-block;width:15px;color:var(--green);font-weight:800}
+  .tablewrap{overflow-x:auto}
   /* TD-244: wholly-owned rollup cards */
   .rollup{margin-bottom:10px}
   .rollup .row-sb{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:nowrap}
@@ -31,7 +32,26 @@
   .rmem .pill{white-space:normal}
   .rmem .rreason{flex-basis:100%;font-size:11px;color:var(--dim);line-height:1.45}
   .rothers .rmem:first-of-type{border-top:0}
-  @media(max-width:560px){ .hm{grid-template-columns:1fr 1fr} }
+  /* W2-18: reports, trend, transactions, thresholds */
+  .rep td.amt,.rep th.amt{text-align:right;white-space:nowrap}
+  .rep tr.tot td{font-weight:800;border-top:1px solid var(--line)}
+  .rep .rnote{font-size:11px;color:var(--dim);line-height:1.45;margin-top:2px}
+  .filt .btn.on{border-color:var(--green);color:var(--green)}
+  .trow{display:grid;grid-template-columns:86px 1fr 1fr;gap:8px;align-items:center;font-size:12px;padding:4px 0;border-top:1px solid var(--line)}
+  .bar{height:8px;border-radius:4px;background:var(--surf2);overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--green)}
+  .bar.neg i{background:var(--red)}
+  .trow .bv{font-size:11px;color:var(--mut);margin-top:2px}
+  .txrow{border-top:1px solid var(--line);padding:9px 0;display:flex;flex-direction:column;gap:6px}
+  .txrow .txtop{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+  .txrow .txtop b{overflow-wrap:anywhere}
+  .txctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px}
+  .txctl select{max-width:100%}
+  .txmsg{font-size:12px;color:var(--mut)}
+  .thrg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .thrg label{display:block;font-size:12px;font-weight:600;margin-bottom:4px}
+  .thrg input{width:100%;box-sizing:border-box}
+  @media(max-width:560px){ .hm{grid-template-columns:1fr 1fr} .thrg{grid-template-columns:1fr} .trow{grid-template-columns:70px 1fr 1fr} }
 </style>
 </head>
 <body>
@@ -41,39 +61,68 @@
 
   <div class="section-label">CAPITAL RULES <span id="rulescope" class="pill" style="margin-left:6px"></span></div>
   <div id="ruleswrap"><div class="ruleg" id="rules"></div></div>
+  <div class="wire-note" id="rulesource"></div>
   <div class="wire-note" id="scopenote" style="margin-bottom:14px"></div>
 
   <div class="section-label">HEADLINE METRICS <span id="hmscope" class="muted small" style="font-weight:500;margin-left:4px"></span></div>
   <div class="hm" id="headline"></div>
 
   <!-- TD-244 (B7b surface): FL wholly_owned_rollups — one card per PARENT; figures read verbatim, never re-summed -->
-  <div class="section-label" style="margin-top:14px">WHOLLY-OWNED ROLLUPS <button class="xref" type="button" onclick="flOpen('entities')" title="Open Entities — companies behind these sections">Entities</button></div>
+  <div class="section-label" style="margin-top:14px">WHOLLY-OWNED ROLLUPS <button class="xref" type="button" data-open="entities" title="Open Entities — companies behind these sections">Entities</button></div>
   <div id="rollupwarn"></div>
   <div id="rollups"><div class="muted small">loading…</div></div>
   <div class="wire-note" id="rollupnote" style="margin-bottom:14px"></div>
 
-  <div class="section-label">BY ENTITY — tap a company to scope <button class="xref" type="button" onclick="flOpen('entities')" title="Open Entities — companies behind these sections">Entities</button></div>
+  <div class="section-label">BY COMPANY — tap a company to narrow the page <button class="xref" type="button" data-open="entities" title="Open Entities — companies behind these sections">Entities</button> <button class="xref" type="button" data-open="portfolio-facts" title="Open Portfolio Facts — property values, loans and door counts">Portfolio Facts</button></div>
   <div class="filt" style="margin-bottom:10px">
-    <button class="btn" id="allbtn" onclick="selectAll()">★ All (consolidated)</button>
-    <span class="muted small" style="align-self:center">tap rows to include / exclude · selected = green</span>
+    <button class="btn" id="allbtn" type="button">★ All companies</button>
+    <span class="muted small" style="align-self:center">tap rows to include or leave out · selected = green</span>
   </div>
-  <div class="card flush"><table id="entities"><tbody><tr><td class="muted">loading…</td></tr></tbody></table></div>
+  <div class="card flush tablewrap"><table id="entities"><tbody><tr><td class="muted">loading…</td></tr></tbody></table></div>
+  <div class="wire-note" style="margin-bottom:14px">LTV and per-door are each company on its own (its own property value, loan and doors from Portfolio Facts). "Needs facts" means Portfolio Facts does not hold what that rule measures yet.</div>
 
   <div class="card">
     <div class="section-label">REPORTS</div>
-    <div class="filt">
-      <button class="btn" onclick="report('P&amp;L')">P&amp;L</button>
-      <button class="btn" onclick="report('Cash Flow')">Cash Flow</button>
-      <button class="btn" onclick="report('Balance Sheet')">Balance Sheet</button>
-      <button class="btn primary" onclick="emailReport()">📧 Email this report</button>
+    <div class="filt" id="reporttabs">
+      <button class="btn on" type="button" data-report="pnl">Profit and loss</button>
+      <button class="btn" type="button" data-report="cash_flow">Cash flow</button>
+      <button class="btn" type="button" data-report="balance_sheet">Balance sheet</button>
     </div>
-    <div class="wire-note" id="reportnote">Weekly P&amp;L · Cash Flow · Balance Sheet generate from the Foundation Layer ledger. Pre-production (Plaid sandbox), so rows read $0 honestly until real income flows. Reports follow the entity scope selected above.</div>
+    <div class="small" id="reporthead" style="font-weight:800;margin:10px 0 6px"></div>
+    <div id="reportbody"><div class="muted small">loading…</div></div>
+    <div class="filt" style="margin-top:10px">
+      <button class="btn" type="button" id="dlcsv">⬇ Download CSV</button>
+      <button class="btn" type="button" id="dlpdf">⬇ Download PDF</button>
+    </div>
+    <div class="wire-note" id="reportnote">Reports follow the companies selected above. Emailing reports is not turned on: download the report and attach it yourself.</div>
   </div>
 
   <div class="card">
-    <div class="section-label">ACCOUNTS CONTRACT</div>
-    <div class="small muted">Every figure here resolves through the one accounts model: Plaid pulls accounts + balances + transactions from the banks into the Foundation Layer backend; the account-to-entity map assigns each account to its entity. This dashboard reads the FL API — never Plaid directly, never a per-tile copy.</div>
-    <div class="wire-note">Plaid is in <b>sandbox</b>, so money reads an honest $0/placeholder. Real linkage + real dollars go live at Plaid production (gated on Nov compliance). No number here is fabricated.</div>
+    <div class="section-label">12-WEEK TREND</div>
+    <div id="trend"><div class="muted small">loading…</div></div>
+  </div>
+
+  <div class="card">
+    <div class="section-label">TRANSACTIONS — fix a category</div>
+    <div class="filt">
+      <label class="small"><input type="checkbox" id="txonly" checked> Only ones that need a category</label>
+      <input type="search" id="txq" placeholder="Search description or company" class="small" style="flex:1;min-width:140px">
+    </div>
+    <div class="wire-note" id="txstatus">loading…</div>
+    <div id="txlist"></div>
+  </div>
+
+  <div class="card">
+    <div class="section-label">CAPITAL-RULE THRESHOLDS</div>
+    <div class="small muted" id="thrnote">loading…</div>
+    <div id="thrbody"></div>
+    <div class="txmsg" id="thrmsg" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <div class="section-label">WHERE THESE NUMBERS COME FROM</div>
+    <div class="small muted">Every figure here comes from the Foundation Layer: bank accounts and transactions linked through the bank connection, and property values, loans and door counts from Portfolio Facts. This screen reads the Foundation Layer only — never the bank directly, never a copy kept by the board.</div>
+    <div class="wire-note">When no bank account is linked yet, money figures read as not known or $0 from the server. No number here is made up.</div>
   </div>
 
   <div class="wire-note" id="stamp" style="text-align:center;margin-top:14px"></div>
@@ -83,146 +132,129 @@
 <script src="../../../shared/fl-api.js?v=20261204a"></script>
 <script src="../../../shared/fl-state.js?v=20261204a"></script>
 <script src="../../../shared/fl-scope-select.js?v=20261204a"></script>
+<script src="../../../shared/fl-api-financials.js?v=20261204a"></script>
 <script>
-  // H5: the financial dashboard now reads the AUTHED, per-principal /api/dashboard/scoped (was the
-  // unauth global /latest, now admin-only). flApi.call carries the caller's JWT + returns null on
-  // no-session/error -> falls back to the last-good cache (fail()).
+  // FINANCIALS_TILE (W2-18). Reads the AUTHED, per-principal /api/dashboard/scoped. When the person
+  // narrows the company selection, the SERVER recalculates (?entity_codes=): rules, headline, reports
+  // and trend are never re-summed in the browser. Thresholds come from the account's own settings
+  // (GET/PUT /api/capital-rules/settings); the old static owner-profiles file is no longer read.
   var FL = "/api/dashboard/scoped";
-  var PROFILES_URL = "../../../data/STUB_CAPITAL_PROFILES.json";
   var LS = "tcc_fin_artifact_lastgood";
   var SEL_LS = "tcc_fin_entity_sel";
-  var DATA = null, PROFILES = null, SEL = null, scope = null; // SEL mirrors the shared FLScope selection (full array = all)
-  var FLS_OVR = null;            // owner's tunable thresholds from the Financials tile setbar (param LTV is %, converted to a fraction in profileFor)
+  var DATA = null, SEL = null, scope = null;   // DATA = the whole-access payload (company list, rollups); SEL mirrors FLScope
+  var VIEW = null, VIEW_ERR = null, VIEW_SEQ = 0;   // VIEW = the payload for the current selection
+  var CUR_REPORT = 'pnl';
+  var FF = window.flFinancials;
 
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ if(n==null||isNaN(n)) return '—'; n=Number(n); var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(1)+'K'; return '$'+n.toLocaleString('en-US'); }
   function ts(iso){ if(!iso) return '—'; var d=new Date(iso); if(isNaN(d.getTime())) return iso; return d.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true}); }
   function ruleColor(s){ return s==='RED'?'rr':s==='YELLOW'?'ry':s==='GREEN'?'rg':''; }
-  function fmtLtv(v){ return v==null?'—':Math.round(v*100)+'%'; }
+  function fmtLtv(v){ return v==null?'—':(Math.round(v*1000)/10)+'%'; }
   function fmtDscr(v){ return v==null?'—':Number(v).toFixed(2)+'×'; }
+  function $(id){ return document.getElementById(id); }
 
   function allCodes(){ return ((DATA&&DATA.entities)||[]).map(entCode); }
-  // entity selection + persistence are managed by the shared FLScope component (created on data load).
   function entCode(e){ return e.code||e.id||e.name; }
-  function ownerOf(code){ var o=PROFILES&&PROFILES.overrides&&PROFILES.overrides[code]; return (o&&o.owner)||(PROFILES&&PROFILES.default_owner)||'Your company (self-managed)'; }
-  function isOverride(code){ return !!(PROFILES&&PROFILES.overrides&&PROFILES.overrides[code]); }
-  function isAll(){ var a=allCodes(); return a.length>0 && SEL && SEL.length===a.length; }
+  function isAll(){ var a=allCodes(); return !SEL || (a.length>0 && SEL.length===a.length); }
+  function selCodes(){ return isAll() ? null : SEL.slice(); }
+  function scopeWords(){
+    var total=allCodes().length;
+    if(isAll()) return 'all '+total+' compan'+(total===1?'y':'ies')+' you can see';
+    return SEL.map(function(c){ return nameOf(c); }).join(', ');
+  }
+  function selectAll(){ if(scope) scope.selectAll(); }
+  function toggleEntity(code){ if(scope) scope.toggle(code); }
 
-  function scopeEntities(){ var all=(DATA&&DATA.entities)||[]; if(!SEL) return all; return all.filter(function(e){ return SEL.indexOf(entCode(e))>=0; }); }
-
-  function selectAll(){ if(scope) scope.selectAll(); }            // delegate to FLScope
-  function toggleEntity(code){ if(scope) scope.toggle(code); }    // delegate to FLScope
-
-  function ownersInScope(){ var ents=scopeEntities(); var set=[]; ents.forEach(function(e){ var o=ownerOf(entCode(e)); if(set.indexOf(o)<0) set.push(o); }); return set; }
-  function ownerHasOverride(owner){ var ov=(PROFILES&&PROFILES.overrides)||{}; return Object.keys(ov).some(function(k){ return ov[k].owner===owner && ov[k].profile; }); }
-  function profileFor(owner){
-    var fb=(PROFILES&&PROFILES.default_thresholds_fallback)||{};
-    var cr=(DATA&&DATA.capital_rules)||{};
-    var base={ ltv_max:(cr.ltv&&cr.ltv.threshold!=null?cr.ltv.threshold:fb.ltv_max), dscr_min:(cr.dscr&&cr.dscr.threshold!=null?cr.dscr.threshold:fb.dscr_min), liquidity_floor:(cr.liquidity&&cr.liquidity.threshold!=null?cr.liquidity.threshold:fb.liquidity_floor), per_door_floor:(cr.per_door&&cr.per_door.threshold!=null?cr.per_door.threshold:fb.per_door_floor) };
-    var ov=(PROFILES&&PROFILES.overrides)||{};
-    var key=Object.keys(ov).filter(function(k){ return ov[k].owner===owner && ov[k].profile; })[0];
-    if(key){ var p=ov[key].profile; for(var f in p){ base[f]=p[f]; } }
-    if(FLS_OVR){                                          // owner's knob = highest-priority override (Financials setbar)
-      if(FLS_OVR.ltv_max!=null)          base.ltv_max=FLS_OVR.ltv_max/100;   // param is % (65) -> profile uses a fraction (0.65)
-      if(FLS_OVR.dscr_min!=null)         base.dscr_min=FLS_OVR.dscr_min;
-      if(FLS_OVR.liquidity_floor!=null)  base.liquidity_floor=FLS_OVR.liquidity_floor;
-      if(FLS_OVR.per_door_floor!=null)   base.per_door_floor=FLS_OVR.per_door_floor;
-    }
-    return base;
+  // ── the selection's payload (server-side) ────────────────────────────────────────────────
+  function refreshView(){
+    var seq=++VIEW_SEQ;
+    if(!DATA){ VIEW=null; return; }
+    if(isAll()){ VIEW=DATA; VIEW_ERR=null; renderView(); return; }
+    if(!SEL.length){ VIEW=null; VIEW_ERR={none:true}; renderView(); return; }
+    VIEW=null; VIEW_ERR={loading:true}; renderView();
+    FF.dashboard(SEL).then(function(r){
+      if(seq!==VIEW_SEQ) return;                          // a newer selection is already loading
+      if(r && r.ok && r.data && typeof r.data==='object'){ VIEW=r.data; VIEW_ERR=null; }
+      else { VIEW=null; VIEW_ERR=r||{status:0}; }
+      renderView();
+    });
+  }
+  function viewProblem(what){
+    if(!VIEW_ERR) return '— unavailable —';
+    if(VIEW_ERR.none) return 'No companies selected. Tap a company above, or ★ All companies.';
+    if(VIEW_ERR.loading) return 'loading the selected companies…';
+    return FF.problemText(VIEW_ERR, what||'load the selected companies');
   }
 
-  // Capital Rules evaluate at the OWNER level across that owner's entities (covenants are portfolio-level per owner).
+  // Capital Rules: the server bands on the account's thresholds for the companies in view.
   function renderRules(){
-    if(!DATA) return;   // after fail() a knob change must not repaint the rules over "— unavailable —"
-    var pill=document.getElementById('rulescope');
-    var owners=ownersInScope();
-    var cr=(DATA&&DATA.capital_rules)||{};
+    var pill=$('rulescope'), box=$('rules'), src=$('rulesource');
+    box.className='ruleg';
+    if(!VIEW){ box.innerHTML='<div class="muted small">'+esc(viewProblem('load the rules'))+'</div>'; src.textContent=''; pill.textContent=''; return; }
+    pill.textContent=isAll()?'all companies':('selected: '+SEL.length+' of '+allCodes().length);
+    pill.className='pill '+(isAll()?'rg':'ry');
+    var cr=VIEW.capital_rules||{};
     var order=[['ltv','LTV',fmtLtv],['dscr','DSCR',fmtDscr],['liquidity','LIQUIDITY',money],['per_door','PER-DOOR',money]];
-    var defaultOwner=(PROFILES&&PROFILES.default_owner)||'Your company (self-managed)';
-    document.getElementById('rules').className='ruleg';
-
-    if(owners.length<=1 && (!owners.length || !ownerHasOverride(owners[0]))){
-      var ow=owners[0]||defaultOwner;
-      var prof=FLS_OVR?profileFor(ow):null;                 // knob-adjusted threshold targets for the single owner
-      pill.textContent=ow+' · consolidated'; pill.className='pill rg';
-      document.getElementById('rules').innerHTML=order.map(function(o){
-        var r=cr[o[0]]; if(!r) return '';
-        var st=r.status||'UNKNOWN'; var cls=ruleColor(st);
-        var profKey={ltv:'ltv_max',dscr:'dscr_min',liquidity:'liquidity_floor',per_door:'per_door_floor'}[o[0]];
-        var thr=(prof&&prof[profKey]!=null)?prof[profKey]:r.threshold;   // knob target if set, else API threshold (status + value stay from the API)
-        // TD-142: `threshold` is now the COVENANT ceiling (LTV 65%, was 50%) and the 45-50% goal
-        // arrives as its own `target` field, so show both rather than letting the target vanish
-        // from the UI. Rendered ONLY when the API sends it, so a pre-TD-142 payload displays
-        // exactly as before and deploy order does not matter (the 2.3b liquidity-prose pattern).
-        var tgt=(r.target!=null)?(' · target '+o[2](r.target)):'';
-        var sub=st==='UNKNOWN'?(FLS_OVR&&thr!=null?('thresh '+o[2](thr)+tgt+' · pending (sandbox)'):'pending (sandbox)'):('thresh '+o[2](thr)+tgt+(r.headroom!=null?' · head '+o[2](r.headroom):''));
-        var click=o[0]==='per_door'?' onclick="flOpen(\'property-file\')" style="cursor:pointer" title="Open Property File — per-door numbers"':'';
-        return '<div class="rule '+cls+'"'+click+'><div class="rn">'+o[1]+'</div><div class="rv">'+(st==='UNKNOWN'?'—':o[2](r.value))+'</div><div class="rt">'+esc(sub)+(o[0]==='per_door'?' ↗':'')+'</div></div>';
-      }).join('');
-      return;
-    }
-    pill.textContent=owners.length+' owners'; pill.className='pill ry';
-    document.getElementById('rules').className='';
-    document.getElementById('rules').innerHTML=owners.map(function(ow){
-      var prof=profileFor(ow);
-      var cards=[['LTV','ltv_max',function(v){return v==null?'—':Math.round(v*100)+'%';}],['DSCR','dscr_min',fmtDscr],['LIQUIDITY','liquidity_floor',money],['PER-DOOR','per_door_floor',money]]
-        .map(function(c){ return '<div class="rule"><div class="rn">'+c[0]+'</div><div class="rv">—</div><div class="rt">thresh '+c[2](prof[c[1]])+' · pending</div></div>'; }).join('');
-      return '<div style="margin-bottom:10px"><div class="small muted" style="margin-bottom:6px;font-weight:700">'+esc(ow)+'</div><div class="ruleg">'+cards+'</div></div>';
-    }).join('');
+    box.innerHTML=order.map(function(o){
+      var r=cr[o[0]]; if(!r) return '';
+      var st=(r.status==='GREEN'||r.status==='YELLOW'||r.status==='RED')?r.status:'UNKNOWN';
+      // TD-142: `threshold` is the covenant line; the target arrives as its own field (shown only when sent)
+      var tgt=(r.target!=null)?(' · target '+o[2](r.target)):'';
+      var line=(r.threshold!=null)?('line '+o[2](r.threshold)+tgt):'line not sent';
+      var sub=st==='UNKNOWN' ? line+' · not measured yet' : line+(r.headroom!=null?' · room '+o[2](r.headroom):'');
+      var attrs=o[0]==='per_door'?' data-open="property-file" style="cursor:pointer" title="Open Property File — per-door numbers"':'';
+      return '<div class="rule '+ruleColor(st)+'"'+attrs+'><div class="rn">'+o[1]+'</div><div class="rv">'+(st==='UNKNOWN'?'—':esc(o[2](r.value)))+'</div><div class="rt">'+esc(sub)+(o[0]==='per_door'?' ↗':'')+'</div></div>';
+    }).join('') || '<div class="muted small">The capital rules were not sent by this API build.</div>';
+    var s=VIEW.capital_rule_settings;
+    src.innerHTML=esc(FF.settingsSourceText(s))+((s&&s.database_update_needed)?' <span class="pill ry">database update needed for your own thresholds</span>':'');
   }
-
-  function sum(ents,field){ return ents.reduce(function(a,e){ var v=Number(e[field]); return a+(isNaN(v)?0:v); },0); }
 
   function renderHeadline(){
-    var hm=(DATA&&DATA.headline_metrics)||{};
-    var lab=document.getElementById('hmscope');
-    var cards, total=allCodes().length, n=SEL?SEL.length:total;
-    if(isAll() || !SEL){
-      lab.textContent='all entities (consolidated)';
-      cards=[['Revenue YTD',hm.total_revenue_ytd],['NOI YTD',hm.total_noi_ytd],['Cash',hm.cash_position],['Debt',hm.total_debt]];
-    } else if(n===0){
-      lab.textContent='none selected — tap a company below';
-      cards=[['Revenue YTD',0],['NOI YTD',0],['Cash',0],['Debt',0]];
+    var lab=$('hmscope'), cards;
+    if(!VIEW){
+      lab.textContent=VIEW_ERR&&VIEW_ERR.loading?'loading…':'';
+      cards=[['Revenue YTD',null],['NOI YTD',null],['Cash',null],['Debt',null]];
     } else {
-      var ents=scopeEntities();
-      lab.textContent='selected: '+n+' of '+total;
-      cards=[['Revenue YTD',sum(ents,'revenue_ytd')],['NOI YTD',sum(ents,'noi_ytd')],['Cash',sum(ents,'cash')],['Debt',sum(ents,'debt')]];
+      var hm=VIEW.headline_metrics||{};
+      lab.textContent=isAll()?'all companies':('selected: '+SEL.length+' of '+allCodes().length+' (recalculated by the server)');
+      cards=[['Revenue YTD',hm.total_revenue_ytd],['NOI YTD',hm.total_noi_ytd],['Cash',hm.cash_position],['Debt',hm.total_debt]];
     }
-    document.getElementById('headline').innerHTML=cards.map(function(m){ return '<div class="t"><div class="v">'+money(m[1])+'</div><div class="k">'+m[0]+'</div></div>'; }).join('');
+    $('headline').innerHTML=cards.map(function(m){ return '<div class="t"><div class="v">'+esc(money(m[1]))+'</div><div class="k">'+m[0]+'</div></div>'; }).join('');
   }
 
+  function ruleTd(rule, kind){
+    var c=FF.ruleCell(rule, kind);
+    if(c.unknown) return '<td><button class="xref" type="button" data-open="portfolio-facts" title="'+esc(c.title)+'">'+esc(c.text)+'</button></td>';
+    return '<td><span class="pill '+c.cls+'" title="'+esc(c.title)+'">'+esc(c.text)+'</span></td>';
+  }
   function renderEntities(){
     var all=(DATA&&DATA.entities)||[];
-    document.getElementById('allbtn').className='btn'+(isAll()||!SEL?' on':'');
+    $('allbtn').className='btn'+(isAll()?' on':'');
+    if(!all.length){ $('entities').innerHTML='<tbody><tr><td class="muted">No companies in your view yet.</td></tr></tbody>'; return; }
     var rows=all.map(function(e){
       var c=entCode(e); var on=!SEL||SEL.indexOf(c)>=0;
-      var sandbox=!(Number(e.cash)>0);
-      var ruleTag=isOverride(c)?'<span class="pill ry">custom rules</span>':'<span class="pill">ECH default</span>';
-      return '<tr class="entrow'+(on?' sel':'')+'" onclick="toggleEntity(\''+esc(c)+'\')" title="tap to include / exclude">'+
-        '<td><span class="ck">'+(on?'✓':'')+'</span>'+esc(e.name||c)+'<div class="small muted">'+esc(ownerOf(c))+' · '+ruleTag+'</div></td>'+
-        '<td>'+(Number(e.cash)>0?money(e.cash):'—')+'</td>'+
-        '<td class="muted">'+money(e.noi_ytd)+'</td>'+
-        '<td class="muted">'+money(e.debt)+'</td>'+
-        '<td><span class="tag '+(sandbox?'b-gray':'b-green')+'">'+(sandbox?'sandbox':'live')+'</span></td></tr>';
+      var linked=Number(e.cash)>0;
+      return '<tr class="entrow'+(on?' sel':'')+'" data-code="'+esc(c)+'" title="tap to include or leave out">'+
+        '<td><span class="ck">'+(on?'✓':'')+'</span>'+esc(e.name||c)+'</td>'+
+        '<td>'+(linked?esc(money(e.cash)):'—')+'</td>'+
+        '<td class="muted">'+esc(money(e.noi_ytd))+'</td>'+
+        '<td class="muted">'+esc(money(e.debt))+'</td>'+
+        ruleTd(e.ltv,'ltv')+ruleTd(e.per_door,'per_door')+'</tr>';
     }).join('');
-    document.getElementById('entities').innerHTML='<thead><tr><th>ENTITY · OWNER / RULES</th><th>CASH</th><th>NOI YTD</th><th>DEBT</th><th>STATUS</th></tr></thead><tbody>'+rows+'</tbody>';
+    $('entities').innerHTML='<thead><tr><th>COMPANY</th><th>CASH</th><th>NOI YTD</th><th>DEBT</th><th>LTV</th><th>PER DOOR</th></tr></thead><tbody>'+rows+'</tbody>';
   }
 
   function renderScopeNote(){
-    var note=document.getElementById('scopenote');
-    var total=allCodes().length, n=SEL?SEL.length:total;
-    if(isAll()||!SEL){ note.innerHTML='Showing <b>all entities, consolidated</b>. Tap a company below to scope the metrics + reports; tap more for a combo. Capital Rules are measured per <b>owner</b> at the consolidated level.'; return; }
-    if(n===0){ note.innerHTML='<b>No entities selected.</b> Tap a company below, or ★ All (consolidated).'; return; }
-    var ents=scopeEntities(); var selCash=sum(ents,'cash');
-    var cr=(DATA&&DATA.capital_rules)||{}; var liq=cr.liquidity||{};
-    // Read owner liquidity from STATUS, never a bare value. UNKNOWN carries value:null (FL 2.3b);
-    // the old `(...value)||0` printed "$0 owner liquidity", which reads as "the owner has no cash"
-    // instead of "not measured yet" — and `||0` would fold a genuine $0 the same way.
-    var liqKnown=(liq.status && liq.status!=='UNKNOWN' && liq.value!=null);
-    var liqTxt=liqKnown?(' of the '+money(liq.value)+' owner liquidity'):'; owner liquidity is not measured yet';
-    note.innerHTML='Scoped to <b>'+n+' of '+total+'</b>. Headline metrics + reports reflect this selection. <b>Capital Rules stay owner-level</b> ('+esc(ownersInScope().join(', '))+'): these entities hold '+money(selCash)+liqTxt+'. A different owner’s rule set applies automatically when an entity is managed for a third party (data/STUB_CAPITAL_PROFILES.json).';
+    var note=$('scopenote');
+    if(!DATA){ note.textContent=''; return; }
+    var total=allCodes().length;
+    if(isAll()){ note.innerHTML='Showing <b>all '+total+' compan'+(total===1?'y':'ies')+'</b> you can see. Tap a company below to narrow every figure on this page; the Foundation Layer recalculates for the selection.'; return; }
+    var ig=(VIEW&&VIEW.scope&&Array.isArray(VIEW.scope.ignored_entity_codes))?VIEW.scope.ignored_entity_codes:[];
+    note.innerHTML='Narrowed to <b>'+SEL.length+' of '+total+'</b> companies. Rules, headline, reports and trend are recalculated by the server for this selection.'+
+      (ig.length?' Left out because they are outside your access: '+esc(ig.join(', '))+'.':'');
   }
 
   // ── TD-244 (B7b surface): FL wholly_owned_rollups — one card per PARENT ─────────────────────
@@ -364,38 +396,212 @@
     note.innerHTML='<code>wholly_owned_rollups</code>'+(R.length ? (basis ? ' · '+esc(basis) : '') : ' · Only 100.00 consolidates into the parent&rsquo;s rollup.')+entNote;
   }
 
-  function renderAll(){ renderRules(); renderHeadline(); renderEntities(); renderScopeNote(); }
+  // ── reports ──────────────────────────────────────────────────────────────────────────────
+  function statusPill(st){ return st==='KNOWN'?'':(st==='PARTIAL'?' <span class="pill ry">partial</span>':' <span class="pill">not known</span>'); }
+  function renderReport(){
+    Array.prototype.forEach.call(document.querySelectorAll('[data-report]'), function(b){ b.className='btn'+(b.getAttribute('data-report')===CUR_REPORT?' on':''); });
+    var head=$('reporthead'), body=$('reportbody');
+    if(!VIEW){ head.textContent=''; body.innerHTML='<div class="muted small">'+esc(viewProblem('load the report'))+'</div>'; return; }
+    var rep=FF.report(VIEW, CUR_REPORT);
+    head.textContent=rep.heading;
+    var bs=rep.key==='balance_sheet';
+    if(!rep.available || (rep.empty && !bs)){ body.innerHTML='<div class="muted small">'+esc(rep.emptyText)+'</div>'; return; }
+    var lead=(bs && rep.empty)?'<div class="muted small" style="margin-bottom:6px">'+esc(rep.emptyText)+'</div>':'';
+    body.innerHTML=lead+'<div class="tablewrap"><table class="rep"><tbody>'+rep.rows.map(function(r){
+      return '<tr'+(r.total?' class="tot"':'')+'><td>'+esc(r.label)+(bs?statusPill(r.status):'')+(r.note?'<div class="rnote">'+esc(r.note)+'</div>':'')+'</td><td class="amt">'+esc(r.amountText)+'</td></tr>';
+    }).join('')+'</tbody></table></div>';
+  }
+  function download(kind){
+    var note=$('reportnote');
+    if(!VIEW){ note.textContent='Nothing to download yet: the report has not loaded.'; return; }
+    var rep=FF.report(VIEW, CUR_REPORT);
+    var meta={scope:scopeWords(), generated:ts(VIEW.generated_at)};
+    var text=kind==='pdf'?FF.reportPdf(rep, meta):FF.reportCsv(rep, meta);
+    var name=FF.fileName(rep, kind, VIEW.week_of);
+    try{
+      var blob=new Blob([text],{type:kind==='pdf'?'application/pdf':'text/csv;charset=utf-8'});
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement('a'); a.href=url; a.download=name; a.style.display='none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(e){} }, 4000);
+      note.textContent='Downloaded '+name+'. Emailing reports is not turned on: attach the file yourself.';
+    }catch(e){ note.textContent='This browser could not save the file. Nothing was sent anywhere.'; }
+  }
+
+  // ── 12-week trend ────────────────────────────────────────────────────────────────────────
+  function bar(v, max){
+    if(v==null||!max) return '<div class="bar"><i style="width:0%"></i></div>';
+    var w=Math.max(0, Math.min(100, Math.round(Math.abs(v)/max*100)));
+    return '<div class="bar'+(v<0?' neg':'')+'"><i style="width:'+w+'%"></i></div>';
+  }
+  function renderTrend(){
+    var box=$('trend');
+    if(!VIEW){ box.innerHTML='<div class="muted small">'+esc(viewProblem('load the trend'))+'</div>'; return; }
+    var t=FF.trend(VIEW);
+    if(!t.available){ box.innerHTML='<div class="muted small">The 12-week trend is not sent by this API build.</div>'; return; }
+    if(t.empty){ box.innerHTML='<div class="muted small">No transactions in the last 12 weeks yet, so there is no trend to draw.</div>'; return; }
+    box.innerHTML='<div class="trow small muted" style="border-top:0"><span>WEEK OF</span><span>REVENUE</span><span>NOI</span></div>'+t.rows.map(function(r){
+      return '<div class="trow"><span>'+esc(r.week_of)+'</span><span>'+bar(r.revenue,t.max)+'<div class="bv">'+esc(money(r.revenue))+'</div></span><span>'+bar(r.noi,t.max)+'<div class="bv">'+esc(money(r.noi))+'</div></span></div>';
+    }).join('');
+  }
+
+  // ── transactions + recategorize ──────────────────────────────────────────────────────────
+  var TX={state:'loading', rows:[], resp:null, msg:{}}, TX_SEQ=0;
+  function loadTx(){
+    var seq=++TX_SEQ; TX.state='loading'; renderTx();
+    FF.transactions({limit:200}).then(function(r){
+      if(seq!==TX_SEQ) return;
+      if(r && r.ok && r.data && Array.isArray(r.data.transactions)){ TX.state='ok'; TX.rows=r.data.transactions; }
+      else { TX.state='error'; TX.resp=r; }
+      renderTx();
+    });
+  }
+  function companyOptions(current){
+    var ents=(DATA&&DATA.entities)||[], seen=false;
+    var opts=ents.map(function(e){ var c=entCode(e); if(c===current) seen=true; return '<option value="'+esc(c)+'"'+(c===current?' selected':'')+'>'+esc(e.name||c)+'</option>'; });
+    if(current && !seen) opts.unshift('<option value="'+esc(current)+'" selected>'+esc(current)+'</option>');
+    return opts.join('');
+  }
+  function categoryOptions(current){
+    var out=['<option value=""'+(current?'':' selected')+'>— Needs a category —</option>'], seen=!current;
+    FF.CATEGORIES.forEach(function(c){ if(c.code===current) seen=true; out.push('<option value="'+esc(c.code)+'"'+(c.code===current?' selected':'')+'>'+esc(c.name)+'</option>'); });
+    if(!seen) out.push('<option value="'+esc(current)+'" selected>'+esc(current)+'</option>');
+    return out.join('');
+  }
+  function renderTx(){
+    var st=$('txstatus'), list=$('txlist');
+    if(TX.state==='loading'){ st.textContent='loading transactions…'; list.innerHTML=''; return; }
+    if(TX.state==='error'){ st.textContent=FF.problemText(TX.resp,'load the transactions'); list.innerHTML=''; return; }
+    var only=$('txonly').checked, q=$('txq').value;
+    var codes=selCodes();
+    var inScope=FF.filterTransactions(TX.rows,{codes:codes});
+    var need=inScope.filter(FF.isUncategorized).length;
+    var rows=FF.filterTransactions(TX.rows,{codes:codes, uncategorized:only, q:q});
+    if(!TX.rows.length){ st.textContent='No bank transactions yet. They appear here once a bank account is linked.'; list.innerHTML=''; return; }
+    st.textContent=need+' of '+inScope.length+' transaction'+(inScope.length===1?'':'s')+' in view need a category'+(TX.rows.length>=200?' (the newest 200 are loaded)':'')+'. Uncategorized ones are left out of the profit and loss until they get one.';
+    if(!rows.length){ list.innerHTML='<div class="muted small" style="padding:8px 0">'+(only?'Nothing here needs a category.':'No transactions match.')+'</div>'; return; }
+    list.innerHTML=rows.map(function(t){
+      var id=String(t.id), m=TX.msg[id]||'';
+      return '<div class="txrow" data-id="'+esc(id)+'">'+
+        '<div class="txtop"><span><b>'+esc(FF.txLabel(t))+'</b><div class="small muted">'+esc(String(t.posted_date||'').slice(0,10))+' · '+esc(nameOf(t.entity_code))+' · '+esc(FF.categoryName(t.category_code))+(t.is_intercompany?' · between your companies':'')+'</div></span><span style="white-space:nowrap">'+esc(FF.txAmountText(t))+'</span></div>'+
+        '<div class="txctl"><select class="txcat" aria-label="Category">'+categoryOptions(t.category_code||'')+'</select>'+
+        '<select class="txent" aria-label="Company">'+companyOptions(t.entity_code)+'</select>'+
+        '<label><input type="checkbox" class="txic" data-ic="'+(t.is_intercompany?'1':'0')+'"> Between my companies</label>'+
+        '<button class="btn" type="button" data-save="'+esc(id)+'">Save</button><span class="txmsg">'+esc(m)+'</span></div></div>';
+    }).join('');
+    Array.prototype.forEach.call(list.querySelectorAll('input.txic'), function(b){ b.checked=b.getAttribute('data-ic')==='1'; });
+  }
+  function saveTx(btn){
+    var id=btn.getAttribute('data-save'), row=btn.closest('.txrow');
+    var t=null; TX.rows.forEach(function(r){ if(String(r.id)===id) t=r; });
+    if(!t||!row) return;
+    var patch=FF.correctionPatch(t,{category_code:row.querySelector('.txcat').value, is_intercompany:row.querySelector('.txic').checked, entity_code:row.querySelector('.txent').value});
+    if(!patch){ TX.msg[id]='Nothing changed.'; renderTx(); return; }
+    btn.disabled=true;
+    FF.correct(id, patch).then(function(r){
+      if(r && r.ok && r.data && r.data.transaction){
+        var fresh=r.data.transaction;
+        TX.rows=TX.rows.map(function(x){ return String(x.id)===id ? Object.assign({}, x, fresh) : x; });
+        TX.msg[id]='Saved.';
+        renderTx();
+        loadDashboard();                                  // the reports and rules pick the change up from the server
+      } else {
+        TX.msg[id]=FF.problemText(r,'change this transaction');
+        renderTx();
+      }
+    });
+  }
+
+  // ── thresholds (the account's own, server-side) ──────────────────────────────────────────
+  var THR={state:'loading', resp:null, data:null};
+  function thrFmt(t, v){ if(v==null) return '—'; return t.kind==='pct'?fmtLtv(v):(t.kind==='x'?fmtDscr(v):money(v)); }
+  function loadThr(){
+    THR.state='loading'; renderThr();
+    FF.settings().then(function(r){
+      THR.resp=r;
+      if(r && r.ok && r.data && r.data.values){ THR.state='owner'; THR.data=r.data; }
+      else THR.state='refused';
+      renderThr();
+    });
+  }
+  function renderThr(){
+    var note=$('thrnote'), body=$('thrbody');
+    var inUse=(THR.data)||(DATA&&DATA.capital_rule_settings)||null;
+    if(THR.state==='loading'){ note.textContent='loading…'; body.innerHTML=''; return; }
+    if(THR.state==='owner'){
+      note.textContent=FF.settingsSourceText(THR.data)+' These lines decide when a rule turns yellow or red.'+(THR.data.database_update_needed?' Saving your own thresholds needs a database update that has not been applied yet.':'');
+      var f=FF.settingsToForm(THR.data.values);
+      body.innerHTML='<div class="thrg" style="margin-top:10px">'+FF.THRESHOLDS.map(function(t){
+        return '<div><label for="thr_'+t.key+'">'+esc(t.label)+(t.kind==='pct'?' (%)':t.kind==='money'?' ($)':'')+'</label><input id="thr_'+t.key+'" type="text" inputmode="decimal" value="'+esc(f[t.key])+'"></div>';
+      }).join('')+'</div><div class="filt" style="margin-top:10px"><button class="btn primary" type="button" id="thrsave">Save thresholds</button><button class="btn" type="button" id="thrreset">Fill in the standard set</button></div>';
+      return;
+    }
+    var r=THR.resp||{status:0};
+    var why=r.status===403?'Only the account owner can change the capital-rule thresholds.'
+      :(r.status===409?FF.problemText(r,'load the thresholds'):FF.problemText(r,'load the thresholds'));
+    note.textContent=why;
+    if(inUse && inUse.values){
+      body.innerHTML='<div class="small" style="margin-top:8px">'+esc(FF.settingsSourceText(inUse))+'</div><div class="tablewrap"><table class="rep"><tbody>'+FF.THRESHOLDS.map(function(t){
+        return '<tr><td>'+esc(t.label)+'</td><td class="amt">'+esc(thrFmt(t, FF.num(inUse.values[t.key])))+'</td></tr>';
+      }).join('')+'</tbody></table></div>';
+    } else body.innerHTML='';
+  }
+  function saveThr(){
+    var msg=$('thrmsg'), form={};
+    FF.THRESHOLDS.forEach(function(t){ var el=$('thr_'+t.key); form[t.key]=el?el.value:''; });
+    var chk=FF.formToSettings(form);
+    if(!chk.ok){ msg.textContent=chk.error; return; }
+    var btn=$('thrsave'); if(btn) btn.disabled=true;
+    msg.textContent='Saving…';
+    FF.saveSettings(chk.values).then(function(r){
+      if(r && r.ok && r.data && r.data.values){
+        THR.data=r.data; THR.state='owner'; renderThr();
+        $('thrmsg').textContent='Saved. The capital rules now use these thresholds.';
+        loadDashboard();
+      } else {
+        if(btn) btn.disabled=false;
+        $('thrmsg').textContent=FF.problemText(r,'save the thresholds');
+      }
+    });
+  }
+  function resetThr(){
+    var d=THR.data&&THR.data.defaults; if(!d) return;
+    var f=FF.settingsToForm(d);
+    FF.THRESHOLDS.forEach(function(t){ var el=$('thr_'+t.key); if(el) el.value=f[t.key]; });
+    $('thrmsg').textContent='The standard thresholds are filled in. Press Save to use them.';
+  }
+
+  function renderView(){ renderRules(); renderHeadline(); renderEntities(); renderScopeNote(); renderReport(); renderTrend(); if(TX.state==='ok') renderTx(); }
 
   function render(d, source){
     DATA=d;
     var hm=d.headline_metrics||{};
     var hasIncome=Number(hm.total_revenue_ytd)>0;
-    var bar=document.getElementById('statusbar');
+    var bar=$('statusbar');
     if(hasIncome){ bar.className='livewire livegreen'; bar.innerHTML='🟢 LIVE — Foundation Layer ledger data · week of '+esc(d.week_of||''); }
-    else { bar.className='livewire'; bar.innerHTML='🔌 LIVE WIRE — real dollar figures pending (ledger engine not finished). Rules + structure are live; revenue / NOI read $0 honestly.'; }
+    else { bar.className='livewire'; bar.innerHTML='🔌 LIVE WIRE — no income has been recorded yet, so revenue and NOI read $0 from the server. Rules and structure are live.'; }
     if(!scope){
       scope=FLScope.create({
         items:(DATA.entities||[]).map(function(e){ return {id:entCode(e), label:(e.name||entCode(e))}; }),
         unit:'entity', persistKey:SEL_LS,
-        onChange:function(ids){ SEL=ids.slice(); renderAll(); }   // mirror selection, re-render rows
+        onChange:function(ids){ SEL=ids.slice(); refreshView(); }   // the server recalculates for the selection
       });
-    } else { renderAll(); }
+    } else { refreshView(); }
     // a rollup render fault must never blank the other sections or read as an outage
     try{ renderRollups(); }catch(e){ rollupFault('from this payload'); }
-    document.getElementById('stamp').textContent='Source: '+source+' · generated '+ts(d.generated_at);
+    if(THR.state!=='owner') renderThr();                  // the read-only list shows the thresholds in use
+    $('stamp').textContent='Source: '+source+' · generated '+ts(d.generated_at);
     try{ if(window.FLState&&FLState.setLocal) FLState.setLocal(LS, {ts:d.generated_at}); else localStorage.setItem(LS, JSON.stringify({ts:d.generated_at})); }catch(e){}   // this person's "last good" (TD-264)
   }
 
   function fail(err){
-    DATA=null;   // nothing rendered from this load — a late /api/entities response has nothing to paint over
+    DATA=null; VIEW=null; VIEW_ERR=err||{status:0}; VIEW_SEQ++;   // nothing rendered from this load
     var last=''; try{ var s=(window.FLState&&FLState.local) ? FLState.local(LS) : JSON.parse(localStorage.getItem(LS)||'null'); if(s&&s.ts) last=' · last good '+ts(s.ts); }catch(e){}
-    var bar=document.getElementById('statusbar'); bar.className='livewire apidown';
+    var bar=$('statusbar'); bar.className='livewire apidown';
     var det=err&&err.data&&err.data.detail; det=(typeof det==='string' && det) ? det : null;
     // a sign-in state is claimed ONLY when fl-api is present to answer; with the shared scripts unloaded (offline: the
     // tile HTML is cached, shared/*.js is not) nothing about the session is known — say that, never "not signed in"
     var api=window.flApi||{}, canTell=false, expired=false, signedIn=true;
-    // a throwing client (even a throwing property read) must never leave the bar stuck; a failing authExpired() must
-    // not undo a successful authed() read
     try{ canTell=(typeof api.authed==='function'); if(canTell) signedIn=!!api.authed(); }catch(e){ canTell=false; signedIn=true; }
     if(canTell){ try{ expired=!!(typeof api.authExpired==='function' && api.authExpired()); }catch(e){ expired=false; } }
     // TD-244: the read is status-carrying — a refusal, an expired session, a server error or a render fault is NOT an outage
@@ -403,51 +609,46 @@
     else if(err && err.status===403) bar.innerHTML='⛔ Not allowed — '+esc(det||'HTTP 403')+'. No figures shown (never faked).';   // require_financials_sensitive, FL's detail verbatim
     else if(err && err.status===401) bar.innerHTML=(expired ? '⚠ Session expired — sign in again.' : '⚠ HTTP 401 — not authenticated'+(det?' ('+esc(det)+')':'')+'; sign in again.')+' No figures shown (never faked).';
     else if(err && err.status>=400) bar.innerHTML='⚠ HTTP '+err.status+' — '+esc(det||'the Foundation Layer dashboard returned an error')+last+'. No figures shown (never faked).';
-    // status 0 with NO request made: fl-api's proactive refresh failed (the session died while idle) or there is no session
-    else if(expired && !signedIn) bar.innerHTML='⚠ Session expired — sign in again. No figures shown (never faked).';   // confirmed dead AND no token now
+    else if(expired && !signedIn) bar.innerHTML='⚠ Session expired — sign in again. No figures shown (never faked).';
     else if(!signedIn) bar.innerHTML='⚠ Not signed in — sign in to load figures. No figures shown (never faked).';
     else if(!canTell) bar.innerHTML='⚠ The dashboard scripts did not load — reload the tile. No figures shown (never faked).';
     else bar.innerHTML='⚠ API unreachable — the Foundation Layer dashboard is not responding'+last+'. No figures shown (never faked).';
-    document.getElementById('rules').innerHTML='<div class="muted small">— unavailable —</div>';
-    document.getElementById('headline').innerHTML='';
-    document.getElementById('entities').innerHTML='<tbody><tr><td class="muted">— unavailable —</td></tr></tbody>';
-    document.getElementById('scopenote').textContent='';
-    document.getElementById('rollups').innerHTML='<div class="muted small">— unavailable —</div>';
-    document.getElementById('rollupwarn').innerHTML='';
-    document.getElementById('rollupnote').textContent='';
+    $('rules').innerHTML='<div class="muted small">— unavailable —</div>';
+    $('rulesource').textContent='';
+    $('headline').innerHTML='';
+    $('entities').innerHTML='<tbody><tr><td class="muted">— unavailable —</td></tr></tbody>';
+    $('scopenote').textContent='';
+    $('rollups').innerHTML='<div class="muted small">— unavailable —</div>';
+    $('rollupwarn').innerHTML='';
+    $('rollupnote').textContent='';
+    $('reporthead').textContent='';
+    $('reportbody').innerHTML='<div class="muted small">— unavailable —</div>';
+    $('trend').innerHTML='<div class="muted small">— unavailable —</div>';
   }
 
-  function report(name){ var n=SEL?SEL.length:allCodes().length; var sc=(isAll()||!SEL)?' (all entities, consolidated)':(n===0?' (no entities selected)':(' for the '+n+' selected entit'+(n>1?'ies':'y'))); document.getElementById('reportnote').innerHTML='<b>'+name+'</b>'+sc+' is pre-production: the ledger reads $0 until real income flows at Plaid production. The weekly pack generates from the Foundation Layer ledger.'; }
-  function emailReport(){ document.getElementById('reportnote').innerHTML='Live build: opens the email flow (recipient · scope · note) and sends the report via the Foundation Layer report pipeline. No external send is wired in this public preview.'; }
-
   var LOAD_SEQ = 0;
-  function load(){
+  function loadDashboard(){
     var api=window.flApi||{}, seq=++LOAD_SEQ;
-    DATA=null; ENTX={ok:false, status:0, data:null, pending:true};   // a (re)load starts clean: no stale payload or entity rows leak into it
+    ENTX={ok:false, status:0, data:null, pending:true};   // a (re)load starts clean: no stale entity rows leak into it
     // status-carrying dashboard read (callX never rejects) so a 403 is told apart from an outage; the older
     // call() shape is kept as a fallback for a stale-cached fl-api
     var dashP = api.callX ? api.callX('GET', FL)
       : (api.call ? api.call('GET', FL).then(function(d){ return d ? {ok:true,status:200,data:d} : {ok:false,status:0,data:null}; }) : Promise.resolve({ok:false,status:0,data:null}));
     // TD-244: the entity rows (id / parent_entity_id / ownership_pct) the rollup cards name their members by —
-    // fetched OFF the critical path: the dashboard renders exactly as before, and the rollup rows re-render
-    // with names and percentages when (and only if) this lands; a 0/403 only changes wording
+    // fetched OFF the critical path; a 0/403 only changes wording
     if(api.callX){
       var tmr=null;
       var onEnt=function(r){
         if(seq!==LOAD_SEQ) return;                       // superseded by a later load — its own entities call will paint
         if(tmr){ clearTimeout(tmr); tmr=null; }
         ENTX=r||{ok:false,status:0,data:null}; ENTX.pending=false;
-        if(DATA){ try{ renderRollups(); }catch(e){ rollupFault(ENTX.ok ? 'with the /api/entities rows' : 'after /api/entities did not load'); } }   // DATA is null until THIS load's dashboard rendered
+        if(DATA){ try{ renderRollups(); }catch(e){ rollupFault(ENTX.ok ? 'with the /api/entities rows' : 'after /api/entities did not load'); } }
       };
       api.callX('GET', ENT_PATH).then(onEnt);
-      // a request that never settles must not leave "why no %?" unanswered: after 10s the note says not loaded;
-      // if the real response lands later for this same load it still paints
       tmr=setTimeout(function(){ tmr=null; if(seq===LOAD_SEQ && ENTX.pending) onEnt({ok:false,status:0,data:null}); }, 10000);
     } else { ENTX.pending=false; }
-    return Promise.all([
-      dashP.then(function(r){ if(!r || !r.ok) throw r; return r.data; }),   // {status:403} -> fail() names the clearance; 0/5xx -> unreachable
-      fetch(PROFILES_URL,{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).catch(function(){ return null; })
-    ]).then(function(res){ if(seq!==LOAD_SEQ) return; PROFILES=res[1]||{default_owner:'Your company (self-managed)',overrides:{}}; render(res[0],'foundation-layer:api:scoped'); })
+    return Promise.resolve(dashP).then(function(r){ if(!r || !r.ok) throw r; return r.data; })
+      .then(function(d){ if(seq!==LOAD_SEQ) return; render(d,'foundation-layer:api:scoped'); })
       .catch(function(e){
         if(seq!==LOAD_SEQ) return;                            // a superseded load neither paints nor fails the screen
         // a transport result carries a status; anything else is a fault inside render() — say that, not "unreachable"
@@ -455,10 +656,26 @@
         fail((e && typeof e.status==='number') ? e : {status:0, render_error:msg});
       });
   }
+  function load(){ loadDashboard(); loadTx(); loadThr(); }
+
+  // ── events (no inline handlers: TD-239) ──────────────────────────────────────────────────
+  document.addEventListener('click', function(ev){
+    var t=ev.target; if(!t || !t.closest) return;
+    var o=t.closest('[data-open]'); if(o){ flOpen(o.getAttribute('data-open')); return; }
+    var rp=t.closest('[data-report]'); if(rp){ CUR_REPORT=rp.getAttribute('data-report'); renderReport(); return; }
+    var sv=t.closest('[data-save]'); if(sv){ saveTx(sv); return; }
+    var row=t.closest('tr.entrow'); if(row){ toggleEntity(row.getAttribute('data-code')); return; }
+    if(t.closest('#allbtn')){ selectAll(); return; }
+    if(t.closest('#dlcsv')){ download('csv'); return; }
+    if(t.closest('#dlpdf')){ download('pdf'); return; }
+    if(t.closest('#thrsave')){ saveThr(); return; }
+    if(t.closest('#thrreset')){ resetThr(); return; }
+  });
+  $('txonly').addEventListener('change', function(){ renderTx(); });
+  $('txq').addEventListener('input', function(){ renderTx(); });
+
   // a synchronous fault inside load() (a broken client) must reach fail(), never leave "Loading…" on screen
   try{ load(); }catch(e){ fail({status:0, render_error:(e && typeof e.message==='string' && e.message) || 'load fault'}); }
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
-<script>FLSettings.mount({ tileId:'financials', onChange:function(eff){ FLS_OVR=eff; if(typeof renderRules==='function') renderRules(); } });</script>
 </body>
 </html>
