@@ -87,7 +87,7 @@
 </div>
 
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   // In-tile view config from the core: show/hide sections. Never touches data.
   function applyViewCfg(ops){
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
@@ -99,8 +99,8 @@
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
 <script src="../../../shared/fl-auth.js?v=20261204a"></script>
 <script src="../../../shared/fl-api.js?v=20261204a"></script>
@@ -282,6 +282,23 @@
   }
   window.flTaxesUtil.summaryPath = summaryPath;
 
+  // No company in view: the words depend on who is asking (GET /api/me), the same three cases as
+  // shared/fl-api-overview.js noCompaniesText. Only a member ('user') hears the frozen no-access
+  // wording; an owner of a new account is not told they lack access to their own account. who = null
+  // (GET /api/me could not be read) gets the neutral words.
+  function noCompanyWords(who){
+    if (who && who.is_genesis) return 'No companies are on the platform yet, so there is no tax summary to show.';
+    if (who && who.role === 'user') return NO_ACCESS + ' ' + ASK_OWNER;
+    return 'No companies are in view for you yet, so there is no tax summary to show.';
+  }
+  window.flTaxesUtil.noCompanyWords = noCompanyWords;
+  function whoIsAsking(){
+    var me = window.flMe;
+    if (!me || typeof me.read !== 'function') return Promise.resolve(null);
+    return Promise.resolve(me.read()).then(function(m){ return m && m.ok && m.data ? m.data : null; },
+                                           function(){ return null; });
+  }
+
   var LOAD_SEQ = 0;                                          // only the newest answer is drawn
   function load(){
     var year = $('tx-year').value, ent = $('tx-ent').value, seq = ++LOAD_SEQ;
@@ -317,9 +334,12 @@
         return;
       }
       var s = r.data || {};
-      $('tx-scope').textContent = (s.entity_codes && s.entity_codes.length)
-        ? 'Companies: ' + s.entity_codes.map(function(c){ return ENTS[c] || c; }).join(', ')
-        : NO_ACCESS;
+      if (s.entity_codes && s.entity_codes.length) {
+        $('tx-scope').textContent = 'Companies: ' + s.entity_codes.map(function(c){ return ENTS[c] || c; }).join(', ');
+      } else {
+        $('tx-scope').textContent = noCompanyWords(null);
+        whoIsAsking().then(function(who){ if (seq === LOAD_SEQ) $('tx-scope').textContent = noCompanyWords(who); });
+      }
       renderDue(s.property_tax, s.year != null ? s.year : year);
       renderWriteOffs(s);
     });

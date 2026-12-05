@@ -186,7 +186,7 @@
   var PENDING=null;   // the carry of a property whose save was refused (for "open without saving")
   var DEALS=null;     // the Your deals card
 
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function $(id){ return document.getElementById(id); }
   function num(v){ v=String(v==null?'':v).replace(/[^0-9.]/g,''); return v===''?null:Number(v); }
   function signedIn(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
@@ -369,11 +369,12 @@
     viewOps=ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ if(el.id!=='df-scrape'&&el.id!=='df-manualcard') el.style.display=''; });
     viewOps.forEach(function(op){
-      document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){ el.style.display=(op.type==='remove')?'none':''; });
+      // compared as text, never built into a selector, so an odd target cannot throw
+      document.querySelectorAll('[data-view-section]').forEach(function(el){ if(op && el.getAttribute('data-view-section')===String(op.target)) el.style.display=(op.type==='remove')?'none':''; });
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261128a"></script>
 <script>FLSettings.mount({tileId:'deal-finder'});</script>

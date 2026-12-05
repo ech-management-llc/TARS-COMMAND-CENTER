@@ -26,6 +26,9 @@ jobs:
   # registry/drilldown check). Nothing below runs unless they are green.
   checks:
     uses: ./.github/workflows/board-checks.yml
+    # NP-1: only the private word list, not every secret
+    secrets:
+      FL_PURGE_WORDS: ${{ secrets.FL_PURGE_WORDS }}
 
   # V1-01 (fix round 2): a re-run of an OLD run (a "Re-run failed jobs" on a run whose checks
   # flaked, after a newer push already published) would otherwise publish its older commit and

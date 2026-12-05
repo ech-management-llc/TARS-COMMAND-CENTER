@@ -10,6 +10,12 @@
         by hashing every word in the repo, so they were a public list after all. The word check runs
         only when FL_PURGE_WORDS_FILE names a private file (one word per line) kept OUTSIDE this
         repo; without it the word check is reported as skipped and the structural checks still run.
+        CI (NP-1): board-checks.yml writes that file from the optional repository secret FL_PURGE_WORDS
+        before npm test, so CI runs the word check once the owner sets the secret (and
+        tests/w1_08_ci.test.js proves the check bites and never prints a word). Known limit: the
+        structural company-name checks in calendar_logic and w2_10_rent_roll ("<Name> LLC|Inc|Bank|
+        Credit Union") cannot see a bare company acronym or a bank brand written without a suffix;
+        only this word check catches those, so without the secret CI does not.
      2. no sample rows that create real records — the Deal Finder has no sample candidates with
         Analyze buttons, the Deal Decider has no "Load sample", and no tile fetches a sample reno
         estimate, a sample takeoff, a sample inbox or sample companies.
@@ -39,7 +45,10 @@ const tick = () => new Promise(r => setImmediate(r));
 const TILES = ['deal-analyzer', 'deal-finder', 'deal-screener', 'compliance', 'build-renovate', 'inbox',
   'lender-packet', 'sign', 'business-plan', 'entities',
   // wave 2a fix round (B2, PG1, PG5, PG8): the tiles that still carried first-customer rows or examples
-  'sell-exit', 'taxes', 'rent-roll', 'calendar', 'accounts-banking', 'loans-lenders'];
+  'sell-exit', 'taxes', 'rent-roll', 'calendar', 'accounts-banking', 'loans-lenders',
+  // wave 2b fix round (RP-03): every page wave 2b added or rebuilt
+  'resources', 'system', 'capital-rules', 'financials', 'feedback', 'watchlist', 'recurring', 'portfolio-facts',
+  'personal-information', 'market-catalog', 'market-info', 'vendors-professionals', 'tenant-portal'];
 const ART = (t) => 'layers/' + t + '/artifact/index.html';
 
 // ── 1. purge guard ──────────────────────────────────────────────────
@@ -81,8 +90,11 @@ const SCANNED = TILES.map(ART)
   .concat(TILES.filter(t => exists('layers/' + t + '/learning/EMPLOYEE.md')).map(t => 'layers/' + t + '/learning/EMPLOYEE.md'))
   .concat(['config/tenant.json', 'shared/fl-tile-settings.js'])
   .concat(['agents.js', 'shared/fl-text-tars.js', 'onboarding/index.html'])   // B2
+  .concat(['fl-api-calendar', 'fl-api-deals', 'fl-api-feedback', 'fl-api-financials', 'fl-api-market', 'fl-api-overview',
+    'fl-brief-router', 'fl-calendar-logic', 'fl-deals-list', 'fl-labels', 'fl-lender-packet', 'fl-records-tile',
+    'fl-rent-roll'].map(f => 'shared/' + f + '.js'))   // wave 2b fix round (RP-03): the shared files wave 2b added or changed
   .concat(['STUB_CONNECTIONS', 'STUB_PERMITS', 'STUB_MATERIALS', 'STUB_DOCUMENTS', 'STUB_PROPERTIES',
-    'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS', 'STUB_CAPITAL_PROFILES',
+    'STUB_RENO_ESTIMATES', 'STUB_TILE_SETTINGS',
     'STUB_RENT_ROLL', 'STUB_DEADLINES', 'STUB_WORKORDERS', 'STUB_GOALS', 'STUB_INSURANCE', 'STUB_RECURRING'].map(f => 'data/' + f + '.json'));
 SCANNED.forEach(function (rel) {
   const text = scrub(read(rel));
@@ -185,7 +197,9 @@ const legacyMatch = /LEGACY_DEFAULT_OWNERS = (\[[^\]]*\])/.exec(TS_SRC);
 const LEGACY = legacyMatch ? vm.runInNewContext(legacyMatch[1]) : [];
 ok(LEGACY.length === 1, 'one earlier default owner name is kept for reading old settings');
 eq(SETCFG.default_owner, 'Your company (self-managed)', 'the settings file names a generic default owner');
-eq(JSON.parse(read('data/STUB_CAPITAL_PROFILES.json')).default_owner, 'Your company (self-managed)', 'the capital profiles name the same default owner');
+// W2-18 (wave 2b): the Financial Dashboard reads the account's thresholds from the API, so the static
+// capital-profiles file is gone and must not come back
+ok(!exists('data/STUB_CAPITAL_PROFILES.json'), 'the static capital-profiles file is gone (W2-18 reads the thresholds from the API)');
 ok(!/data-fls="demo"|demo: employee/.test(TS_SRC), 'the demo toggle is gone');
 
 class FakeStorage {
@@ -293,7 +307,13 @@ async function mountSettings(storage, opts) {
       ok(!/\$\s?\d/.test(page.replace(/<script[\s\S]*?<\/script>/g, '')), t + ': no dollar figures in the page');
       ok(!/PREVIEW|illustrative|Sample data\./.test(page), t + ': no "sample data" preview figures');
     });
-    ok(/id="rr-opacct">not connected yet</.test(read(ART('rent-roll'))), 'Rent Roll: the operating account says it is not connected (PG5)');
+    // W2-10 (wave 2b) rebuilt Rent Roll on GET /api/rent-roll and removed the operating-account line
+    // altogether; the PG5 rule still holds: the page names no bank, and if the line ever returns it
+    // must say "not connected yet" rather than a guessed account.
+    {
+      const rr = read(ART('rent-roll'));
+      ok(!/id="rr-opacct"/.test(rr) || /id="rr-opacct">not connected yet</.test(rr), 'Rent Roll: no operating account is named (PG5)');
+    }
     // PG2: the private boot file is not in the public repo, and no real-looking address is either
     ok(!exists('TARS_BOOT_COMMAND.txt'), 'the private boot file is not in the public board repo');
     const files = [];

@@ -260,7 +260,8 @@ function payload(opts) {
       Blob: function (parts, o) { this.text = parts.join(''); this.type = o && o.type; },
       URL: { createObjectURL: (b) => { downloads.push(b); return 'blob:x'; }, revokeObjectURL: () => {} },
     });
-    win.window = win; win.parent = { postMessage: (m) => posted.push(m) }; doc._window = win;
+    win.location = { origin: 'https://board.example.test' };   // cross-links post to the board's own origin only
+    win.window = win; win.parent = { postMessage: (m, origin) => { if (origin === win.location.origin) posted.push(m); } }; doc._window = win;
     const ctx = vm.createContext(win);
     vm.runInContext(SCOPE, ctx);
     vm.runInContext(HELPER, ctx);

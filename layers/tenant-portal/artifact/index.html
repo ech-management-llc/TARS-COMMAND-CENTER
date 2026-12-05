@@ -37,7 +37,7 @@
 <script>
   /* W2-38 tenant portal: a truthful "not built yet" screen. The buttons ask the board to open another tile
      (inert when the page is viewed on its own). */
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   document.addEventListener('click', function(e){
     var t=e.target; if(!t||!t.closest) return;
     var o=t.closest('[data-open]'); if(o) flOpen(o.getAttribute('data-open'));

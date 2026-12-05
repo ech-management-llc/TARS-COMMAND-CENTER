@@ -99,9 +99,14 @@ async function boot(opts) {
     flEntities: { list: () => Promise.resolve([{ code: 'ENT_RIVERGATE', name: 'Rivergate Holdings LLC' }]) },
     flProperties: { list: () => Promise.resolve([]) },
   };
+  // W2-13: with a known role (and the shared helpers loaded, opts.logic) the page drops delete on
+  // machine-kept rows; without flMe (role unknown) it keeps the old control and lets the server's
+  // 409 explain the refusal.
+  if (opts.me) win.flMe = { read: () => Promise.resolve({ ok: true, status: 200, data: opts.me }) };
   win.window = win;
   win.parent = { postMessage: (msg, origin) => { opened.push(msg); origins.push(origin); } };
   const ctx = vm.createContext(win);
+  if (opts.logic) vm.runInContext(fs.readFileSync(path.join(ROOT, 'shared/fl-calendar-logic.js'), 'utf8'), ctx, { filename: 'shared/fl-calendar-logic.js' });
   vm.runInContext(PAGE, ctx, { filename: 'calendar/index.html' });
   await settle();
   const rowsOf = (id) => Array.from(doc.getElementById(id).querySelectorAll('.cal-row')).map((el) => ({
@@ -213,6 +218,15 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
     d.upcoming().filter((r) => r.name === 'Old sweep (SAMPLE)')[0].el.querySelector('[data-del]').click();
     await settle();
     ok(d.upcoming().filter((r) => r.name === 'Old sweep (SAMPLE)').length === 0 && /Deleted/.test(d.text('cal-msg')), 'a delete the server allows removes the row');
+
+    // W2-13: once /api/me names a normal (non-genesis) role, rows kept from another record have no delete
+    const k = await boot({ logic: true, me: { user_id: 'u-owner', role: 'owner', is_genesis: false } });
+    const kup = k.upcoming();
+    eq(named(kup, 'Rivergate Mutual renewal (SAMPLE)').map((r) => r.del), [null], 'known role: no delete on a row kept from an insurance record');
+    eq(named(kup, 'Old sweep (SAMPLE)').map((r) => r.del), [null], 'known role: no delete on a recurring row either');
+    eq(named(kup, 'File annual report (SAMPLE)').map((r) => r.del), [null], 'known role: a typed deadline with no creator on file is not offered for delete (creator or genesis only)');
+    const g = await boot({ logic: true, me: { user_id: 'u-genesis', role: 'genesis', is_genesis: true } });
+    eq(named(g.upcoming(), 'Old sweep (SAMPLE)').map((r) => r.del), ['dl-gone'], 'genesis keeps the break-glass delete on a row whose recurring item is gone');
   }
 
   section('5. the deadlines cannot be read');

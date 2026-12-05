@@ -147,7 +147,7 @@
   var FF = window.flFinancials;
 
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ if(n==null||isNaN(n)) return '—'; n=Number(n); var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(1)+'K'; return '$'+n.toLocaleString('en-US'); }
   function ts(iso){ if(!iso) return '—'; var d=new Date(iso); if(isNaN(d.getTime())) return iso; return d.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true}); }
@@ -292,8 +292,8 @@
     // the two reads are concurrent: if a PATCH landed between them the row says so instead of hiding the %
     var v=e?e.ownership_pct:null;
     var numeric=(typeof v==='number' || typeof v==='string') && String(v).trim()!=='' && isFinite(Number(v));
-    var shown=!e ? '' : (!('ownership_pct' in e) ? 'no ownership_pct field' : (v==null ? 'null' : (numeric ? esc(String(v).trim())+'%' : '"'+esc(String(v))+'"')));   // FL's RAW value, never re-rounded
-    var disagree=(e && Number(v)!==100) ? ' <span class="muted small">(<code>/api/entities</code> reads '+shown+' — the two reads disagree)</span>' : '';
+    var shown=!e ? '' : (!('ownership_pct' in e) ? 'no ownership share on file' : (v==null ? 'null' : (numeric ? esc(String(v).trim())+'%' : '"'+esc(String(v))+'"')));   // FL's RAW value, never re-rounded
+    var disagree=(e && Number(v)!==100) ? ' <span class="muted small">(your company list reads '+shown+' — the two disagree)</span>' : '';
     return pre+'<span class="pill rg">wholly owned · consolidates into '+poss(P.name)+' rollup</span>'+disagree;
   }
   // an excluded member: classified on FL's own ownership_pct (the same order FL uses), FL's reason
@@ -334,15 +334,15 @@
     var et=entry.eliminated_total||{}, elim=(entry.eliminated_intercompany||[]).length;
     return '<div class="card rollup" data-parent="'+esc(P.code)+'">'+
       '<div class="row-sb"><div><div class="rname">'+poss(P.name)+' rollup</div>'+
-        '<div class="small muted rcount"><code>consolidated</code> '+cons.length+' (incl. parent) · <code>unconsolidated</code> '+U.length+scopeTxt()+'</div></div>'+
+        '<div class="small muted rcount">Rolled in: '+cons.length+' (incl. parent) · not rolled in: '+U.length+scopeTxt()+'</div></div>'+
         '<div class="rdoors">'+doorsTxt(f.doors)+'</div></div>'+
       // Revenue/NOI are ledger sums (the regime pill says when the ledger is empty); Cash/Debt sum LINKED accounts, where FL's
       // exact 0 also means "no accounts linked" — so ONLY null / 0 read "—" (a signed figure, incl. negative, is shown)
       '<div class="hm">'+[['Revenue YTD',money(f.revenue_ytd),''],['NOI YTD',money(f.noi_ytd),''],['Cash',zeroDash(f.cash),isZero(f.cash)?ZERO_TITLE:''],['Debt',zeroDash(f.debt),isZero(f.debt)?ZERO_TITLE:'']].map(function(m){ return '<div class="t"'+(m[2]?' title="'+m[2]+'"':'')+'><div class="v">'+m[1]+'</div><div class="k">'+m[0]+'</div></div>'; }).join('')+'</div>'+
       kids.map(function(c){ return '<div class="rmem"><span>'+esc(nameOf(c))+'</span> '+ownCellConsolidated(c,P)+'</div>'; }).join('')+
       U.map(function(u){ return '<div class="rmem"><span>'+esc(u.name||nameOf(u.code))+'</span> '+ownCellUnconsolidated(u,P)+'</div>'; }).join('')+
-      (entry.reconciles_to_standalone_sum===false ? '<div class="livewire" style="margin:8px 0 0"><code>reconciles_to_standalone_sum</code> = false</div>' : '')+
-      (elim ? '<div class="small dim" style="margin-top:6px"><code>eliminated_intercompany</code> '+elim+' · <code>eliminated_total</code> revenue '+money(et.revenue)+' · noi '+money(et.noi)+' · debt_service '+money(et.debt_service)+'</div>' : '')+
+      (entry.reconciles_to_standalone_sum===false ? '<div class="livewire" style="margin:8px 0 0">This roll-up does not add up to the companies&rsquo; own totals.</div>' : '')+
+      (elim ? '<div class="small dim" style="margin-top:6px">Payments between these companies left out ('+elim+') · revenue '+money(et.revenue)+' · net operating income '+money(et.noi)+' · loan payments '+money(et.debt_service)+'</div>' : '')+
     '</div>';
   }
   function othersCard(codes){
@@ -352,12 +352,12 @@
   function rollupFault(why){
     document.getElementById('rollups').innerHTML='<div class="muted small">— unavailable —</div>';
     document.getElementById('rollupwarn').innerHTML='';
-    document.getElementById('rollupnote').innerHTML='<code>wholly_owned_rollups</code> could not be rendered '+why;
+    document.getElementById('rollupnote').textContent='The wholly-owned company roll-ups could not be shown '+why+'.';
   }
   function renderRollups(){
     var box=document.getElementById('rollups'), warn=document.getElementById('rollupwarn'), note=document.getElementById('rollupnote');
     var R=DATA&&DATA.wholly_owned_rollups;
-    if(!Array.isArray(R)){ box.innerHTML='<div class="muted small">— unavailable —</div>'; warn.innerHTML=''; note.innerHTML='<code>wholly_owned_rollups</code> not published by this API build'; return; }   // nothing shown, nothing assumed
+    if(!Array.isArray(R)){ box.innerHTML='<div class="muted small">— unavailable —</div>'; warn.innerHTML=''; note.textContent='Wholly-owned company roll-ups are not available from Foundation Layer yet.'; return; }   // nothing shown, nothing assumed
     // FL's shape, pinned: the parent is consolidated[0], every member a code string, every excluded row an object with a code
     var wellFormed=function(e){
       return !!(e && e.parent && typeof e.parent.code==='string' && e.parent.code
@@ -385,16 +385,16 @@
     var nCards=0;
     var cards=ordered.map(function(e){
       try{ if(!wellFormed(e)) throw 0; var h=cardHtml(e); nCards++; return h; }
-      catch(x){ return '<div class="card"><div class="muted small">— unavailable —</div><div class="small dim"><code>wholly_owned_rollups</code> entry not rendered</div></div>'; }
+      catch(x){ return '<div class="card"><div class="muted small">— unavailable —</div><div class="small dim">This roll-up could not be shown.</div></div>'; }
     }).join('');
     var regime=(nCards && !(Number(hm.total_revenue_ytd)>0)) ? '<div class="small" style="margin-bottom:8px"><span class="pill ry">real dollar figures pending</span></div>' : '';
     var html=regime+cards+(others.length ? othersCard(others) : '');
     if(!html) html='<div class="card"><div class="muted">—</div></div>';
     box.innerHTML=html;
     var entNote=(!ENTX.pending && !ENTX.ok && (nCards||others.length))
-      ? ' · <code>/api/entities</code> '+(ENTX.status?'HTTP '+ENTX.status:'not loaded')+' — ownership % and parent names not loaded'+(nCards?'; the consolidation above is FL&rsquo;s':'')
+      ? ' · your company list '+(ENTX.status?'could not be read (error '+esc(String(ENTX.status))+')':'did not load')+' — ownership shares and parent company names are not shown'+(nCards?'; the roll-up above is Foundation Layer&rsquo;s':'')
       : '';
-    note.innerHTML='<code>wholly_owned_rollups</code>'+(R.length ? (basis ? ' · '+esc(basis) : '') : ' · Only 100.00 consolidates into the parent&rsquo;s rollup.')+entNote;
+    note.innerHTML='Wholly-owned roll-ups'+(R.length ? (basis ? ' · '+esc(basis) : '') : ' · Only a company owned 100% rolls into its parent&rsquo;s roll-up.')+entNote;
   }
 
   // ── reports ──────────────────────────────────────────────────────────────────────────────
@@ -633,7 +633,7 @@
       });
     } else { refreshView(); }
     // a rollup render fault must never blank the other sections or read as an outage
-    try{ renderRollups(); }catch(e){ rollupFault('from this payload'); }
+    try{ renderRollups(); }catch(e){ rollupFault('from this answer'); }
     if(THR.state!=='owner') renderThr();                  // the read-only list shows the thresholds in use
     mirrorLegacyKnobs((THR.state==='owner' && THR.data) ? THR.data : d.capital_rule_settings);   // the Watchlist and brief router read the account's thresholds too
     $('stamp').textContent='Source: '+source+' · generated '+ts(d.generated_at);
@@ -652,9 +652,9 @@
     if(canTell){ try{ expired=!!(typeof api.authExpired==='function' && api.authExpired()); }catch(e){ expired=false; } }
     // TD-244: the read is status-carrying — a refusal, an expired session, a server error or a render fault is NOT an outage
     if(err && err.render_error) bar.innerHTML='⚠ The dashboard payload could not be rendered — '+esc(err.render_error)+'. No figures shown (never faked).';
-    else if(err && err.status===403) bar.innerHTML='⛔ Not allowed — '+esc(det||'HTTP 403')+'. No figures shown (never faked).';   // require_financials_sensitive, FL's detail verbatim
-    else if(err && err.status===401) bar.innerHTML=(expired ? '⚠ Session expired — sign in again.' : '⚠ HTTP 401 — not authenticated'+(det?' ('+esc(det)+')':'')+'; sign in again.')+' No figures shown (never faked).';
-    else if(err && err.status>=400) bar.innerHTML='⚠ HTTP '+err.status+' — '+esc(det||'the Foundation Layer dashboard returned an error')+last+'. No figures shown (never faked).';
+    else if(err && err.status===403) bar.innerHTML='⛔ Not allowed — '+esc(det||'your role can’t see the books')+'. No figures shown (never faked).';   // require_financials_sensitive, FL's detail verbatim
+    else if(err && err.status===401) bar.innerHTML=(expired ? '⚠ Session expired — sign in again.' : '⚠ You are not signed in'+(det?' ('+esc(det)+')':'')+'; sign in again.')+' No figures shown (never faked).';
+    else if(err && err.status>=400) bar.innerHTML='⚠ The dashboard could not be read (error '+esc(String(err.status))+') — '+esc(det||'Foundation Layer answered with an error')+last+'. No figures shown (never faked).';
     else if(expired && !signedIn) bar.innerHTML='⚠ Session expired — sign in again. No figures shown (never faked).';
     else if(!signedIn) bar.innerHTML='⚠ Not signed in — sign in to load figures. No figures shown (never faked).';
     else if(!canTell) bar.innerHTML='⚠ The dashboard scripts did not load — reload the tile. No figures shown (never faked).';
@@ -688,7 +688,7 @@
         if(seq!==LOAD_SEQ) return;                       // superseded by a later load — its own entities call will paint
         if(tmr){ clearTimeout(tmr); tmr=null; }
         ENTX=r||{ok:false,status:0,data:null}; ENTX.pending=false;
-        if(DATA){ try{ renderRollups(); }catch(e){ rollupFault(ENTX.ok ? 'with the /api/entities rows' : 'after /api/entities did not load'); } }
+        if(DATA){ try{ renderRollups(); }catch(e){ rollupFault(ENTX.ok ? 'with your company list' : 'because your company list did not load'); } }
       };
       api.callX('GET', ENT_PATH).then(onEnt);
       tmr=setTimeout(function(){ tmr=null; if(seq===LOAD_SEQ && ENTX.pending) onEnt({ok:false,status:0,data:null}); }, 10000);

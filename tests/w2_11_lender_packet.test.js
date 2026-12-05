@@ -150,7 +150,8 @@ const PROPERTY = {
       print: () => { printed++; },
     };
     win.window = win; win.self = win;
-    win.parent = { postMessage: (msg) => posted.push(msg) };
+    win.location = { origin: 'https://board.example.test' };   // cross-links post to the board's own origin only
+    win.parent = { postMessage: (msg, origin) => { if (origin === win.location.origin) posted.push(msg); } };
     doc._window = target;
     win.flApi = { authed: () => opts.authed !== false, authExpired: () => false, callX: (m, p) => Promise.resolve(answer(m, p)) };
     if (opts.tileState) win.flTileState = opts.tileState;

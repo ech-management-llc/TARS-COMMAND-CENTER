@@ -47,7 +47,7 @@ const STATE = {
   registry: null,
   county: null,
   data:   { fl:null, reventure:null, census:null, dealcheck:null, fred:null },
-  briefRouter: null,                // TARS cross-section brief items, computed from stubs by shared/fl-brief-router.js
+  briefRouter: null,                // TARS cross-section brief items, read from GET /api/brief by shared/fl-brief-router.js
   status: { fl:'pending' },         // 'pending' | 'ok' | 'down'
   lastGoodKey: 'tcc_fl_last_success'
 };
@@ -233,7 +233,7 @@ function renderOfflineBanner(){
   document.body.insertBefore(bar, document.body.firstChild);
 }
 
-// TARS as router: compute the cross-section brief from the reference stubs, then repaint so it shows in the Daily Brief.
+// TARS as router: read the cross-section brief from GET /api/brief, then repaint so it shows in the Daily Brief.
 function loadBriefRouter(){
   if (!(window.FLBriefRouter && FLBriefRouter.build)) return;
   FLBriefRouter.build().then(function(r){
@@ -852,7 +852,7 @@ function layerById(id){ return (STATE.registry.layers||[]).find(l => l.id === id
    CHROME (verbar, global TARS button, header, AI summary, footer)
    ════════════════════════════════════════════════════════════════ */
 // SAMPLE-DATA banner — shown ONLY when the demo/sandbox account is signed in (isDemoAccount), so
-// seeded sample figures can never be mistaken for real ECH financials (Jerry's #1 honesty doctrine).
+// seeded sample figures can never be mistaken for real financials (the #1 honesty rule).
 // Self-styled — the shell doesn't load artifact.css, so we inline an amber notice (no shared CSS).
 function sampleDataBanner(){
   try{
@@ -1171,7 +1171,7 @@ function renderLoginGate(opts){
   // "Try the demo" — prefill the seeded demo account + focus the password so it's one field, not two.
   // (A real JWT is required for the seeded server data to render, so we route through the real sign-in
   // rather than a JWT-less local session — which would land on an unlocked-but-empty board. Shipping
-  // the sample password for a zero-typing one-click is a Jerry call — kept out of the repo per the brief.)
+  // the sample password for a zero-typing one-click is the owner's call — kept out of the repo per the brief.)
   el.querySelector('#gate-try-demo').onclick = () => {
     el.querySelector('#gate-email').value = 'demo@foundationlayerhq.com';
     const err = el.querySelector('#gate-err');
@@ -1357,7 +1357,7 @@ function refreshGroupChips(){
   });
 }
 
-// ── New-operator first run (Ashley proving-run find #1) ─────────────────────
+// ── New-operator first run (first proving-run find #1) ─────────────────────
 // A REAL signed-in account with ZERO entity grants gets 403 from GET /api/entities
 // (require_entity_scope) while POST /api/entities is exactly the self-serve create it is
 // supposed to use (TD-086). That 403 must read as "new operator — create your first company",
@@ -1690,9 +1690,17 @@ function renderBriefGroup(ls){
   // here. Both the router items (reference-stub-derived) and the static ai_summary lines are
   // placeholder figures, not this account's real data. When not live we show an honest note only
   // (below) and let the live tiles carry the real reads.
-  const live = !!ai.live;
-  let attn = live ? (r.attn || []).concat(ai.attention || []) : [];   // routed (red) first, then static
-  let brief = live ? (r.brief || []).concat(ai.brief || []) : [];
+  // W2-16: the router now reads GET /api/brief. The brief is live when the tenant switch is on, or
+  // when the server brief answered with at least one feed read. The static ai_summary lines stay
+  // behind the tenant switch: they are placeholder lines, never this account's data.
+  const feeds = (r && r.feeds) || {};
+  const routerLive = !!(r && r.live && Object.keys(feeds).some(k => feeds[k] === 'ok'));
+  // The server brief answered and named its feeds, even if none read ok (every feed refused, withheld,
+  // not set up or down): the brief IS wired, so the per-feed reasons are drawn, not the gate note.
+  const briefAnswered = !!(r && r.live && Object.keys(feeds).length);
+  const live = !!ai.live || routerLive;
+  let attn = live ? (r.attn || []).concat(ai.live ? (ai.attention || []) : []) : [];   // routed (red) first, then static
+  let brief = live ? (r.brief || []).concat(ai.live ? (ai.brief || []) : []) : [];
   // Member scoping (UI only — TD-101): a scoped member only sees brief items routed to a tile they can see.
   if (STATE.role === 'member' && STATE.user && STATE.user.access) {
     const vis = {}; visibleLayers().forEach(l => { vis[l.id] = 1; });
@@ -1713,12 +1721,25 @@ function renderBriefGroup(ls){
   // about fabricated figures; this is the account's actual mail). Populated async after render.
   h += '<div id="brief-email"></div>';
   if (brief.length) h += '<div class="brief-h">TODAY’S BRIEF</div>' + brief.map((it,i)=>briefItem(it,'b'+i,false)).join('');
+  // W2-16: name every feed that did not answer, so a quiet brief is never mistaken for all clear;
+  // "Nothing needs you today." only when the server says every feed answered and nothing came back.
+  if (briefAnswered){
+    const missed = Object.keys(feeds).filter(k => feeds[k] !== 'ok');
+    if (missed.length) h += '<div class="src-note brief-feeds" style="margin:8px 2px 4px">'+missed.map(k => esc(briefFeedLine(k, feeds[k]))).join('<br>')+'</div>';
+    if (routerLive && r.allClear && !attn.length && !brief.length) h += '<div class="src-note brief-clear" style="margin:8px 2px 4px">Nothing needs you today.</div>';
+  }
   // The gate note gets an id so a LIVE async section (the Email section) can hide it — showing
   // "goes live once wired" directly under real ranked mail is a contradiction (2026-07-13 verify).
-  if (!live) h += '<div class="src-note" id="brief-gate-note" style="margin:8px 2px 4px">'+esc(ai.note||'The daily brief goes live once TARS is wired to your feeds — until then, the tiles below read your live data directly.')+'</div>';
+  if (!live && !briefAnswered) h += '<div class="src-note" id="brief-gate-note" style="margin:8px 2px 4px">'+esc(ai.note||'The daily brief goes live once TARS is wired to your feeds — until then, the tiles below read your live data directly.')+'</div>';
   // Punch List + Recurring docked at the bottom
   if (ls.length) h += '<div class="gridA" style="margin-top:12px">'+ls.map(artTile).join('')+'</div>';
   return h;
+}
+// One plain line for a Daily Brief feed that did not answer (W2-16 feed statuses).
+const BRIEF_FEED_NAMES = { watchlist:'Watchlist', deadlines:'Deadlines', rent:'Rent', work_orders:'Work orders', insurance:'Insurance', drafts:'Drafts waiting for your OK' };
+const BRIEF_FEED_WORDS = { refused:'not shared with you', withheld:'figures withheld for your role', not_set_up:'needs a database update that has not been applied yet', down:'couldn’t read this just now' };
+function briefFeedLine(key, status){
+  return (BRIEF_FEED_NAMES[key] || 'One feed') + ': ' + (BRIEF_FEED_WORDS[status] || 'couldn’t read this just now');
 }
 function briefItem(it, id, urgent){
   var avStyle='display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--purplebg,#1c1830);border:1px solid var(--purpleln,#5b4b8a);color:var(--purple,#b9a7ff);font-size:9px;font-weight:800;margin-right:3px';
@@ -2042,7 +2063,7 @@ function tileGap(l){
   const total = rev.counties[k].vacancy_rate && rev.counties[k].vacancy_rate.value;
   const rental = cen.counties[k].rental_vacancy_rate_pct;
   if (total==null||rental==null) return tileWrap(l, head+'<div class="big muted">—</div>', !!l.drilldown);
-  const gap = Math.round((rental-total)*10)/10;
+  const gap = Math.round((total-rental)*10)/10;   // W2-04: total minus rental, the same as the drill-in
   const sign = gap>0?'+':'';
   return tileWrap(l, head+'<div class="big" style="color:var(--teal)">'+sign+gap+'pp</div><div class="mean">'+esc(l.plain||'seasonal stock')+'</div>'+marketTag(l), !!l.drilldown);
 }

@@ -96,7 +96,7 @@
     });
   }
   window.addEventListener('message', function(e){
-    if(e && e.origin && e.origin !== location.origin) return;
+    if(!e || e.origin !== location.origin) return;
     var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
   });
   try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}

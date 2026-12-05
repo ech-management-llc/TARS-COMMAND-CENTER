@@ -112,7 +112,7 @@
     var framed = false;
     try { framed = !!(window.parent && window.parent !== window); } catch (e) { framed = true; }
     if (framed) {
-      try { window.parent.postMessage({ type: 'tcc:open-layer', layer: target }, '*'); } catch (e) {}
+      try { window.parent.postMessage({ type: 'tcc:open-layer', layer: target }, window.location.origin); } catch (e) {}
     } else {
       try { window.location.href = '../../' + target + '/artifact/index.html?deal=' + encodeURIComponent(String(deal.id)); } catch (e) {}
     }

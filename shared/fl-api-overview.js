@@ -571,7 +571,7 @@
   function freshnessText(df) {
     df = df || {};
     var out = [];
-    var bank = df.bank_sync || df.altra_bank;
+    var bank = df.bank_sync;
     if (bank) out.push(bank.last_export ? 'Bank activity runs to ' + niceDate(bank.last_export) + '.' : 'No bank activity has arrived yet.');
     var pf = df.portfolio_facts;
     if (pf) out.push(pf.last_export ? 'Portfolio Facts last dated ' + niceDate(pf.last_export) + '.' : 'Nothing is entered in Portfolio Facts yet.');

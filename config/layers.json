@@ -61,7 +61,15 @@
         "source": "system_health"
       },
       "status_rules": "rollup",
-      "drilldown": null
+      "drilldown": "./layers/system/artifact/index.html",
+      "employee": {
+        "name": "TARS",
+        "role": "Overview & Daily Brief · company-wide",
+        "avatar": "T"
+      },
+      "chips": [
+        "Is everything connected?"
+      ]
     },
     {
       "id": "capital-rules",
@@ -76,7 +84,7 @@
         "select": "capital_rules"
       },
       "status_rules": "capital_rules",
-      "drilldown": "./layers/financials/artifact/index.html"
+      "drilldown": "./layers/capital-rules/artifact/index.html"
     },
     {
       "id": "watchlist",
@@ -429,7 +437,7 @@
       "id": "lender-packet",
       "title": "Lender Packet",
       "icon": "🏦",
-      "desc": "face sheet · 1-click email",
+      "desc": "face sheet · per company and property",
       "group": "portfolio",
       "tier": "L2",
       "enabled": true,
@@ -445,7 +453,7 @@
         "avatar": "R"
       },
       "chips": [
-        "Email this packet to my lender",
+        "Explain my loan-to-value",
         "Explain the 70 vs 80 LTV"
       ],
       "section_lead": "portfolio"
@@ -472,7 +480,7 @@
       "chips": [
         "What can I write off?",
         "What property taxes are due?",
-        "Estimate my deductions"
+        "What did I spend by category this year?"
       ],
       "section_lead": "financials"
     },
@@ -1278,17 +1286,16 @@
       "id": "tenant-portal",
       "title": "Tenant Portal",
       "icon": "🚪",
-      "desc": "tenant self-service",
+      "desc": "not built yet",
       "group": "admin",
       "section_lead": "admin",
       "tier": "L1",
       "enabled": true,
       "entitled": false,
-      "price": 15,
       "data": {
         "type": "static"
       },
-      "status_rules": "neutral",
+      "status_rules": "soon",
       "drilldown": "./layers/tenant-portal/artifact/index.html",
       "employee": {
         "name": "Casey",
@@ -1303,15 +1310,26 @@
       "id": "resources",
       "title": "Resources",
       "icon": "🗂️",
-      "desc": "accounts · keys",
+      "desc": "outside accounts · who holds the login",
       "group": "admin",
+      "tier": "L1",
       "enabled": true,
       "entitled": true,
       "data": {
         "type": "static"
       },
-      "status_rules": "soon",
-      "drilldown": null
+      "status_rules": "neutral",
+      "drilldown": "./layers/resources/artifact/index.html",
+      "employee": {
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      },
+      "chips": [
+        "Which portals do we have logins for?",
+        "Who holds the utility login?"
+      ],
+      "section_lead": "admin"
     },
     {
       "id": "recurring",
@@ -1354,9 +1372,9 @@
       "status_rules": "neutral",
       "drilldown": "./layers/feedback/artifact/index.html",
       "employee": {
-        "name": "TARS",
-        "role": "Overview & Daily Brief · company-wide",
-        "avatar": "T"
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
       },
       "chips": [
         "What did testers report today?",

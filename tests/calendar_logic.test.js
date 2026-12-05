@@ -645,11 +645,18 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
     ok(!/\/api\//.test(bodyHtml()), 'no route names anywhere on the page');
     ok(!/onclick=|onchange=/.test(HTML), 'no inline handlers');
     eq((PAGE.match(/getDay\(/g) || []).length, 1, 'the page counts weekdays nowhere but the month grid\'s columns');
-    ok(/fl-calendar-logic\.js\?v=20261128a/.test(HTML) && /fl-api-calendar\.js\?v=20261128a/.test(HTML), 'both shared files are loaded');
+    // the integrator stamps ?v= once per wave, so pin the stamped form, not one wave's token
+    ok(/fl-calendar-logic\.js\?v=\d{8}[a-z]"/.test(HTML) && /fl-api-calendar\.js\?v=\d{8}[a-z]"/.test(HTML), 'both shared files are loaded');
     ok(HTML.indexOf('fl-calendar-logic.js') < HTML.indexOf('datedItems') && HTML.indexOf('fl-api-calendar.js') < HTML.indexOf('datedItems'), 'before the page script');
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
     ok(sw.indexOf("'./shared/fl-calendar-logic.js'") >= 0 && sw.indexOf("'./shared/fl-api-calendar.js'") >= 0, 'both are precached for offline use');
-    ok(!/ECH|MABANK/.test(HTML), 'no real company names in the page');
+    // RB-4: structural, so no identifying word is written into this public test (the words themselves are
+    // checked from the private list in tests/w1_14_identity_purge.test.js, which scans this page)
+    // Known limit (NP-1): a bare acronym or a suffix-less bank brand passes NAMED; only that word check
+    // sees them, and CI runs it once the FL_PURGE_WORDS secret is set (see the w1_14 header).
+    const NAMED = /\b[A-Z][A-Za-z]+ (?:LLC|Inc|Bank|Credit Union)\b/;
+    ok(NAMED.test('pay Example Bank') && NAMED.test('Example Holdings LLC'), 'the company-name check can fail');
+    ok(!NAMED.test(HTML), 'no company or bank name in the page');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

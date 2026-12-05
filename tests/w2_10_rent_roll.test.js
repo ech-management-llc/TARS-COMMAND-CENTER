@@ -222,7 +222,8 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
       encodeURIComponent, decodeURIComponent,
     };
     win.window = win; win.self = win;
-    win.parent = { postMessage: (msg) => posted.push(msg) };
+    win.location = { origin: 'https://board.example.test' };   // cross-links post to the board's own origin only
+    win.parent = { postMessage: (msg, origin) => { if (origin === win.location.origin) posted.push(msg); } };
     doc._window = target;
     win.flApi = {
       authed: () => opts.authed !== false, authExpired: () => false,
@@ -244,7 +245,14 @@ const O1 = 'cccccccc-0000-0000-0000-000000000001', O2 = 'cccccccc-0000-0000-0000
     ok(pg.calls.some((c) => c[0] === 'GET' && c[1].split('?')[0] === '/api/rent-roll'), 'reads GET /api/rent-roll');
     ok(pg.calls.some((c) => c[0] === 'GET' && c[1] === '/api/rent-roll?as_of=' + L.isoToday()), 'asks for the roll as of the owner\'s own local day, not the server\'s date');
     ok(!/RentRedi/.test(PAGE), 'no RentRedi wording anywhere on the page');
-    ok(!/ECH|Altra|rr-opacct|sandbox \$0/.test(PAGE), 'no account line, no company name');
+    ok(!/rr-opacct|sandbox \$0/.test(PAGE), 'no account line');
+    // RB-4: structural, so no identifying word is written into this public test (the words themselves are
+    // checked from the private list in tests/w1_14_identity_purge.test.js, which scans this page)
+    // Known limit (NP-1): a bare acronym or a suffix-less bank brand passes NAMED; only that word check
+    // sees them, and CI runs it once the FL_PURGE_WORDS secret is set (see the w1_14 header).
+    const NAMED = /\b[A-Z][A-Za-z]+ (?:LLC|Inc|Bank|Credit Union)\b/;
+    ok(NAMED.test('pay Example Bank') && NAMED.test('Example Holdings LLC'), 'the company-name check can fail');
+    ok(!NAMED.test(PAGE), 'no company or bank name in the page');
     ok(!/onclick=/.test(PAGE), 'no inline event handlers');
     ok(PAGE.indexOf("'\"':'&quot;',\"'\":'&#39;'") > 0, 'the page escaper covers all five characters');
     const kpis = pg.$('rr-kpis').textContent;

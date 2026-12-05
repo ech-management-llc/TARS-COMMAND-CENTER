@@ -49,7 +49,8 @@
     record_kind: [
       ['personal_info', 'Personal information'], ['bank_account', 'Bank account'],
       ['loan', 'Loan'], ['vendor', 'Vendor or professional'], ['lease', 'Lease'],
-      ['entity_formation', 'Company formation papers'], ['insurance', 'Insurance']
+      ['entity_formation', 'Company formation papers'], ['insurance', 'Insurance'],
+      ['online_account', 'Online account']   // W2-38, patch 062 (Resources)
     ],
     retention: [['permanent', 'Keep permanently'], ['7yr', 'Keep 7 years'], ['3yr', 'Keep 3 years']],
     // Documents — src/routes/documents.py CONSTRUCTION_KINDS + sensitive_forms.SENSITIVE_DOC_KINDS

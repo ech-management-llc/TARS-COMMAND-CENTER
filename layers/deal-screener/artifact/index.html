@@ -684,7 +684,7 @@ function loadState() {
 }
 
 // cross-tile nav: ask the shell to open another tile (inert when viewed standalone)
-function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
 
 // `keep` names fields left as they are (opening another deal keeps the person's own cash figure).
 function clearFields(keep) {

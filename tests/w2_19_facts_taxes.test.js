@@ -257,6 +257,7 @@ function isoDaysAgo(n) { const d = new Date(Date.now() - n * 86400000); return d
       encodeURIComponent, flApi: api, confirm: () => true,
       FLRecordsTile: { mount: (cfg) => mounts.push(cfg) },
     });
+    if (opts.me) win.flMe = { read: () => Promise.resolve(opts.me) };
     win.window = win; win.parent = win; doc._window = win;
     vm.runInContext(TX_SCRIPT, vm.createContext(win));
     return { doc, api, mounts, win, $: (id) => doc.getElementById(id) };
@@ -332,6 +333,24 @@ function isoDaysAgo(n) { const d = new Date(Date.now() - n * 86400000); return d
     ok(/financial access/.test(t.$('tx-due-body').textContent) && /financial access/.test(t.$('tx-wo-body').textContent), 'a 403 reads as financial access needed in both sections');
     ok(/financials_sensitive/.test(t.$('tx-wo-body').textContent), 'with the server\'s words');
     eq(t.$('tx-add').style.display, 'none', 'no bill form for a reader without access');
+  }
+  {
+    // RB-2: no company in view. Only a member ('user') hears the frozen no-access words; the owner of a new
+    // account, the platform account, and an unreadable GET /api/me each get their own honest words.
+    const none = Object.assign(JSON.parse(JSON.stringify(SUMMARY)), { entity_codes: [] });
+    const scopeFor = async (me) => {
+      const t = makeTaxes({ me, routes: { 'GET /api/taxes/summary': { status: 200, data: none } } });
+      await settle();
+      return t.$('tx-scope').textContent;
+    };
+    const FROZEN = "You don't have access to any companies yet. Ask the owner of this account to give you access.";
+    eq(await scopeFor({ ok: true, status: 200, data: { role: 'user', is_genesis: false } }), FROZEN, 'a member with no company: the frozen wording, word for word');
+    const owner = await scopeFor({ ok: true, status: 200, data: { role: 'owner', is_genesis: false } });
+    eq(owner, 'No companies are in view for you yet, so there is no tax summary to show.', 'an owner with no companies is not told they lack access');
+    eq(await scopeFor({ ok: true, status: 200, data: { role: 'genesis', is_genesis: true } }),
+      'No companies are on the platform yet, so there is no tax summary to show.', 'the platform account with no companies');
+    eq(await scopeFor({ ok: false, status: 503, data: null }), owner, 'GET /api/me unreadable: the neutral words, never the member-only sentence');
+    eq(await scopeFor(undefined), owner, 'no flMe helper: the neutral words');
   }
   {
     const t = makeTaxes({ routes: { 'GET /api/taxes/summary': null } });

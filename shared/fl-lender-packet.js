@@ -326,7 +326,7 @@
     doc.addEventListener('click', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('[data-flopen]') : null;
       if (!t) return;
-      try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: t.getAttribute('data-flopen') }, '*'); } catch (err) {}
+      try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: t.getAttribute('data-flopen') }, window.location.origin); } catch (err) {}
     });
 
     // the first packet loads at once, beside the pickers: chaining it on them would make it wait,

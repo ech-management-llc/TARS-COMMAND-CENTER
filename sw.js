@@ -88,6 +88,8 @@ const ASSETS = [
   './layers/construction-files/artifact/index.html',
   './layers/sensitive-documents/artifact/index.html',
   './layers/tenant-portal/artifact/index.html',
+  './layers/system/artifact/index.html',
+  './layers/capital-rules/artifact/index.html',
   // the page scripts those drill-ins load from their own folder (a page is no use offline without them)
   './layers/document-navigator/artifact/navigator.js',
   './layers/maintenance/artifact/wo-logic.js',

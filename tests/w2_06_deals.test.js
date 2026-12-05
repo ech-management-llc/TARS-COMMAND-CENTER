@@ -84,11 +84,12 @@ function makeWorld(routes, opts) {
       const r = typeof h === 'function' ? h(body) : h;
       return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
     },
-    location: { search: opts.search || '', pathname: '/layers/x/artifact/index.html', href: 'https://board.rivergate.test/layers/x/artifact/index.html' },
+    location: { search: opts.search || '', pathname: '/layers/x/artifact/index.html', href: 'https://board.rivergate.test/layers/x/artifact/index.html', origin: 'https://board.rivergate.test' },
     history: { replaceState: (s, t, u) => urls.push(u) },
   };
   win.window = win;
-  win.parent = opts.standalone ? win : { postMessage: (m) => posted.push(m) };
+  // cross-links post to the board's own origin only (wave 2a rule)
+  win.parent = opts.standalone ? win : { postMessage: (m, origin) => { if (origin === 'https://board.rivergate.test') posted.push(m); } };
   win.flAuth = { token: () => ls.store.get('fl_auth_token'), needsRefresh: () => false, expired: () => false };
   const ctx = vm.createContext(win);
   vm.runInContext(API_SRC, ctx, { filename: 'fl-api.js' });
@@ -886,7 +887,11 @@ async function main() {
     ok(srcs.indexOf('fl-api.js') >= 0 && srcs.indexOf('fl-api-deals.js') > srcs.indexOf('fl-api.js') &&
        srcs.indexOf('fl-deals-list.js') > srcs.indexOf('fl-api-deals.js') && srcs.indexOf('fl-deals-list.js') > srcs.indexOf('fl-state.js'),
       name + ': fl-api-deals.js loads after fl-api.js, fl-deals-list.js after both and after fl-state.js');
-    eq((page.match(/fl-api-deals\.js\?v=([^"]+)"/) || [])[1], '20261128a', name + ': the new script carries the page\'s existing ?v= token');
+    // RX-4: the integrator stamps every ?v= once per wave, so compare with the page's own fl-api.js token
+    // (stamped in lockstep), never with one wave's literal stamp
+    const apiTok = (page.match(/fl-api\.js\?v=([^"]+)"/) || [])[1];
+    ok(/^\d{8}[a-z]$/.test(apiTok || ''), name + ': fl-api.js carries a stamped ?v= token (got ' + JSON.stringify(apiTok) + ')');
+    eq((page.match(/fl-api-deals\.js\?v=([^"]+)"/) || [])[1], apiTok, name + ': the new script carries the page\'s existing ?v= token');
     ok(!/\son[a-z]+="/i.test(page), name + ': no inline event handlers');
   }
   ok(/No candidates yet\. Connect a listing source or enter one by hand\./.test(FINDER), 'Finder: the honest candidates empty state stays');
@@ -894,7 +899,9 @@ async function main() {
   ok(/flEntities\.listX\(\)/.test(DECIDER) && /<select id="entity">\s*<option value="">—<\/option>\s*<\/select>/.test(DECIDER), 'Decider: companies come only from the API');
   const SW = read('sw.js');
   ok(SW.indexOf("'./shared/fl-api-deals.js'") >= 0 && SW.indexOf("'./shared/fl-deals-list.js'") >= 0, 'both new shared files are precached');
-  ok(/const CACHE_NAME = 'tcc-tilehome-live-20261202a'/.test(SW), 'CACHE_NAME is untouched');
+  // the wave integrator stamps CACHE_NAME once per wave (wave 2a moved it to 20261204a after this
+  // branch was cut), so pin the shape, not one wave's stamp
+  ok(/const CACHE_NAME = 'tcc-tilehome-live-\d{8}[a-z]'/.test(SW), 'CACHE_NAME keeps its stamped form');
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

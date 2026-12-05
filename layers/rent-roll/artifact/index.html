@@ -167,7 +167,7 @@
   function P(){ return window.flPortfolio; }
   function fallback(res){ return P() ? P().util.refusal(res, '', isAuthed()) : 'Something went wrong. Reload and try again.'; }
   function refusal(res, what){ return L.refusal(res, what, fallback); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function asOf(){ return (ROLL && ROLL.as_of) || L.isoToday(); }
   function rows(){ return (ROLL && Array.isArray(ROLL.rows)) ? ROLL.rows : []; }
   function rowByUnit(id){ var r=rows(); for(var i=0;i<r.length;i++){ if(String(r[i].unit_id)===String(id)) return r[i]; } return null; }
