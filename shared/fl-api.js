@@ -371,6 +371,8 @@
   // source of truth (signed-in JWT required, else null).
   window.flWorkOrders = {
     list: function () { return call('GET', '/api/work-orders'); },
+    // status-carrying list ({ok, status, data}): the board's field home names a refusal apart from an outage (W3-10)
+    listX: function () { return callX('GET', '/api/work-orders'); },
     get: function (id) { return call('GET', '/api/work-orders/' + encodeURIComponent(id)); },
     create: function (w) { return call('POST', '/api/work-orders', w); },
     update: function (id, patch) { return call('PATCH', '/api/work-orders/' + encodeURIComponent(id), patch); },
