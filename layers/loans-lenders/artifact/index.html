@@ -11,6 +11,8 @@
 <script src="../../../shared/fl-auth.js?v=20261204a"></script>
 <script src="../../../shared/fl-api.js?v=20261204a"></script>
 <script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-access.js?v=20261204a"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20261204a"></script>
 <script src="../../../shared/fl-labels.js?v=20261204a"></script>
 <script src="../../../shared/fl-records-tile.js?v=20261204a"></script>
 <script>
@@ -21,6 +23,7 @@ try {
     icon: '💰',
     labelLabel: 'Loan / lender name',
     entityLink: true,
+    propertyLink: true,
     retentionDefault: '7yr',
     blurb: 'Loans, lenders &amp; terms — the debt side of the balance sheet (feeds debt-service &amp; LTV). ' +
            '<b>A blank balance is UNKNOWN; a paid-off loan is a real 0</b> — type 0, don\'t leave it blank.',
