@@ -5,7 +5,8 @@
    means no session or no answer. (window.flFeedback in fl-api.js stays as it is: the Report-an-issue
    control files through it.)
 
-     list(filters)          GET   /api/feedback?status=&severity=&limit=&before=&tenant_id=
+     list(filters)          GET   /api/feedback?status=&severity=&limit=&before=&before_id=&tenant_id=
+                            (before + before_id = created_at and id of the last row shown: the next older page)
      summary()              GET   /api/feedback/summary   -> {scope, total, new, triaged, closed, blockers_open}
      setStatus(id, status)  PATCH /api/feedback/{id}      (the Foundation Layer team only; others get 403)
      promote(id, body)      POST  /api/feedback/{id}/promote -> {feedback, punch_task, link_saved, detail}
@@ -21,7 +22,7 @@
   if (window.flFeedbackX) return;
 
   var PATH = '/api/feedback';
-  var FILTERS = ['status', 'severity', 'limit', 'before', 'tenant_id'];
+  var FILTERS = ['status', 'severity', 'limit', 'before', 'before_id', 'tenant_id'];
 
   var VIEWS = [
     ['all', 'All', {}],

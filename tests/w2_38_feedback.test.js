@@ -241,6 +241,65 @@ function rows() {
     ok(/You have not filed any reports yet/.test(text(t.doc)), 'an empty list says so for a member');
   }
 
+  section('2e. Feedback screen — a promote whose link was not kept, and a cut list');
+  {
+    // before patch 061 the server makes the task but cannot keep the link: the button must not come back
+    const t = load(REL, MARK, { shared: ['shared/fl-api-feedback.js'], me: GENESIS, respond: (m, p) => {
+      if (p === '/api/feedback/summary') return SUMMARY;
+      if (m === 'GET') return { ok: true, status: 200, data: rows() };
+      if (m === 'POST') return { ok: true, status: 201, data: { feedback: { id: 'f1', status: 'triaged', punch_task_id: null },
+        punch_task: { id: 'p1' }, link_saved: false, detail: 'The punch task was made and the report is marked triaged, but the link between them could not be saved.' } };
+      return null;
+    } });
+    await settle();
+    t.doc.querySelector('[data-promote="f1"]').click();
+    await settle();
+    eq(t.calls.filter((c) => c.m === 'POST').length, 1, 'promote posted once');
+    ok(!t.doc.querySelector('[data-promote="f1"]'), 'link not kept: the punch-task button does not come back');
+    eq(t.doc.getElementById('fb-rows').querySelectorAll('[data-open="punch-list"]').length, 2, 'both rows now say they are on the punch list');
+    ok(/could not be saved/.test(t.doc.getElementById('fb-msg').textContent), "the server's sentence says the link is missing");
+  }
+  {
+    // a full page of 200 means older reports may exist: say so and offer them
+    const mk = (n, off) => Array.from({ length: n }, (_, i) => ({ id: 'r' + (off + i), severity: 'bug', body: 'report ' + (off + i),
+      status: 'new', created_at: '2026-11-' + String(28 - Math.floor((off + i) / 100)).padStart(2, '0') + 'T12:00:00Z', punch_task_id: null }));
+    const pages = { first: mk(200, 0), second: mk(50, 200) };
+    const t = load(REL, MARK, { shared: ['shared/fl-api-feedback.js'], me: GENESIS, respond: (m, p) => {
+      if (p === '/api/feedback/summary') return { ok: true, status: 200, data: { scope: 'all', total: 250, 'new': 250, triaged: 0, closed: 0, blockers_open: 0 } };
+      if (m === 'GET' && p.indexOf('before=') >= 0) return { ok: true, status: 200, data: pages.second };
+      if (m === 'GET') return { ok: true, status: 200, data: pages.first };
+      return null;
+    } });
+    await settle();
+    const page = t.doc.getElementById('fb-page');
+    ok(page.style.display !== 'none' && /Showing the newest 200 of 250 reports/.test(page.textContent),
+      'a cut list says so: ' + page.textContent);
+    eq(t.doc.querySelectorAll('#fb-rows tr').length, 200, '200 rows drawn');
+    t.doc.querySelector('[data-older]').click();
+    await settle();
+    const older = t.calls.filter((c) => c.m === 'GET' && c.p.indexOf('before=') >= 0);
+    eq(older.length, 1, 'Show older asks once');
+    eq(older[0] && older[0].p, '/api/feedback?limit=200&before=' + encodeURIComponent(pages.first[199].created_at) + '&before_id=r199',
+      'older asks for rows before the last one shown (time, then id)');
+    eq(t.doc.querySelectorAll('#fb-rows tr').length, 250, 'the older rows are added below');
+    ok(page.style.display === 'none' && !t.doc.querySelector('[data-older]'), 'a short page: nothing more to offer');
+  }
+  {
+    // a short list is the whole list: no paging line
+    const t = load(REL, MARK, { shared: ['shared/fl-api-feedback.js'], me: GENESIS, respond: (m, p) => {
+      if (p === '/api/feedback/summary') return SUMMARY;
+      if (m === 'GET') return { ok: true, status: 200, data: rows() };
+      return null;
+    } });
+    await settle();
+    ok(t.doc.getElementById('fb-page').style.display === 'none', 'a short list: no "showing the newest" line');
+  }
+  {
+    const t = load('layers/tenant-portal/artifact/index.html', 'W2-38 tenant portal', { shared: ['shared/fl-api-feedback.js'] });
+    eq(t.win.flFeedbackX.query({ before: '2026-12-01T00:00:00Z', before_id: 'abc', limit: 200 }),
+      '?limit=200&before=2026-12-01T00%3A00%3A00Z&before_id=abc', 'the page cursor is sent');
+  }
+
   section('2d. Feedback page words and safety');
   {
     const html = read(REL);
