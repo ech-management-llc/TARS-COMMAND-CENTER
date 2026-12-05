@@ -116,6 +116,8 @@
 
   var WRONG_CODE = 'That code did not work. Check the time on your phone and try again.';
   var CODE_NEEDED = 'Two-step code needed to finish signing in.';
+  var TOO_FAST = 'Too many tries. Wait a minute, then try again.';
+  var SIGN_IN_TOO_LONG = 'The sign-in took too long. Sign in again.';
   var MAX_CODE_TRIES = 10;
 
   // The two-step part of a sign-in. `first` is the password grant's answer (an aal1 session that is NOT stored).
@@ -147,7 +149,11 @@
         _storeSession(v.data, emailAddr);
         return { user: v.data.user || first.user, access_token: v.data.access_token };
       }
-      problem = (v.status >= 400 && v.status < 500) ? WRONG_CODE
+      // Only 400/422 mean the code itself was refused. 429 is the service's rate limit (the code may have been
+      // right), and 401 means the half session has run out: it is ended, and the person signs in again.
+      if (v.status === 401) { _revokeLocal(aal1); return { error: SIGN_IN_TOO_LONG }; }
+      problem = (v.status === 400 || v.status === 422) ? WRONG_CODE
+        : v.status === 429 ? TOO_FAST
         : 'The sign-in service did not answer (' + v.status + '). Try again.';
     }
     _revokeLocal(aal1);
@@ -315,18 +321,29 @@
   // Revoke every session of this account on the server, then ALWAYS end this browser's session, even when the
   // server could not be reached. `revoked` says whether the server confirmed it. An access token already held by
   // another device keeps working until it runs out (up to an hour); the page that calls this says so.
+  // The token goes through the one shared refresh first (a page left open past the hour holds an expired one), and a
+  // token the server still refuses is refreshed and tried once more. When nothing was revoked, `reason` says why:
+  // 'session_expired' (this browser's sign-in had already run out) or 'network' (the service could not be reached).
   async function signOutAll() {
     if (!configured()) return { error: 'not_configured' };
-    var revoked = false;
+    var revoked = false, reason = 'session_expired';
+    var LOGOUT = '/auth/v1/logout?scope=global';
     try {
-      var tok = token();
+      var tok = await _liveToken();
       if (tok) {
-        var r = await _gotrue('POST', '/auth/v1/logout?scope=global', tok);
+        var r = await _gotrue('POST', LOGOUT, tok);
+        if (r.status === 401) {
+          var again = false;
+          try { again = await refresh(); } catch (e) { again = false; }
+          var tok2 = token();
+          if (again && tok2 && tok2 !== tok) r = await _gotrue('POST', LOGOUT, tok2);
+        }
         revoked = !!r.ok;
+        if (!revoked) reason = (r.status === 401 || r.status === 403) ? 'session_expired' : 'network';
       }
-    } catch (e) { revoked = false; }
+    } catch (e) { revoked = false; reason = 'network'; }
     signOut();
-    return { ok: true, revoked: revoked };
+    return revoked ? { ok: true, revoked: true } : { ok: true, revoked: false, reason: reason };
   }
 
   async function _authed(method, path, body) {
@@ -394,7 +411,8 @@
         return { ok: true };
       }
       if (v.status === 401) return { error: 'session_expired' };
-      if (v.status >= 400 && v.status < 500) return { error: 'wrong_code' };
+      if (v.status === 429) return { error: 'rate_limited' };
+      if (v.status === 400 || v.status === 422) return { error: 'wrong_code' };
       return { error: _esc(_errText(v)) };
     } catch (e) { return { error: 'network' }; }
   }

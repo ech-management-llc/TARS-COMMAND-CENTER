@@ -34,6 +34,7 @@
     too_short: 'Password must be at least 8 characters.',
     code_needed: 'Type the 6-digit code from your authenticator app.',
     not_enabled: 'Two-step sign-in is not turned on for this service yet.',
+    rate_limited: 'Too many tries. Wait a minute, then try again.',
   };
   var REAUTH_PW = 'For safety, sign out, sign back in, then change your password straight away.';
   var REAUTH_MFA = 'For safety, sign out, sign back in with your code, then remove it straight away.';
@@ -41,6 +42,8 @@
     'to an hour, until its current pass runs out.';
   var SIGNED_OUT_LOCAL = 'This browser is signed out, but the other devices could not be reached. Try again when ' +
     'you are back online.';
+  var SIGNED_OUT_EXPIRED = 'This browser is signed out, but your sign-in had already run out, so the other devices ' +
+    'could not be signed out. Sign in again, then repeat this.';
 
   function words(err) {
     if (!err) return '';
@@ -111,6 +114,24 @@
     return refreshMfa();
   }
 
+  // The set-up button is shown only when no factor is active AND no enrolment is open on this page, so one click
+  // cannot start a second, stray enrolment while the first is still waiting for its code.
+  var enrollingId = null, enrollBusy = false;
+  var canStart = true;
+  function showStart(allowed) {
+    if (allowed !== undefined) canStart = allowed;
+    var start = $('acct-mfa-start'), go = $('acct-mfa-go');
+    var show = canStart && !enrollingId && !enrollBusy;
+    if (start) start.className = show ? 'acct-row' : 'acct-row hide';
+    if (go) go.disabled = !show;
+  }
+  function closeEnroll() {
+    enrollingId = null;
+    var box = $('acct-enroll');
+    if (box) { box.className = 'hide'; box.innerHTML = ''; }
+    showStart();
+  }
+
   // (a) + (d) the factor list and the on/off line
   function refreshMfa() {
     var a = auth();
@@ -139,8 +160,7 @@
             '</span><button class="gate-btn" type="button" data-remove="' + esc(f.id) + '">Remove</button></div>';
         }).join('');
       }
-      var start = $('acct-mfa-start');
-      if (start) start.className = verified.length ? 'acct-row hide' : 'acct-row';
+      showStart(!verified.length);
     });
   }
 
@@ -179,7 +199,8 @@
       $('acct-out-yes').disabled = true;
       return Promise.resolve(auth().signOutAll()).then(function (r) {
         if (r && r.ok) {
-          notice(r.revoked ? 'ok' : 'err', r.revoked ? SIGNED_OUT_ALL : SIGNED_OUT_LOCAL);
+          notice(r.revoked ? 'ok' : 'err', r.revoked ? SIGNED_OUT_ALL
+            : r.reason === 'session_expired' ? SIGNED_OUT_EXPIRED : SIGNED_OUT_LOCAL);
           render();
           return;
         }
@@ -193,15 +214,21 @@
   function wireMfa() {
     var msg = $('acct-mfa-msg');
     $('acct-mfa-go').addEventListener('click', function () {
+      if (enrollBusy || enrollingId) return;
+      enrollBusy = true; showStart();
       setMsg(msg, '', 'Starting…');
-      var name = 'Authenticator ' + new Date().toISOString().slice(0, 10);
+      // Date and time to the second, so a second set-up (after a reload) does not clash with an unfinished one's name.
+      var name = 'Authenticator ' + new Date().toISOString().slice(0, 19).replace('T', ' ');
       return Promise.resolve(auth().mfa.enroll(name)).then(function (r) {
+        enrollBusy = false;
         if (!r || r.error) {
           setMsg(msg, 'err', r && r.error === 'reauth_needed' ? REAUTH_MFA : words(r && r.error) || 'Could not start.');
-          return;
+        } else {
+          setMsg(msg, '', '');
+          showEnroll(r);
         }
-        setMsg(msg, '', '');
-        showEnroll(r);
+        // List what the service now holds, so an unfinished set-up shows with its Remove button straight away.
+        return refreshMfa();
       });
     });
     $('acct-factors').addEventListener('click', function (e) {
@@ -211,7 +238,11 @@
       b.disabled = true;
       return Promise.resolve(auth().mfa.unenroll(id)).then(function (r) {
         b.disabled = false;
-        if (r && r.ok) { setMsg(msg, 'ok', 'Removed. Sign-in no longer asks for a code from that app.'); return refreshMfa(); }
+        if (r && r.ok) {
+          if (id === enrollingId) closeEnroll();
+          setMsg(msg, 'ok', 'Removed. Sign-in no longer asks for a code from that app.');
+          return refreshMfa();
+        }
         var err = r && r.error;
         setMsg(msg, 'err', err === 'reauth_needed' ? REAUTH_MFA : words(err) || 'Could not remove it.');
       });
@@ -220,6 +251,8 @@
 
   function showEnroll(r) {
     var box = $('acct-enroll'), msg = $('acct-mfa-msg');
+    enrollingId = r.id;
+    showStart();
     box.className = '';
     box.innerHTML =
       '<p>1. Open your authenticator app and scan this picture.</p>' +
@@ -253,7 +286,7 @@
       return Promise.resolve(auth().mfa.verifyEnroll(factorId, code)).then(function (v) {
         $('acct-code-go').disabled = false;
         if (v && v.ok) {
-          box.className = 'hide'; box.innerHTML = '';
+          closeEnroll();
           setMsg(msg, 'ok', 'Two-step sign-in is on. From now on, signing in also asks for a code from your app.');
           return refreshMfa();
         }

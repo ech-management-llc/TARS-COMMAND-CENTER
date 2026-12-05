@@ -18,7 +18,10 @@
      8  enroll never persists the secret; not-enabled -> not_enabled; verifyEnroll stores aal2; unenroll DELETEs
      9  aal(): aal2 / aal1 / null for garbage
     10  the default code prompt (tests/mini_dom.js): one-time-code input, Cancel resolves null, mounts once
-    11  not configured / network: the documented answers, nothing throws */
+    11  not configured / network: the documented answers, nothing throws
+    12  signOutAll with a stale token: the shared refresh runs first and the global logout carries the NEW Bearer;
+        a 401 on a token that looked fresh is refreshed and retried once; a dead refresh says session_expired
+    13  verify answers that are not a wrong code: 429 says wait (not "wrong code"), 401 ends the half session */
 'use strict';
 
 const fs = require('fs');
@@ -361,6 +364,106 @@ async function scenario(title, fn) {
       : r.path.endsWith('/verify') ? [422, { msg: 'Invalid' }] : [204, undefined]));
     const mr = await m.w.flAuth.signIn('pat@rivergate.test', 'x', { askCode: () => { tries++; return '000000'; } });
     check('endless wrong codes stop after 10 tries, nothing stored', tries === 10 && !!mr.error && m.store.size === 0, tries + ' ' + JSON.stringify(mr));
+  });
+
+  await scenario('(12) signOutAll with a stale token goes through the shared refresh first', async () => {
+    const NEW = fakeJwt({ sub: 'u-1', aal: 'aal1', fresh: true });
+    const REFRESH_PATH = '/auth/v1/token?grant_type=refresh_token';
+    const logoutAnswer = (r) => (r.bearer === NEW ? [204, undefined] : [401, { msg: 'invalid JWT: token is expired' }]);
+    // (a) the stored token is past fl_auth_exp; the refresh would succeed
+    const a = makeWindow((r) => {
+      if (r.path === REFRESH_PATH) return [200, { access_token: NEW, refresh_token: 'R-new', expires_in: 3600 }];
+      if (r.path === '/auth/v1/logout?scope=global') return logoutAnswer(r);
+      return [500, {}];
+    });
+    seed(a.store);
+    a.store.set('fl_auth_exp', String(Date.now() - 10 * 60 * 1000));
+    const ra = await a.w.flAuth.signOutAll();
+    check('the refresh is sent first, with the stored refresh token', a.reqs[0] && a.reqs[0].path === REFRESH_PATH
+      && a.reqs[0].body.refresh_token === 'R-seed', JSON.stringify(a.reqs.map((r) => r.path)));
+    const ga = a.reqs.filter((r) => r.path === '/auth/v1/logout?scope=global');
+    check('one global logout, carrying the refreshed Bearer', ga.length === 1 && ga[0].bearer === NEW);
+    check('revoked:true, storage cleared', ra.ok === true && ra.revoked === true && a.store.size === 0, JSON.stringify(ra));
+    // (b) the token looked fresh but the server refused it: refresh once, retry once
+    const b = makeWindow((r) => {
+      if (r.path === REFRESH_PATH) return [200, { access_token: NEW, refresh_token: 'R-new', expires_in: 3600 }];
+      if (r.path === '/auth/v1/logout?scope=global') return logoutAnswer(r);
+      return [500, {}];
+    });
+    seed(b.store);
+    const rb = await b.w.flAuth.signOutAll();
+    const gb = b.reqs.filter((r) => r.path === '/auth/v1/logout?scope=global');
+    check('401 on a fresh-looking token: refresh, then one retry with the new Bearer',
+      gb.length === 2 && gb[0].bearer === AAL1 && gb[1].bearer === NEW && rb.revoked === true && b.store.size === 0,
+      JSON.stringify(b.reqs.map((r) => r.path)) + ' ' + JSON.stringify(rb));
+    // (c) the refresh token is dead too: nothing could be revoked, and the answer says why (not "network")
+    const c = makeWindow((r) => {
+      if (r.path === REFRESH_PATH) return [400, { error: 'invalid_grant' }];
+      if (r.path === '/auth/v1/logout?scope=global') return logoutAnswer(r);
+      return [500, {}];
+    });
+    seed(c.store);
+    c.store.set('fl_auth_exp', String(Date.now() - 10 * 60 * 1000));
+    const rc = await c.w.flAuth.signOutAll();
+    check('dead session: revoked:false, reason session_expired, storage cleared',
+      rc.ok === true && rc.revoked === false && rc.reason === 'session_expired' && c.store.size === 0, JSON.stringify(rc));
+    // (d) the network is down: reason network
+    const d = makeWindow(() => 'reject');
+    seed(d.store);
+    const rd = await d.w.flAuth.signOutAll();
+    check('network down: revoked:false, reason network', rd.revoked === false && rd.reason === 'network', JSON.stringify(rd));
+  });
+
+  await scenario('(13) verify answers that are not a wrong code', async () => {
+    // 429 then 200: the prompt is told to wait, not that the code was wrong
+    let v = 0;
+    const a = makeWindow((r) => {
+      if (r.path === PW_PATH) return [200, grant([F1])];
+      if (r.path.endsWith('/challenge')) return [200, { id: 'C' + (++v) }];
+      if (r.path.endsWith('/verify')) return v === 1 ? [429, { error_code: 'over_request_rate_limit', msg: 'Too many requests' }] : [200, VERIFY_ANSWER];
+      return [204, undefined];
+    });
+    const states = [];
+    const ra = await a.w.flAuth.signIn('pat@rivergate.test', 'x', { askCode: (st) => { states.push(plain(st)); return '123456'; } });
+    check('429: the retry prompt says wait, not wrong code',
+      states[1] && states[1].error === 'Too many tries. Wait a minute, then try again.', states[1] && states[1].error);
+    check('429 then a good verify: aal2 stored', ra.access_token === AAL2 && a.store.get('fl_auth_token') === AAL2);
+    // 401: the half session has run out; stop, revoke it, store nothing
+    let asked = 0;
+    const b = makeWindow((r) => {
+      if (r.path === PW_PATH) return [200, grant([F1])];
+      if (r.path.endsWith('/challenge')) return [200, { id: 'C1' }];
+      if (r.path.endsWith('/verify')) return [401, { msg: 'invalid JWT' }];
+      if (r.path.startsWith('/auth/v1/logout')) return [204, undefined];
+      return [500, {}];
+    });
+    const rb = await b.w.flAuth.signIn('pat@rivergate.test', 'x', { askCode: () => { asked++; return '123456'; } });
+    await tick();
+    check('401: asked once, an error, nothing stored', asked === 1 && rb.error === 'The sign-in took too long. Sign in again.'
+      && b.store.size === 0, asked + ' ' + JSON.stringify(rb));
+    check('401: the half session is revoked', b.reqs.some((r) => r.path === '/auth/v1/logout?scope=local' && r.bearer === AAL1));
+    // 400 still means a wrong code
+    let n = 0;
+    const c = makeWindow((r) => {
+      if (r.path === PW_PATH) return [200, grant([F1])];
+      if (r.path.endsWith('/challenge')) return [200, { id: 'C' + (++n) }];
+      if (r.path.endsWith('/verify')) return n === 1 ? [400, { msg: 'Invalid TOTP code entered' }] : [200, VERIFY_ANSWER];
+      return [204, undefined];
+    });
+    const cs = [];
+    await c.w.flAuth.signIn('pat@rivergate.test', 'x', { askCode: (st) => { cs.push(plain(st)); return '123456'; } });
+    check('400: wrong-code words', cs[1] && cs[1].error === 'That code did not work. Check the time on your phone and try again.');
+    // verifyEnroll: 429 -> rate_limited, not wrong_code
+    let mode = 429;
+    const d = makeWindow((r) => {
+      if (r.path === '/auth/v1/factors/F2/challenge') return [200, { id: 'C9' }];
+      if (r.path === '/auth/v1/factors/F2/verify') return [mode, { msg: 'x' }];
+      return [500, {}];
+    });
+    seed(d.store);
+    check('verifyEnroll 429 -> rate_limited', (await d.w.flAuth.mfa.verifyEnroll('F2', '123456')).error === 'rate_limited');
+    mode = 422;
+    check('verifyEnroll 422 -> wrong_code', (await d.w.flAuth.mfa.verifyEnroll('F2', '123456')).error === 'wrong_code');
   });
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

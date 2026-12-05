@@ -15,7 +15,10 @@
      5  two-step set-up: a data:image/svg+xml QR becomes an <img>; any other QR is refused (no <img>); the secret is
         text; verify sends the code; not_enabled words; remove calls unenroll and maps reauth_needed
      6  the page's source: loads ../shared/fl-auth.js and account.js with a ?v= stamp, reuses ../styles.css, holds
-        no key and calls no FL API */
+        no key and calls no FL API
+     7  one enrolment at a time: Set up is hidden and disabled while the code box is open, a second click starts
+        nothing, the factor list is re-read so an unfinished set-up shows with Remove, a failed start shows the button
+        again; signOutAll's session_expired reason and verifyEnroll's rate_limited answer get their own words */
 'use strict';
 
 const fs = require('fs');
@@ -45,7 +48,7 @@ function stubAuth(o) {
     changePassword: rec('changePassword', o.changePassword || { ok: true }),
     signOutAll: rec('signOutAll', o.signOutAll || { ok: true, revoked: true }),
     mfa: {
-      listFactors: rec('listFactors', o.factors || []),
+      listFactors: rec('listFactors', typeof o.factors === 'function' ? o.factors : (o.factors || [])),
       enroll: rec('enroll', o.enroll || { id: 'F2', qr_code: 'data:image/svg+xml;utf-8,%3Csvg%2F%3E', secret: 'MADEUPSECRET', uri: 'otpauth://x' }),
       verifyEnroll: rec('verifyEnroll', o.verifyEnroll || { ok: true }),
       unenroll: rec('unenroll', o.unenroll || { ok: true }),
@@ -194,6 +197,42 @@ const SIGNED_OUT_LOCAL = 'This browser is signed out, but the other devices coul
     check('holds no key', !/sb_publishable_|anon\s*:|apikey/i.test(HTML + SRC));
     check('calls no API itself (no fetch, no flApi)', !/\bfetch\(|flApi|\/api\//.test(SRC));
     check('every innerHTML in account.js is fixed markup or esc()', !/innerHTML\s*=\s*[^'";]*\b(r|v|f|res|err)\.(error|secret|qr_code|msg)/.test(SRC));
+  });
+
+  await scenario('(7) one enrolment at a time; the honest words for the new answers', async () => {
+    let held = [];
+    let b = await boot({ factors: () => held, enroll: () => { held = [{ id: 'F2', friendly_name: 'Authenticator', status: 'unverified' }];
+      return { id: 'F2', qr_code: 'data:image/svg+xml;utf-8,%3Csvg%2F%3E', secret: 'MADEUPSECRET', uri: 'otpauth://x' }; } });
+    const lists0 = b.calls.filter((c) => c[0] === 'listFactors').length;
+    b.$('acct-mfa-go').click();
+    b.$('acct-mfa-go').click();
+    await settle();
+    check('a double click starts one enrolment', b.calls.filter((c) => c[0] === 'enroll').length === 1);
+    check('Set up is hidden while the code box is open', b.$('acct-mfa-start').className.indexOf('hide') >= 0 && b.$('acct-mfa-go').disabled === true);
+    b.$('acct-mfa-go').click(); await settle();
+    check('a click on the hidden button still starts nothing', b.calls.filter((c) => c[0] === 'enroll').length === 1);
+    check('the factor list is re-read after enroll', b.calls.filter((c) => c[0] === 'listFactors').length > lists0);
+    const rm = b.$('acct-factors').querySelector('[data-remove]');
+    check('the unfinished set-up is listed with Remove', rm && rm.getAttribute('data-remove') === 'F2'
+      && b.$('acct-factors').textContent.indexOf('Set-up not finished') >= 0);
+    const name = (b.calls.find((c) => c[0] === 'enroll') || [])[1] || '';
+    check('the friendly name carries the time, not only the date', /^Authenticator \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(name), name);
+    held = [];
+    rm.click(); await settle();
+    check('removing the open set-up closes the code box and shows Set up again', b.$('acct-enroll').className === 'hide'
+      && b.$('acct-mfa-start').className.indexOf('hide') < 0 && b.$('acct-mfa-go').disabled === false);
+    b = await boot({ enroll: { error: 'not_enabled' } });
+    b.$('acct-mfa-go').click(); await settle();
+    check('a failed start shows Set up again', b.$('acct-mfa-start').className.indexOf('hide') < 0 && b.$('acct-mfa-go').disabled === false);
+    b = await boot({ verifyEnroll: { error: 'rate_limited' } });
+    b.$('acct-mfa-go').click(); await settle();
+    b.$('acct-code').value = '123456'; b.$('acct-code-go').click(); await settle();
+    check('rate_limited on verify says wait', b.$('acct-mfa-msg').textContent === 'Too many tries. Wait a minute, then try again.', b.$('acct-mfa-msg').textContent);
+    b = await boot({ signOutAll: { ok: true, revoked: false, reason: 'session_expired' } });
+    b.$('acct-out-go').click(); b.$('acct-out-yes').click(); await settle();
+    check('an expired sign-in is not blamed on the network', b.$('acct-notice').textContent ===
+      'This browser is signed out, but your sign-in had already run out, so the other devices could not be signed out. Sign in again, then repeat this.',
+      b.$('acct-notice').textContent);
   });
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
