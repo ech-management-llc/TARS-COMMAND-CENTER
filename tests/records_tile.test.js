@@ -618,6 +618,41 @@ const ENTS = [{ code: 'RVG', name: 'Rivergate Holdings' }, { code: 'RVX', name: 
     eq(box(W, 'institution').value, 'Typed but not saved', 'with what was typed');
   }
 
+  section('16. V1-1: Edit again while that card\'s save is on its way');
+  for (const outcome of ['saved', 'refused', 'no-answer']) {
+    let release, fail;
+    const saved = Object.assign(bankRec(), { details: { institution: 'Rivergate Credit Union', type: 'Checking', last4: '1234' } });
+    let calls = 0;
+    const W = mountTile(BANK, { records: [bankRec()], patch: () => { calls++; return calls === 1 ? new Promise((r, j) => { release = r; fail = j; }) : { ok: true, status: 200, data: saved }; } });
+    await settle();
+    await openEdit(W, 'b1');
+    box(W, 'institution').value = 'Rivergate Credit Union';
+    await saveEdit(W);
+    click(W.doc.querySelector('#rec-edit .rec-ecancel'));
+    await settle();
+    ok(/Saving your change/.test(text(card(W, 'b1'))), outcome + ': the closed card says the save is still on its way');
+    await openEdit(W, 'b1');
+    ok(!card(W, 'b1').querySelector('#rec-edit'), outcome + ': Edit does not open a form from the old values while saving');
+    ok(/Edit opens once it has saved/.test(text(card(W, 'b1'))), outcome + ': and says why');
+    if (outcome === 'saved') release({ ok: true, status: 200, data: saved });
+    else if (outcome === 'refused') release({ ok: false, status: 500, data: null });
+    else fail(new Error('offline'));
+    await settle();
+    if (outcome === 'saved') {
+      ok(/Saved changes/.test(text(card(W, 'b1'))), outcome + ': the card then says it saved');
+      await openEdit(W, 'b1');
+      eq(box(W, 'institution').value, 'Rivergate Credit Union', outcome + ': Edit now starts from the saved record');
+      W.$('rec-elabel').value = 'Renamed';
+      await saveEdit(W);
+      eq(patches(W)[1] && patches(W)[1].body, { label: 'Renamed' }, outcome + ': the next save sends only the name, never the old institution');
+    } else {
+      ok(/was not saved/.test(text(card(W, 'b1'))), outcome + ': the card says the change was not saved');
+      await openEdit(W, 'b1');
+      ok(!!card(W, 'b1').querySelector('#rec-edit'), outcome + ': and Edit opens again');
+      eq(box(W, 'institution').value, 'Rivergate Community Bank', outcome + ': from the record as it still is');
+    }
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('  FAIL: crashed — ' + (e && e.stack || e)); process.exit(1); });

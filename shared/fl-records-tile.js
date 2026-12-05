@@ -817,8 +817,22 @@
     return Promise.resolve({ ok: false, status: 0, data: null });
   }
 
+  var SAVING_NOTE = 'Saving your change…';
+
+  // a card whose save is still on its way: say so on the card (what it shows may be about to change)
+  function redrawCard(st, id, note) {
+    var c = cardFor(id), r = findRec(st.list, id);
+    if (c && r) { c.innerHTML = cardInnerHtml(st, r, note); mountDocs(st, c, true); }
+  }
+
   function openEdit(st, id) {
     if (!id) return;
+    // V1-1: a form opened while this card's save is on its way would start from the old values, and the next save
+    // would quietly put them back; Edit waits until the answer is in
+    if (st.saving && st.saving[id]) {
+      if (st.editing !== id) redrawCard(st, id, SAVING_NOTE + ' Edit opens once it has saved.');
+      return;
+    }
     if (st.editing && st.editing !== id) closeEdit(st, '');   // one card at a time; the other goes back as it was
     var rec = findRec(st.list, id), card = cardFor(id);
     if (!rec || !card) return;
@@ -834,8 +848,8 @@
     var id = st.editing;
     st.editing = null;
     if (!id) return;
-    var card = cardFor(id), rec = findRec(st.list, id);
-    if (card && rec) { card.innerHTML = cardInnerHtml(st, rec, note); mountDocs(st, card, true); }
+    if (!note && st.saving && st.saving[id]) note = SAVING_NOTE;
+    redrawCard(st, id, note);
   }
 
   function saveEdit(st) {
@@ -857,7 +871,11 @@
     var seq = st.editSeq;
     // the form may be closed (Cancel, Edit on another card) or replaced while the answer is on its way (C-3)
     var live = function () { return st.editing === id && st.editSeq === seq; };
+    st.saving = st.saving || {};
+    st.saving[id] = true;
+    var notSaved = '<span class="err">Your last change was not saved.</span> Press Edit to try again.';
     patchRecord(id, built.patch).then(function (r) {
+      delete st.saving[id];
       r = r || { ok: false, status: 0, data: null };
       var open = live();
       if (open && btn) btn.disabled = false;
@@ -866,15 +884,14 @@
         for (var j = 0; j < st.list.length; j++) if (String(st.list[j].id) === String(id)) { st.list[j] = r.data; break; }
         var saved = '<span class="ok">✓ Saved changes.</span>';
         if (open) { closeEdit(st, saved); return; }
-        if (st.editing !== id) {                                  // the card is showing: redraw it from the answer
-          var c = cardFor(id), rec2 = findRec(st.list, id);
-          if (c && rec2) { c.innerHTML = cardInnerHtml(st, rec2, saved); mountDocs(st, c, true); }
-        }
+        if (st.editing !== id) redrawCard(st, id, saved);         // the card is showing: redraw it from the answer
         return;
       }
       if (open) msg.innerHTML = editRefusal(st, r);
+      else if (st.editing !== id) redrawCard(st, id, notSaved);
     }, function () {
-      if (!live()) return;
+      delete st.saving[id];
+      if (!live()) { if (st.editing !== id) redrawCard(st, id, notSaved); return; }
       if (btn) btn.disabled = false;
       msg.innerHTML = '<span class="err">Nothing was changed.</span> The service didn’t answer — try again in a moment.';
     });
