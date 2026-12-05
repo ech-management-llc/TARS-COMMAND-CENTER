@@ -39,11 +39,20 @@
   var GAP_ID = 'census-rev-gap';
   // Which committed snapshot figure stands in for a series the API has no figure for yet.
   var SNAPSHOT_OF = {
-    'cap-rate': { file: 'reventure', field: 'cap_rate', cadence: 'manual', name: 'Reventure snapshot' },
-    'vacancy-all': { file: 'reventure', field: 'vacancy_rate', cadence: 'manual', name: 'Reventure snapshot' },
-    'rental-vacancy': { file: 'census', field: 'rental_vacancy_rate_pct', cadence: 'acs', name: 'Census snapshot' }
+    'cap-rate': { file: 'reventure', field: 'cap_rate', cadence: 'manual', name: 'Reventure snapshot', tag: 'REV' },
+    'vacancy-all': { file: 'reventure', field: 'vacancy_rate', cadence: 'manual', name: 'Reventure snapshot', tag: 'REV' },
+    'rental-vacancy': { file: 'census', field: 'rental_vacancy_rate_pct', cadence: 'acs', name: 'Census snapshot', tag: 'CEN' }
   };
   var SOURCE_NAME = { fred: 'FRED', census_acs5: 'Census', manual: 'Entered by hand' };
+  // The source chip a drawn API figure belongs to, by where the figure actually came from (not the
+  // tile's registry tag): a Census figure on the all-homes card is credited to Census, not REV.
+  function apiTag(ind) {
+    var src = String(ind.source || '');
+    if (src === 'fred') return 'FRED';
+    if (/^census/.test(src)) return 'CEN';
+    if (src === 'manual' || ind.source_type === 'manual') return 'REV';
+    return null;
+  }
   // State FIPS (the first two digits of a county code) -> postal code, for the states the
   // snapshots can name. Unknown prefixes fall back to the Reventure file's own state, else ''.
   var STATE_FIPS = { '48': 'TX', '22': 'LA', '40': 'OK', '05': 'AR', '35': 'NM', '28': 'MS' };
@@ -129,8 +138,11 @@
     var stale = M ? M.isStale(period, M.CADENCE[spec.cadence]) : true;
     var scraped = file && typeof file.scraped_at === 'string' ? file.scraped_at : '';
     var day = M ? M.fmtDate(scraped) : scraped.slice(0, 10);
-    return { value: v, unit: '%', period: period, stale: stale, source: spec.name,
-             asOf: 'snapshot · ' + (day || 'date not recorded') };
+    // compared by what the figure covers (its period), as flMarket.pointIsNewer does; the scrape day only when undated
+    var t = M ? (period ? M.periodEnd(period) : null) : null;
+    if (M && (t === null || t === undefined) && scraped) t = M.periodEnd(scraped.slice(0, 10));
+    return { value: v, unit: '%', period: period, stale: stale, source: spec.name, tag: spec.tag,
+             asOf: 'snapshot · ' + (day || 'date not recorded'), t: t === undefined ? null : t };
   }
 
   function apiFigure(ind) {
@@ -140,14 +152,20 @@
     var when = M ? M.asOfText(manualOrAcs ? { source_period: ind.source_period, observation_date: ind.observation_date }
                                           : { observation_date: ind.observation_date })
                  : String(ind.observation_date || ind.source_period || '');
-    return { value: v, unit: ind.unit === 'percent' || ind.unit == null ? '%' : '',
+    // a comparable time for "newest figure": the observation day, or the end of the covered period
+    var t = null;
+    if (M) {
+      if (manualOrAcs && ind.source_period != null) t = M.periodEnd(ind.source_period);
+      if ((t === null || t === undefined) && ind.observation_date) t = M.periodEnd(String(ind.observation_date).slice(0, 10));
+    }
+    return { tag: apiTag(ind), t: t === undefined ? null : t, value: v, unit: ind.unit === 'percent' || ind.unit == null ? '%' : '',
              asOf: when ? 'as of ' + when : 'date not recorded',
              stale: ind.stale === true, suspect: ind.check_status === 'suspect',
              source: SOURCE_NAME[ind.source] || String(ind.source || 'the market data service') };
   }
 
   function blank(kind, words, extra) {
-    var o = { kind: kind, value: null, unit: '', asOf: '', stale: false, source: '', suspect: false, words: words || WORDS[kind] || '' };
+    var o = { kind: kind, value: null, unit: '', asOf: '', stale: false, source: '', suspect: false, tag: null, t: null, words: words || WORDS[kind] || '' };
     if (extra) Object.keys(extra).forEach(function (k) { o[k] = extra[k]; });
     return o;
   }
@@ -202,7 +220,7 @@
         num(t.value) !== null && num(r.value) !== null) {
       var ft = apiFigure(t);
       return Object.assign(blank('api', ''), {
-        kind: 'api', value: num(t.value) - num(r.value), unit: 'pp', asOf: ft.asOf,
+        kind: 'api', value: num(t.value) - num(r.value), unit: 'pp', asOf: ft.asOf, tag: 'CEN', t: ft.t,
         stale: t.stale === true || r.stale === true,
         suspect: t.check_status === 'suspect' || r.check_status === 'suspect',
         source: 'Census', label: 'Census, same survey', words: '' });
@@ -217,7 +235,7 @@
         var cenSnap = snapshotFigure('rental-vacancy', snaps, countyKey);
         return Object.assign(blank('snapshot', ''), {
           kind: 'snapshot', value: total - rental, unit: 'pp',
-          asOf: revSnap ? revSnap.asOf : 'snapshot',
+          asOf: revSnap ? revSnap.asOf : 'snapshot', t: revSnap ? revSnap.t : null,
           stale: !!((revSnap && revSnap.stale) || (cenSnap && cenSnap.stale)),
           source: 'Reventure + Census snapshots', label: 'snapshot, two sources', words: '' });
       }
@@ -235,14 +253,30 @@
 
   // ── source chips ────────────────────────────────────────────────────────────────────────────
   // ctx: { layers (the visible market layers), market, snaps, area, flStatus }
+  // The chip a card counts toward: the source its drawn figure came from, else the tile's own tag.
+  function stateTag(st, layer) { return (st && st.tag) || (layer && layer.source_tag) || null; }
+  function layerState(l, ctx) {
+    return isGap(l) ? gapState(ctx.market, ctx.snaps, ctx.area) : cardState(l, ctx.market, ctx.snaps, ctx.area);
+  }
   function tagStates(tag, ctx) {
     var out = [];
     (ctx.layers || []).forEach(function (l) {
-      if (!l || l.source_tag !== tag) return;
-      if (!seriesFor(l) && !isGap(l)) return;
-      out.push(isGap(l) ? gapState(ctx.market, ctx.snaps, ctx.area) : cardState(l, ctx.market, ctx.snaps, ctx.area));
+      if (!l || (!seriesFor(l) && !isGap(l))) return;
+      var st = layerState(l, ctx);
+      if (stateTag(st, l) === tag) out.push(st);
     });
     return out;
+  }
+  // Every chip tag the market cards stand for right now (a drawn figure's own source included).
+  function cardTags(ctx) {
+    ctx = ctx || {};
+    var tags = [];
+    (ctx.layers || []).forEach(function (l) {
+      if (!l || (!seriesFor(l) && !isGap(l))) return;
+      var t = stateTag(layerState(l, ctx), l);
+      if (t && tags.indexOf(t) < 0) tags.push(t);
+    });
+    return tags;
   }
   // 'live' | 'stale' | 'snapshot' | 'none' | 'off' | 'checking'
   function srcState(tag, ctx) {
@@ -291,9 +325,13 @@
         newest: '', keeper: 'Nothing on this board reads DealCheck. Your properties and figures come from your own account.',
         open: 'market-info-catalog', openLabel: 'Open the Market catalog' };
     }
-    var newest = '';
+    // the newest drawn figure by what it covers (not the first card in layer order); an undated
+    // figure is only named when no dated one exists
+    var newest = '', newestT = null;
     tagStates(tag, ctx).forEach(function (s) {
-      if ((s.kind === 'api' || s.kind === 'snapshot') && s.asOf && !newest) newest = s.asOf;
+      if (!(s.kind === 'api' || s.kind === 'snapshot') || !s.asOf) return;
+      var t = typeof s.t === 'number' && isFinite(s.t) ? s.t : null;
+      if (t !== null ? (newestT === null || t > newestT) : (!newest)) { newest = s.asOf; if (t !== null) newestT = t; }
     });
     var words = SRC_STATE_WORDS[state] || '';
     if (state === 'off') {
@@ -344,7 +382,7 @@
     MARKET_SERIES: MARKET_SERIES, WORDS: WORDS, KEEPER: KEEPER, SRC_STATE_WORDS: SRC_STATE_WORDS,
     seriesFor: seriesFor, isGap: isGap, marketFrom: marketFrom, cardState: cardState, gapState: gapState,
     valueText: valueText, srcState: srcState, srcInfo: srcInfo, countyOptions: countyOptions, areaOk: areaOk,
-    snapshotFigure: snapshotFigure
+    snapshotFigure: snapshotFigure, stateTag: stateTag, cardTags: cardTags
   };
   if (root && !root.FLHomeMarket) root.FLHomeMarket = FLHomeMarket;
   if (typeof module !== 'undefined' && module.exports) module.exports = FLHomeMarket;

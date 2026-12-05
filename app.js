@@ -1016,7 +1016,7 @@ function fieldRows(k, data, today){
   const rows = Array.isArray(data) ? data : [];
   if (k === 'wo'){
     return rows.filter(w => w && WO_OPEN[w.status]).map(w => ({ t: woSummary(w),
-      s: [WO_OPEN[w.status], w.priority ? w.priority + ' priority' : '', dayOf(w.due_date) ? 'due ' + niceDay(w.due_date) : ''].filter(Boolean).join(' · ') }));
+      s: [WO_OPEN[w.status], w.priority ? w.priority + ' priority' : '', dayOf(w.due || w.due_date) ? 'due ' + niceDay(w.due || w.due_date) : ''].filter(Boolean).join(' · ') }));   // WorkOrder's field is `due`
   }
   if (k === 'punch'){
     const open = rows.filter(t => t && t.status !== 'done');
@@ -1680,6 +1680,9 @@ function groupSrcTags(grpId){
   const tags = [];
   layersInGroup(grpId).forEach(l => { if (l.source_tag && !tags.includes(l.source_tag)) tags.push(l.source_tag); });
   if (grpId === 'overview' && !tags.includes('FL')) tags.unshift('FL');   // FL feeds Capital Rules + System
+  // a drawn market figure is credited to the source it came from (a Census figure on a REV tile shows a CEN chip)
+  const H = HM();
+  if (grpId === 'market' && H && H.cardTags) H.cardTags(srcCtx()).forEach(t => { if (!tags.includes(t)) tags.push(t); });
   return tags;
 }
 function srcCtx(){ return { layers: layersInGroup('market'), market: STATE.market, snaps: marketSnaps(), area: STATE.area, flStatus: STATE.status.fl }; }
@@ -2372,6 +2375,7 @@ function bindMarketPicker(){
   const inState = opts.filter(o => !stSel || !o.state || o.state === stSel);
   const known = area ? opts.find(o => o.key === area.county) : null;
   csel.disabled = false;
+  csel.setAttribute('data-opts', String(opts.length));   // refreshDataTiles rebinds when the county list changes
   csel.innerHTML = '<option value=""'+(area ? '' : ' selected')+'>Pick your county</option>'+
     inState.map(o => '<option value="'+esc(o.key)+'"'+(area && o.key===area.county?' selected':'')+'>📍 '+esc(o.label)+'</option>').join('')+
     (area && !known ? '<option value="'+esc(area.county)+'" selected>📍 '+esc(countyKeyLabel(area.county))+' (no market snapshot yet)</option>' : '');
@@ -2422,7 +2426,9 @@ function refreshDataTiles(){
     el.innerHTML = renderTile(l);
   });
   // market picker may need (re)populating once data arrives
-  if (!$('county-picker') || $('county-picker').disabled) bindMarketPicker();
+  // …or when a snapshot landed after it was bound (a saved county binds it early, with an empty list)
+  const cp = $('county-picker');
+  if (!cp || cp.disabled || cp.getAttribute('data-opts') !== String(countyOptions().length)) bindMarketPicker();
   refreshGroupChips();   // repaint source connection chips as live data lands
   bindTileClicks();
 }
@@ -2617,13 +2623,14 @@ function marketTag(l){
 }
 function tileMarketCard(l){
   const H = HM();
-  const stag = l.source_tag || '';
+  const gap = H ? H.isGap(l) : false;
+  const st = !H ? null : gap ? H.gapState(STATE.market, marketSnaps(), STATE.area) : H.cardState(l, STATE.market, marketSnaps(), STATE.area);
+  // the pill names where the drawn figure came from (a Census figure is CEN even on a REV tile); else the tile's tag
+  const stag = (st && (st.kind === 'api' || st.kind === 'snapshot') && st.tag) || l.source_tag || '';
   const tagCls = { REV:'src-rev', CEN:'src-cen', FRED:'src-fred' }[stag] || 'src-rev';
   const pill = stag ? '<span class="srcpill '+tagCls+'">'+esc(stag)+'</span>' : '';
   const top = (extra) => '<div class="top"><span class="lbl">'+esc(l.title)+'</span>'+pill+(extra || '')+'</div>';
   if (!H) return tileWrap(l, top()+'<div class="big muted">—</div><div class="mean mkt-words" data-mkt="not_loaded">'+esc('Market figures aren’t loaded on this page')+'</div>', !!l.drilldown);
-  const gap = H.isGap(l);
-  const st = gap ? H.gapState(STATE.market, marketSnaps(), STATE.area) : H.cardState(l, STATE.market, marketSnaps(), STATE.area);
   if (st.kind === 'api' || st.kind === 'snapshot'){
     const stale = st.stale ? ' '+badge('b-yellow', 'STALE') : '';
     const asOf = '<div class="stamp mkt-asof" data-mkt="'+esc(st.kind)+'">'+esc(st.asOf + (st.label ? ' · ' + st.label : ''))+'</div>';

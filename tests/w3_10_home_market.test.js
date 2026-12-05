@@ -186,6 +186,22 @@ section('5. srcState / srcInfo');
   eq([fred.open, fred.newest, fred.keeper], ['market-info-catalog', 'as of Dec 3, 2026', H.KEEPER], 'the FRED panel: newest date, who keeps it, the Market catalog');
   ok(/nothing for you to connect/.test(H.KEEPER), 'the keeper sentence');
   ok(/DealCheck import is not built/.test(H.srcInfo('DEALCHECK', c(null)).words), 'DealCheck says it is not built');
+  // the newest figure is the newest by date, not the first card in layer order (review C-5)
+  const two = H.srcInfo('FRED', c(M([ind('FRED:DGS10', 'US', { observation_date: '2026-09-01', stale: true }),
+    ind('FRED:MORTGAGE30US', 'US', { observation_date: '2026-12-03' })])));
+  eq(two.newest, 'as of Dec 3, 2026', 'two FRED dates in reverse layer order: the panel names the newer one');
+  const rev2 = H.srcInfo('FRED', c(M([ind('FRED:DGS10', 'US', { observation_date: '2026-12-03' }),
+    ind('FRED:MORTGAGE30US', 'US', { observation_date: '2026-09-01' })])));
+  eq(rev2.newest, 'as of Dec 3, 2026', '...and in layer order too');
+  // a Census figure on the all-homes card is credited to Census, not the REV tile tag (review C-4)
+  const acs = M([ind('ACS:total_vacancy', '48999', { value: 19.2, source: 'census_acs5', source_period: '2020-2024' })]);
+  const va = layers.find((l) => l.id === 'vacancy-all');
+  eq([va.source_tag, H.cardState(va, acs, SNAPS, RIVER).tag], ['REV', 'CEN'], 'an ACS figure on the REV-tagged vacancy card carries tag CEN');
+  eq(H.srcState('CEN', c(acs)), 'live', 'it turns the CEN chip live');
+  ok(H.srcState('REV', c(acs)) !== 'live', 'and never the REV chip (REV reads ' + H.srcState('REV', c(acs)) + ')');
+  ok(/Census/.test(H.srcInfo('CEN', c(acs)).newest), 'the CEN panel names the Census survey as its newest figure');
+  eq(H.cardState(layers.find((l) => l.id === 'cap-rate'), M([]), SNAPS, RIVER).tag, 'REV', 'a Reventure snapshot figure carries REV');
+  ok(H.cardTags(c(acs)).indexOf('CEN') >= 0, 'cardTags names the CEN chip');
 }
 
 section('6. countyOptions');

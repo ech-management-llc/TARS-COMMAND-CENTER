@@ -144,8 +144,9 @@ async function makeBoard(opts) {
       const j = (d) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(d))) });
       if (u === 'config/tenant.json') return j(Object.assign({}, TENANT, opts.tenant || {}));
       if (u === 'config/layers.json') return j(registry);
-      if (u === 'data/REVENTURE_LATEST.json' && opts.snapshots !== false) return j(REV);
-      if (u === 'data/CENSUS_VACANCY_LATEST.json' && opts.snapshots !== false) return j(CENSUS);
+      const late = (d) => opts.snapGate ? opts.snapGate.then(() => j(d)) : j(d);   // snapshots that land after first paint
+      if (u === 'data/REVENTURE_LATEST.json' && opts.snapshots !== false) return late(REV);
+      if (u === 'data/CENSUS_VACANCY_LATEST.json' && opts.snapshots !== false) return late(CENSUS);
       calls.push('FETCH ' + u);
       return Promise.resolve({ ok: false, status: 404, json: () => Promise.reject(new Error('404')) });
     },
@@ -269,6 +270,15 @@ function setSelect(b, sel, value) { sel.value = value; if (sel.onchange) sel.onc
     click(b, b.doc.getElementById('setup-modal-card').querySelector('[data-act=open]'));
     const fr = b.doc.getElementById('drill-iframe');
     ok(fr && /layers\/system\//.test(fr.getAttribute('src')), 'the FL chip opens the System tile');
+
+    // a Census figure on the REV-tagged all-homes card is credited to Census (review C-4)
+    const cb = await makeBoard(Object.assign(OWNER(), { server: { 'u-owner': { market_area: { v: 1, state: 'TX', county: 'rivergate', fips: '48999' } } },
+      api: table({ '/api/market/indicators?geo=48999': indicators('48999', [ind('REV:cap_rate', '48999', { has_data: false, value: null }),
+        ind('ACS:total_vacancy', '48999', { value: 19.2, source: 'census_acs5', source_period: '2020-2024' })]) }) }));
+    const vh = tileHtml(cb, 'vacancy-all');
+    ok(/srcpill src-cen">CEN</.test(vh) && !/>REV</.test(vh), 'the card pill names CEN, where its figure came from');
+    eq(chip(cb, 'REV').getAttribute('data-state'), 'snapshot', 'the REV chip is not turned live by a Census figure');
+    eq(chip(cb, 'CEN').getAttribute('data-state'), 'live', 'the CEN chip is');
   }
 
   section('4. the county is per person');
@@ -296,6 +306,19 @@ function setSelect(b, sel, value) { sel.value = value; if (sel.onchange) sel.onc
     ok(/no market snapshot yet/.test(notListed.doc.getElementById('county-picker').innerHTML), 'a saved county outside the snapshots is kept and labelled');
     ok(/No market snapshot for your area yet/.test(notListed.doc.getElementById('market-area-note').textContent), 'and the note says so');
     eq(marketCalls(notListed).pop(), 'GET /api/market/indicators?geo=48001', 'its figures are still asked for by its place code');
+
+    // a saved browser copy binds the picker before the snapshots land; when they do, the full list appears (review C-2)
+    let open; const snapGate = new Promise((r) => { open = r; });
+    const late = await makeBoard({ session: { name: 'Owner', role: 'owner', demo: true, tenant: 'demo' }, snapGate,
+      storage: { fl_explored: 'true', 'fl_market_area_v1::anon': JSON.stringify({ v: 1, state: 'TX', county: 'rivergate', fips: '48999' }) } });
+    ok(/no market snapshot yet/.test(late.doc.getElementById('county-picker').innerHTML), 'before the snapshots land: only the saved county');
+    open(); await wait();
+    const lp = late.doc.getElementById('county-picker');
+    const vals = []; lp.querySelectorAll('option').forEach((o) => vals.push(o.getAttribute('value')));
+    eq(vals, ['', 'rivergate', 'stonebrook'], 'after they land: every county is offered');
+    eq(lp.value, 'rivergate', 'the saved county stays picked');
+    ok(!/no market snapshot yet/.test(lp.innerHTML), 'the saved county is no longer labelled as missing');
+    eq(late.doc.getElementById('market-area-note').textContent, '', 'and the note is cleared');
   }
 
   section('5. the member home');
@@ -335,7 +358,7 @@ function setSelect(b, sel, value) { sel.value = value; if (sel.onchange) sel.onc
         '/api/me': { ok: true, status: 200, data: { role: 'user', entity_codes: ['RIVERGATE_HOLD'] } },
         '/api/team/me': { ok: true, status: 200, data: { entities: [] } },
         '/api/work-orders': { ok: true, status: 200, data: [
-          { status: 'open', priority: 'urgent', details: { summary: 'Leaking water heater, unit 2' } },
+          { status: 'open', priority: 'urgent', due: day(3), details: { summary: 'Leaking water heater, unit 2' } },
           { status: 'awaiting_vendor', details: { issue: 'Gate motor' } }, { status: 'done', details: { summary: 'Closed job' } }] },
         '/api/punch-tasks?status=open': { ok: false, status: 500, data: null },
         '/api/calendar/events': { ok: true, status: 200, data: [{ summary: 'Walkthrough at Rivergate', start_at: t }, { summary: 'Next week', start_at: day(7) + 'T15:00:00' }] },
@@ -344,6 +367,7 @@ function setSelect(b, sel, value) { sel.value = value; if (sel.onchange) sel.onc
     ok(!!mf.doc.getElementById('board-view-full'), 'with a "Full board" toggle back');
     const wo = mf.doc.getElementById('field-wo').textContent;
     ok(/Leaking water heater/.test(wo) && /Gate motor/.test(wo) && !/Closed job/.test(wo), 'open work orders only');
+    ok(/urgent priority · due \S/.test(wo), 'a work order shows its due date (the API field is `due`): ' + wo);
     ok(/Couldn’t read your punch tasks/.test(mf.doc.getElementById('field-punch').textContent), 'a failing punch read names its own section');
     ok(!/Couldn’t read/.test(mf.doc.getElementById('field-wo').textContent + mf.doc.getElementById('field-cal').textContent), '...and only that one');
     const cal = mf.doc.getElementById('field-cal').textContent;
