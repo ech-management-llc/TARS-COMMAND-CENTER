@@ -103,7 +103,28 @@
         "avatar": "R",
         "intro": "Hi, I’m Reed — I lead your portfolio: property files, rent roll, and lender packets. I’ll set up anything in this section."
       },
-      "params": [],
+      "params": [
+        {
+          "key": "ltv_low_pct",
+          "label": "Lower refinance band (loan-to-value)",
+          "type": "number",
+          "default": 70,
+          "min": 1,
+          "max": 100,
+          "unit": "%",
+          "q": "What lower loan-to-value should the refinance scenarios show?"
+        },
+        {
+          "key": "ltv_high_pct",
+          "label": "Upper refinance band (loan-to-value)",
+          "type": "number",
+          "default": 80,
+          "min": 1,
+          "max": 100,
+          "unit": "%",
+          "q": "What upper loan-to-value should the refinance scenarios show?"
+        }
+      ],
       "section": "portfolio"
     },
     "investor-reporting": {
@@ -132,7 +153,7 @@
           "min": 0,
           "max": 100,
           "unit": "%",
-          "q": "What's the highest LTV you'll allow before a property/owner flags red? (your doctrine: ≤50% green, >65% red)"
+          "q": "What's the highest LTV you'll allow before a property or owner flags red?"
         },
         {
           "key": "dscr_min",
@@ -142,7 +163,7 @@
           "min": 0.5,
           "max": 3,
           "unit": "x",
-          "q": "Minimum DSCR before it flags red? (your doctrine: <1.25 red, >1.40 green)"
+          "q": "Minimum DSCR before it flags red?"
         },
         {
           "key": "liquidity_floor",
@@ -160,7 +181,7 @@
           "default": 300,
           "min": 0,
           "max": 2000,
-          "q": "Minimum net cash flow per door? (your doctrine: $400 target, $300 floor)"
+          "q": "Minimum net cash flow per door before it flags red?"
         }
       ],
       "section": "financials"
@@ -326,6 +347,26 @@
       "section": "admin"
     },
     "deal-finder": {
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S",
+        "intro": "Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go."
+      },
+      "params": [],
+      "section": "market-deals"
+    },
+    "deal-analyzer": {
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S",
+        "intro": "Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go."
+      },
+      "params": [],
+      "section": "market-deals"
+    },
+    "deal-screener": {
       "employee": {
         "name": "Scout",
         "role": "Market & Deals lead",

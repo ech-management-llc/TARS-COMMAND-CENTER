@@ -16,16 +16,26 @@
   .cal-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .cal-save:hover{filter:brightness(1.06)}.cal-save:disabled{opacity:.6;cursor:default}
   .cal-msg{font-size:12px;margin-top:8px;min-height:16px}
-  .cal-row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+  .cal-row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .cal-row:last-child{border-bottom:0}
   .cal-date{font-weight:800;font-size:12.5px;min-width:74px;color:var(--txt)}
-  .cal-item{flex:1;font-size:13px}
+  .cal-item{flex:1;font-size:13px;min-width:160px}
   .cal-item .sub{font-size:11px;color:var(--mut)}
+  .cal-src{font-size:10.5px;font-weight:700;color:var(--mut);border:1px dashed var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap}
+  .cal-act{background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit}
+  .cal-act.go{background:#16a34a;border-color:#16a34a;color:#fff}
   .cal-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit}
+  .cal-edit{background:var(--surf2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:4px 0 10px}
+  .cal-edit .cal-grid{margin-top:0}
+  .cal-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .cal-late{color:#dc2626;font-weight:700}
+  .cal-feedurl{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .cal-steps{font-size:12px;color:var(--mut);margin:8px 0 0 18px;padding:0}
+  .cal-steps li{margin-bottom:4px}
   .stubrow{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);padding:6px 2px;border-bottom:1px dotted var(--line)}
   .stubrow .pend{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--dim);background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
-  /* ── month grid (Build 2, read-only; same feed as the Upcoming list) ── */
+  /* ── month grid (read-only; same feed as the Upcoming list) ── */
   .mg-head{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
   .mg-head .mg-caret{font-size:12px;color:var(--dim,#8a8a93);transition:transform .15s}
   .mg-nav{margin-left:auto;display:flex;align-items:center;gap:6px}
@@ -42,12 +52,12 @@
   .mg-cell.mg-today-cell{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
   .mg-daynum{font-size:11px;font-weight:800;color:var(--mut);margin-bottom:3px}
   .mg-ev{display:block;width:100%;text-align:left;font-size:10.5px;line-height:1.25;border-radius:4px;padding:2px 5px;margin-bottom:3px;border:1px solid var(--line);background:var(--surf);color:var(--txt);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;text-decoration:none}
-  .mg-ev.k-deadline{border-color:#4a5578}.mg-ev.k-loan{border-color:#5a1f1f;color:#f8a9a9}
-  .mg-ev.k-insurance{border-color:#1c4d3e;color:#6ee7b7}.mg-ev.k-recurring{border-color:#54470f;color:#fbbf24}
-  .mg-ev.k-google{border-color:#2a4a78;color:#93c5fd}.mg-ev.hard{box-shadow:inset 3px 0 0 #ef4444}
+  .mg-ev.k-deadline{border-color:#4a5578}.mg-ev.k-recurring{border-color:#54470f;color:#fbbf24}
+  .mg-ev.k-google{border-color:#2a4a78;color:#93c5fd}.mg-ev.k-fl{border-color:#4338ca;color:#a5b4fc}
+  .mg-ev.hard{box-shadow:inset 3px 0 0 #ef4444}
   .mg-more{font-size:9.5px;color:var(--dim,#8a8a93);font-weight:700}
   .mg-empty{font-size:12px;color:var(--mut);padding:8px 2px}
-  @media(max-width:640px){ .mg-cell{min-height:52px} .mg-ev{font-size:9.5px} }
+  @media(max-width:640px){ .mg-cell{min-height:52px} .mg-ev{font-size:9.5px} .cal-grid{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -55,16 +65,29 @@
   <div class="art-head">📅 Calendar &amp; Deadlines</div>
 
   <div class="preview-banner">
-    <b>One unified view of everything dated.</b> Live from your account: your <b>deadlines</b>,
-    your <b>recurring</b> items (from the Recurring screen), and
-    <b>loan maturities</b> (from your Loans &amp; Lenders records). Sources not built yet are listed
-    honestly as "connects when wired" — never faked. Google Calendar two-way sync is Phase 4.
+    <b>One calendar for everything dated.</b> Your own deadlines, your appointments, and the dates
+    Foundation Layer keeps from your other records (insurance renewals, recurring bills, loan
+    maturities and more) are listed once each. Every row says where it comes from. A date kept from
+    another record is changed on that record, not here. Nothing is made up: a part that cannot load
+    says so.
   </div>
 
   <div class="card" id="cal-auth" style="display:none"></div>
 
   <div id="cal-live" style="display:none">
     <div class="ruleg" id="cal-kpis"></div>
+
+    <div class="card" id="cal-pending-card">
+      <div class="section-label">✋ WAITING FOR YOUR OK</div>
+      <div id="cal-pending"><div class="small muted" style="padding:6px 2px">Loading…</div></div>
+      <div class="cal-msg" id="cal-pending-msg"></div>
+      <div class="small dim" style="margin-top:6px">Appointments asked for by you, your team or TARS wait here. Nothing goes on the calendar until a person approves it.</div>
+    </div>
+
+    <div class="card" id="cal-overdue-card">
+      <div class="section-label">⏰ OVERDUE</div>
+      <div id="cal-overdue"></div>
+    </div>
 
     <div class="card">
       <div class="mg-head" id="mg-toggle" role="button" tabindex="0" aria-expanded="false">
@@ -80,14 +103,20 @@
       <div class="mg-wrap" id="mg-wrap" style="display:none">
         <div class="mg-dow"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
         <div class="mg-grid" id="mg-grid"></div>
-        <div class="small dim" style="margin-top:6px">Same items as the list below — deadlines · loan maturities · recurring · live Google events. Read-only; add or delete in the list.</div>
+        <div class="small dim" style="margin-top:6px">The same items as the Upcoming list below. Read-only here; change them in the list.</div>
       </div>
     </div>
 
     <div class="card">
-      <div class="section-label">📅 UPCOMING — dated (deadlines · loan maturities · recurring)</div>
+      <div class="section-label">📅 UPCOMING</div>
       <div id="cal-loading" class="small muted" style="padding:6px 2px">Loading…</div>
       <div id="cal-upcoming"></div>
+      <div class="cal-msg" id="cal-row-msg"></div>
+    </div>
+
+    <div class="card" id="cal-done-card">
+      <div class="section-label">✅ DONE</div>
+      <div id="cal-done"></div>
     </div>
 
     <div class="card" id="cal-repeating-card">
@@ -110,37 +139,74 @@
       <div class="cal-msg" id="cal-msg"></div>
     </div>
 
+    <div class="card cal-form" id="cal-appt-card">
+      <div class="section-label">ADD AN APPOINTMENT</div>
+      <div class="small muted">It goes to WAITING FOR YOUR OK first. Approve it there and it is on the calendar.</div>
+      <div class="cal-grid">
+        <div class="cal-field full"><span class="cal-lab">What *</span><input class="cal-in" id="ap_title" placeholder="e.g. Walk-through with the inspector"></div>
+        <div class="cal-field"><span class="cal-lab">Day *</span><input class="cal-in" id="ap_date" type="date"></div>
+        <div class="cal-field"><span class="cal-lab">Where</span><input class="cal-in" id="ap_location" placeholder="Address or place"></div>
+        <div class="cal-field"><span class="cal-lab">Starts *</span><input class="cal-in" id="ap_start" type="time"></div>
+        <div class="cal-field"><span class="cal-lab">Ends *</span><input class="cal-in" id="ap_end" type="time"></div>
+        <div class="cal-field full"><span class="cal-lab">Notes</span><textarea class="cal-in" id="ap_notes" rows="2"></textarea></div>
+      </div>
+      <button type="button" class="cal-save" id="ap-savebtn">Send for approval</button>
+      <div class="cal-msg" id="ap-msg"></div>
+    </div>
+
+    <div class="card" id="cal-feed-card">
+      <div class="section-label">📱 SUBSCRIBE IN YOUR PHONE</div>
+      <div id="cal-feed"><div class="small muted" style="padding:6px 2px">Loading…</div></div>
+      <div class="cal-msg" id="feed-msg"></div>
+    </div>
+
     <div class="card">
-      <div class="section-label">🔌 CONNECTS WHEN WIRED</div>
-      <div class="stubrow">🏛️ Entity annual-report dates <span class="pend">needs Secretary-of-State source (TD-109)</span></div>
-      <div class="stubrow">🏠 Lease start/end dates <span class="pend">needs the rent table / RentRedi</span></div>
+      <div class="section-label">🔌 WHERE THE DATES COME FROM</div>
+      <div class="stubrow">✍️ Deadlines you add here <span class="pend">yours to edit, mark done or delete</span></div>
+      <div class="stubrow">🔗 Dates kept from your other records <span class="pend">change them on the record</span></div>
+      <div class="stubrow">🤝 Appointments <span class="pend">added after a person approves</span></div>
       <div class="stubrow" id="cal-google-row">🗓️ Google Calendar (read) <span class="pend" id="cal-google-pill">connect from System Requirements</span></div>
-      <div class="small dim" style="margin-top:6px">These rows are honest placeholders — nothing is fabricated. Each lights up as its area is wired.</div>
+      <div class="small dim" style="margin-top:6px">A record only shows here once it has a date filled in. Nothing is made up.</div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Gathered from your deadlines, your recurring items and your loan records. Two-way Google Calendar sync is Phase 4.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Read live from your Foundation Layer account. Google Calendar is read only; nothing is written to it from here.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
-<script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205a"></script>
+<script src="../../../shared/fl-calendar-logic.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-calendar.js?v=20261205a"></script>
 <script>
-  var DEADLINES=[], RECS=[], LOANS=[], POLICIES=[], ENTITIES=[], PROPS=[], GEVENTS=[];
+  // CL = the pure helpers (shared/fl-calendar-logic.js), CAPI = the calendar API seam (shared/fl-api-calendar.js).
+  // Without them the parts that need them say they could not load; the list itself still draws.
+  var CL=window.flCalLogic||null, CAPI=window.flCalendar||null;
+  var DEADLINES=[], RECS=[], ENTITIES=[], PROPS=[], GEVENTS=[], EVENTS=[], DRAFTS=[];
   // false when that list gave no answer: the screen then says so instead of showing it as empty
   var DEADLINES_OK=true, RECS_OK=true;
-  // Build 2 — month grid state. `collapsed` persists per user via tile-state (FLState).
+  // the FL appointments and the waiting drafts: 'loading' | 'ok' | 'error' | 'missing' (helpers not loaded)
+  var EVENTS_STATE='loading', EVENTS_ERR='', DRAFTS_STATE='loading', DRAFTS_ERR='';
+  // GET /api/me, or null when it could not be read: then every button the server might allow is
+  // offered and the server answers (the server decides every request either way)
+  var ME=null;
+  var EDITING=null, EVEDIT=null;          // the deadline / appointment whose edit form is open
+  var FEED={state:'idle', rows:[], err:'', url:''};
+  // month grid state. `collapsed` persists per user via tile-state (FLState).
   var MG={ year:null, month:null, collapsed:true, ready:false };
   var MG_KEY='calendar_grid', MG_LSKEY='fl_calendar_grid_v1';
+  var COULD_NOT_LOAD='This part of the calendar could not load. Reload to try again.';
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
-  // to the board that holds this screen only (its own origin), never to whatever page framed it (B5)
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
+  function val(id){ return ($(id)&&$(id).value)||''; }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, window.location.origin); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function pad(n){ return String(n).padStart(2,'0'); }
   function todayStr(){ var t=new Date(); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); }
-  function fmt(ds){ if(!ds) return '—'; var d=new Date(ds+'T00:00:00'); return isNaN(d)?esc(ds):d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+  function fmt(ds){ if(!ds) return '—'; var d=new Date(String(ds).slice(0,10)+'T00:00:00'); return isNaN(d)?esc(ds):d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+  function say(id, cls, words){ if($(id)) $(id).innerHTML=words?('<span class="'+cls+'">'+esc(words)+'</span>'):''; }
+  function errWords(r){ return CL ? CL.errorWords(r) : 'Something went wrong. Reload to try again.'; }
 
   function showAuth(){
     var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
@@ -153,10 +219,9 @@
   // ── recurring dates come from the SERVER, never from this screen (W2-15) ──
   // The server works out each recurring item's next date and keeps it as ONE calendar row, served by
   // GET /api/deadlines with source_kind 'recurring' and source_id = the recurring item's id. This
-  // screen used to work the date out a second time in the browser, counting weekdays the JavaScript
-  // way (0 = Sunday) while the server and the Recurring screen count 0 = Monday, so a weekly item
-  // could sit on two different days. It now does no date arithmetic for recurring items at all: it
-  // shows the server's row, and where the server has no row (or an old one) it says so.
+  // screen does no date arithmetic for recurring items: it shows the server's row, and where the
+  // server has no row (or an old one) it says so. The job that moves those dates forward is not
+  // running yet, so a passed date reads "Was due ...".
   var WEEKDAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];   // 0 = Monday, as the server counts
   var CADENCE_WORDS={weekly:'Weekly', monthly:'Monthly', quarterly:'Every 3 months', annual:'Yearly'};
   var NEXT_SUFFIX=' (next occurrence)';     // the server adds this to the name on its calendar row
@@ -177,6 +242,10 @@
     return out;
   }
   function recById(id){ for(var i=0;i<RECS.length;i++){ if(RECS[i] && String(RECS[i].id)===String(id)) return RECS[i]; } return null; }
+  function deadlineById(id){ for(var i=0;i<DEADLINES.length;i++){ if(DEADLINES[i] && String(DEADLINES[i].id)===String(id)) return DEADLINES[i]; } return null; }
+  function eventById(id){ for(var i=0;i<EVENTS.length;i++){ if(EVENTS[i] && String(EVENTS[i].id)===String(id)) return EVENTS[i]; } return null; }
+  function draftById(id){ for(var i=0;i<DRAFTS.length;i++){ if(DRAFTS[i] && String(DRAFTS[i].id)===String(id)) return DRAFTS[i]; } return null; }
+  function putDeadline(row){ if(!row||row.id==null) return; var found=false; DEADLINES=DEADLINES.map(function(d){ if(d && String(d.id)===String(row.id)){ found=true; return row; } return d; }); if(!found) DEADLINES.push(row); }
   // What the Repeating list says about one item's date: the server's date, or plain words for why
   // there is none. Never a date worked out here.
   function recurringStatus(r, dates, today){
@@ -188,26 +257,57 @@
     return {date:due, note:''};
   }
 
-  // build the unified dated list from sources that exist NOW
+  // ── who may do what: mirrors the server so a sure refusal is not offered (the server decides) ──
+  function srcOf(kind){ return CL ? CL.sourceInfo(kind) : (kind==null ? {machine:false, label:'Added by hand', layer:null} : {machine:true, label:'Kept from another record', layer:null}); }
+  function canChange(d){ return CL ? CL.canChangeDeadline(d, ME) : (!!d && d.source_kind==null); }
+  // a row kept from another record: never edited or marked done here; deleted only by genesis (the
+  // server's break-glass for a row whose record is gone), and a recurring item's row only when the
+  // item itself is gone (the job would put it back)
+  function machineDeletable(d, recurringItemExists){ return CL ? CL.canDeleteMachineRow(d, ME, recurringItemExists) : !(d.source_kind==='recurring' && recurringItemExists); }
+
+  // one deadline row -> a list item. `late` adds how late it is (the OVERDUE list).
+  function deadlineItem(d, today, late){
+    var due=String(d.due_date).slice(0,10), lateW=(late&&CL)?CL.lateWords(due, today):'';
+    if(isRecurringRow(d)){
+      // the server's own row for a recurring item: its date, with the item's name and schedule words
+      var r=recById(d.source_id), name=String(d.item==null?'':d.item);
+      if(name.slice(-NEXT_SUFFIX.length)===NEXT_SUFFIX) name=name.slice(0,-NEXT_SUFFIX.length);
+      var ec=(r&&r.entity_code)||d.entity_code;
+      return {date:due, item:(r&&r.item)||name, sub:'recurring'+(r?(' · '+cadenceWords(r)):'')+(ec?(' · '+ec):''), src:'recurring', srcLabel:'From Recurring', kind:'recurring',
+        // a row whose item is not in the Recurring list keeps a delete control where the server may allow it
+        delId:(RECS_OK && !r && machineDeletable(d, false)) ? d.id : null, late:lateW};
+    }
+    var sub=(d.type?d.type:'deadline')+(d.entity_code?(' · '+d.entity_code):'');
+    if(d.source_kind!=null){
+      var info=srcOf(d.source_kind);
+      return {date:due, item:d.item, sub:sub, hard:!!d.hard, kind:'deadline', id:d.id, src:info.layer, srcLabel:info.label,
+        delId:machineDeletable(d, false) ? d.id : null, late:lateW};
+    }
+    var mine=canChange(d);
+    return {date:due, item:d.item, sub:sub, hard:!!d.hard, kind:'deadline', id:d.id, human:true, srcLabel:'Added by hand',
+      canEdit:mine && !!(CL && CAPI), delId:mine ? d.id : null, late:lateW};
+  }
+
+  // the deadlines sorted into upcoming / overdue / done / stale, from the server's rows only
+  function sorted(){
+    var today=todayStr();
+    if(CL) return CL.splitDeadlines(DEADLINES, today);
+    return {upcoming:DEADLINES.filter(function(d){ return d && !d.completed_at && String(d.due_date||'').slice(0,10)>=today; }), overdue:[], done:[], stale:[]};
+  }
+
+  // build the one dated list: the server's calendar rows, FL appointments and live Google events.
+  // Insurance renewals and loan maturities are the server's rows too; this screen no longer reads the
+  // Insurance or Loans lists to add a second copy of them.
   function datedItems(){
     var today=todayStr(), out=[];
-    DEADLINES.forEach(function(d){
-      if(!d || !(d.due_date>=today)) return;
-      if(isRecurringRow(d)){
-        // the server's own row for a recurring item: its date, with the item's name and schedule words
-        var r=recById(d.source_id), name=String(d.item==null?'':d.item);
-        if(name.slice(-NEXT_SUFFIX.length)===NEXT_SUFFIX) name=name.slice(0,-NEXT_SUFFIX.length);
-        var ec=(r&&r.entity_code)||d.entity_code;
-        out.push({date:String(d.due_date).slice(0,10), item:(r&&r.item)||name, sub:'recurring'+(r?(' · '+cadenceWords(r)):'')+(ec?(' · '+ec):''), src:'recurring', kind:'recurring',
-          // a row whose item is not in the Recurring list keeps the delete control it always had
-          delId:(RECS_OK && !r) ? d.id : null});
-        return;
-      }
-      out.push({date:d.due_date, item:d.item, sub:(d.type?d.type:'deadline')+(d.entity_code?(' · '+d.entity_code):''), hard:!!d.hard, kind:'deadline', id:d.id, delId:d.id});
-    });
-    LOANS.forEach(function(l){ var m=l.details&&l.details.maturity_date; if(m && m>=today) out.push({date:m, item:'Loan maturity — '+(l.label||'(lender)'), sub:'from Loans & Lenders', src:'loans-lenders', kind:'loan'}); });
-    POLICIES.forEach(function(p){ if(p.renewal_date && p.renewal_date>=today) out.push({date:p.renewal_date, item:'Insurance renewal — '+(p.carrier||'(carrier)'), sub:'from Insurance'+(p.coverage_type?(' · '+p.coverage_type):''), src:'insurance', kind:'insurance'}); });
-    // live Google Calendar events (read-only connector, brief 2026-07-11)
+    sorted().upcoming.forEach(function(d){ out.push(deadlineItem(d, today, false)); });
+    if(CL){
+      CL.upcomingEvents(EVENTS, today).forEach(function(ev){
+        out.push({date:CL.eventDay(ev), item:ev.summary||'(no title)', sub:'Appointment · '+CL.eventTimeWords(ev)+(ev.location?(' · '+ev.location):''),
+          kind:'fl', evId:ev.id, srcLabel:'Appointment', canEdit:!!CAPI && CL.canChangeEvent(ev, ME)});
+      });
+    }
+    // live Google Calendar events (read-only connector)
     GEVENTS.forEach(function(ev){
       var ds=String(ev.start||'').slice(0,10); if(!ds || ds<today) return;
       var tm=(!ev.all_day && ev.start && ev.start.length>10) ? new Date(ev.start).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) : '';
@@ -218,14 +318,66 @@
   }
 
   function renderKpis(items){
-    var hard=items.filter(function(i){ return i.hard; }).length;
     var nextItem=items.length?items[0]:null;
+    var overdue=CL?sorted().overdue.length:null;
+    var waiting=(CL&&DRAFTS_STATE==='ok')?CL.pendingDrafts(DRAFTS).length:null;
     $('cal-kpis').innerHTML=
       '<div class="rule rg"><div class="rn">UPCOMING</div><div class="rv">'+items.length+'</div><div class="rt">dated items</div></div>'+
-      '<div class="rule '+(hard?'rr':'rg')+'"><div class="rn">HARD</div><div class="rv">'+hard+'</div><div class="rt">must-not-miss</div></div>'+
+      '<div class="rule '+(overdue?'rr':'rg')+'"><div class="rn">OVERDUE</div><div class="rv">'+(overdue==null?'—':overdue)+'</div><div class="rt">past due, not done</div></div>'+
+      '<div class="rule '+(waiting?'ry':'rg')+'"><div class="rn">WAITING</div><div class="rv">'+(waiting==null?'—':waiting)+'</div><div class="rt">need your OK</div></div>'+
       '<div class="rule rg"><div class="rn">RECURRING</div><div class="rv">'+RECS.length+'</div><div class="rt">repeating</div></div>'+
       '<div class="rule rg"><div class="rn">NEXT</div><div class="rv" style="font-size:15px">'+(nextItem?fmt(nextItem.date):'—')+'</div><div class="rt">'+(nextItem?esc(String(nextItem.item).slice(0,18)):'nothing due')+'</div></div>';
   }
+
+  // one list row. Controls carry ids as data, never as code in an inline handler.
+  function rowHtml(i){
+    var chip='';
+    if(i.kind==='google' && i.glink) chip='<a class="xref" href="'+esc(i.glink)+'" target="_blank" rel="noopener" style="text-decoration:none">Google Calendar</a>';
+    else if(i.src) chip='<button class="xref" type="button" data-open="'+esc(i.src)+'" title="Change it there">'+esc(i.srcLabel||'open')+'</button>';
+    else if(i.srcLabel) chip='<span class="cal-src">'+esc(i.srcLabel)+'</span>';
+    var acts='';
+    if(i.human && i.canEdit && i.id!=null){
+      acts+='<button type="button" class="cal-act" data-edit="'+esc(i.id)+'">Edit</button>';
+      acts+='<button type="button" class="cal-act go" data-done="'+esc(i.id)+'">Mark done</button>';
+    }
+    if(i.kind==='fl' && i.canEdit && i.evId!=null) acts+='<button type="button" class="cal-act" data-evedit="'+esc(i.evId)+'">Edit</button>';
+    var del = i.delId ? '<button type="button" class="cal-del" data-del="'+esc(i.delId)+'" title="Delete">🗑</button>' : '';
+    var hard = i.hard ? ' <span class="pill rr">HARD</span>' : '';
+    var late = i.late ? ' · <span class="cal-late">'+esc(i.late)+'</span>' : '';
+    var html='<div class="cal-row"><span class="cal-date">'+fmt(i.date)+'</span>'+
+      '<span class="cal-item"><b>'+esc(i.item)+'</b>'+hard+'<div class="sub">'+esc(i.sub||'')+late+'</div></span>'+chip+acts+del+'</div>';
+    if(i.human && EDITING!=null && String(EDITING)===String(i.id)) html+=editFormHtml(deadlineById(i.id));
+    if(i.kind==='fl' && EVEDIT!=null && String(EVEDIT)===String(i.evId)) html+=eventFormHtml(eventById(i.evId));
+    return html;
+  }
+
+  function editFormHtml(d){
+    if(!d) return '';
+    var types=(CL?CL.DEADLINE_TYPES:[]).map(function(t){ return '<option value="'+esc(t)+'"'+(d.type===t?' selected':'')+'>'+esc(t)+'</option>'; }).join('');
+    return '<div class="cal-edit" data-editfor="'+esc(d.id)+'"><div class="cal-grid">'+
+      '<div class="cal-field full"><span class="cal-lab">Item</span><input class="cal-in" id="ed_item" value="'+esc(d.item)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">Due date</span><input class="cal-in" id="ed_due" type="date" value="'+esc(String(d.due_date||'').slice(0,10))+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">Type</span><select class="cal-in" id="ed_type"><option value=""'+(d.type?'':' selected')+'>—</option>'+types+'</select></div>'+
+      '</div><label class="cal-chk"><input type="checkbox" id="ed_hard"> Hard deadline (must-not-miss)</label>'+
+      '<div class="cal-btns"><button type="button" class="cal-act go" data-edsave="'+esc(d.id)+'">Save changes</button><button type="button" class="cal-act" data-edclose="1">Close</button></div>'+
+      '<div class="cal-msg" id="ed-msg"></div></div>';
+  }
+  function eventFormHtml(ev){
+    if(!ev || !CL) return '';
+    var v=CL.eventFormValues(ev);
+    return '<div class="cal-edit" data-evfor="'+esc(ev.id)+'"><div class="cal-grid">'+
+      '<div class="cal-field full"><span class="cal-lab">What</span><input class="cal-in" id="ev_title" value="'+esc(v.title)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">Day</span><input class="cal-in" id="ev_date" type="date" value="'+esc(v.date)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">Where</span><input class="cal-in" id="ev_location" value="'+esc(v.location)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">Starts</span><input class="cal-in" id="ev_start" type="time" value="'+esc(v.start)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">Ends</span><input class="cal-in" id="ev_end" type="time" value="'+esc(v.end)+'"></div>'+
+      '<div class="cal-field"><span class="cal-lab">End day</span><input class="cal-in" id="ev_enddate" type="date" value="'+esc(v.endDate)+'"></div>'+
+      '</div><div class="cal-btns"><button type="button" class="cal-act go" data-evsave="'+esc(ev.id)+'">Save changes</button><button type="button" class="cal-act" data-evclose="1">Close</button>'+
+      '<button type="button" class="cal-del" data-evcancel="'+esc(ev.id)+'">Cancel this appointment</button></div>'+
+      '<div class="cal-msg" id="ev-msg"></div></div>';
+  }
+  // after a form is drawn: the hard checkbox follows the row (a checkbox's state is not an attribute)
+  function syncEditForm(){ var d=EDITING!=null?deadlineById(EDITING):null; if(d && $('ed_hard')) $('ed_hard').checked=!!d.hard; }
 
   function renderUpcoming(){
     $('cal-loading').style.display='none';
@@ -233,20 +385,86 @@
     renderKpis(items);
     // deadlines AND the dates of recurring items both come from the one list: if it gave no answer, say so
     var warn = DEADLINES_OK ? '' : '<div class="small err" id="cal-deadlines-warn" style="padding:6px 2px">Your deadlines and the dates of your recurring items could not be loaded right now, so they are missing from this list. Reload to try again.</div>';
-    if(!items.length){ $('cal-upcoming').innerHTML=warn || '<div class="small muted" style="padding:6px 2px">Nothing dated yet. Add a deadline below — recurring items and loan maturities also appear here.</div>'; return; }
-    $('cal-upcoming').innerHTML=warn+items.map(function(i){
-      var del = i.delId ? '<button type="button" class="cal-del" data-del="'+esc(i.delId)+'" title="Delete">🗑</button>' : '';
-      var srcchip = i.src ? '<button class="xref" type="button" data-open="'+esc(i.src)+'">open</button>' : '';
-      if(i.kind==='google' && i.glink) srcchip = '<a class="xref" href="'+esc(i.glink)+'" target="_blank" rel="noopener" style="text-decoration:none">open ↗</a>';
-      var hard = i.hard ? ' <span class="pill rr">HARD</span>' : '';
-      return '<div class="cal-row"><span class="cal-date">'+fmt(i.date)+'</span>'+
-        '<span class="cal-item"><b>'+esc(i.item)+'</b>'+hard+'<div class="sub">'+esc(i.sub||'')+'</div></span>'+srcchip+del+'</div>';
-    }).join('');
+    var evWarn = (EVENTS_STATE==='error') ? '<div class="small err" style="padding:6px 2px">Your appointments could not be loaded right now, so they are missing from this list. '+esc(EVENTS_ERR)+'</div>' : '';
+    if(!items.length){ $('cal-upcoming').innerHTML=(warn+evWarn) || '<div class="small muted" style="padding:6px 2px">Nothing dated yet. Add a deadline or an appointment below. Dates from your other records also appear here.</div>'; return; }
+    $('cal-upcoming').innerHTML=warn+evWarn+items.map(rowHtml).join('');
+    syncEditForm();
     // keep the month grid in sync with the list (same feed) whenever it's open
     if(MG.ready && !MG.collapsed) renderMonthGrid();
   }
 
-  // ── Build 2: month grid — renders the SAME datedItems() feed into day cells ──
+  function renderOverdue(){
+    var box=$('cal-overdue'); if(!box) return;
+    if(!CL){ box.innerHTML='<div class="small err" style="padding:4px 2px">'+esc(COULD_NOT_LOAD)+'</div>'; return; }
+    if(!DEADLINES_OK){ box.innerHTML='<div class="small err" style="padding:4px 2px">Your deadlines could not be loaded right now, so anything overdue is not shown. Reload to try again.</div>'; return; }
+    var today=todayStr(), rows=sorted().overdue;
+    if(!rows.length){ box.innerHTML='<div class="small muted" style="padding:4px 2px">Nothing is overdue.</div>'; return; }
+    box.innerHTML=rows.map(function(d){ return rowHtml(deadlineItem(d, today, true)); }).join('');
+    syncEditForm();
+  }
+
+  function renderDone(){
+    var box=$('cal-done'); if(!box) return;
+    if(!CL){ box.innerHTML='<div class="small err" style="padding:4px 2px">'+esc(COULD_NOT_LOAD)+'</div>'; return; }
+    var rows=sorted().done;
+    if(!rows.length){ box.innerHTML='<div class="small muted" style="padding:4px 2px">Nothing marked done yet. Deadlines you mark done move here.</div>'; return; }
+    box.innerHTML=rows.slice(0,10).map(function(d){
+      var when=String(d.completed_at||'').slice(0,10);
+      var re=(CAPI && canChange(d)) ? '<button type="button" class="cal-act" data-reopen="'+esc(d.id)+'">Reopen</button>' : '';
+      return '<div class="cal-row cal-done-row"><span class="cal-date">'+fmt(d.due_date)+'</span><span class="cal-item"><b>'+esc(d.item)+'</b><div class="sub">'+esc('Done '+fmt(when))+'</div></span><span class="cal-src">Added by hand</span>'+re+'</div>';
+    }).join('')+(rows.length>10?'<div class="small muted" style="padding:4px 2px">'+esc('And '+(rows.length-10)+' more done earlier.')+'</div>':'');
+  }
+
+  // ── WAITING FOR YOUR OK: drafts that become appointments only when a person approves them ──
+  function renderPending(){
+    var box=$('cal-pending'); if(!box) return;
+    if(!CL || !CAPI || DRAFTS_STATE==='missing'){ box.innerHTML='<div class="small err" style="padding:4px 2px">'+esc(COULD_NOT_LOAD)+'</div>'; return; }
+    if(DRAFTS_STATE==='loading'){ box.innerHTML='<div class="small muted" style="padding:6px 2px">Loading…</div>'; return; }
+    if(DRAFTS_STATE==='error'){ box.innerHTML='<div class="small err" style="padding:4px 2px">'+esc('What is waiting for your OK could not be loaded right now. '+DRAFTS_ERR)+'</div>'; return; }
+    var list=CL.pendingDrafts(DRAFTS);
+    if(!list.length){ box.innerHTML='<div class="small muted" style="padding:4px 2px">Nothing is waiting for your OK.</div>'; return; }
+    box.innerHTML=list.map(function(d){
+      var p=d.proposed||{}, mayAct=CL.canActOnDraft(d, ME);
+      var google=(d.target||'google')==='google';
+      var btns=mayAct ? '<button type="button" class="cal-act go" data-approve="'+esc(d.id)+'">Approve</button><button type="button" class="cal-act" data-reject="'+esc(d.id)+'">Turn down</button>' : '';
+      return '<div class="cal-row cal-draft"><span class="cal-item"><b>'+esc(p.summary||'(no title)')+'</b>'+
+        '<div class="sub">'+esc(CL.draftWhen(d)+(p.location?(' · '+p.location):''))+'</div>'+
+        '<div class="sub">'+esc(CL.draftFrom(d, ME))+'</div>'+
+        (google?'<div class="sub err">This one would go to Google Calendar, which is not turned on yet. Approving it will not work until it is.</div>':'')+
+        (mayAct?'':'<div class="sub">Waiting for the person who asked for it, or the owner.</div>')+
+        '</span>'+btns+'</div>';
+    }).join('');
+  }
+
+  // ── SUBSCRIBE IN YOUR PHONE: the owner makes a private link to this calendar ──
+  function renderFeed(){
+    var box=$('cal-feed'); if(!box) return;
+    if(!CL || !CAPI){ box.innerHTML='<div class="small err" style="padding:4px 2px">'+esc(COULD_NOT_LOAD)+'</div>'; return; }
+    var intro='<div class="small">Put this business calendar in your phone\'s calendar app. Your phone checks it for changes on its own, usually every few hours. It shows appointments and deadlines, never notes or money figures.</div>';
+    if(FEED.state==='forbidden'){ box.innerHTML=intro+'<div class="small muted" style="margin-top:6px">Only the account owner can make the phone link. Ask them if you want this calendar on your phone.</div>'; return; }
+    if(FEED.state==='loading' || FEED.state==='idle'){ box.innerHTML=intro+'<div class="small muted" style="margin-top:6px">Loading…</div>'; return; }
+    if(FEED.state==='error'){ box.innerHTML=intro+'<div class="small err" style="margin-top:6px">'+esc('The phone link\'s status could not be loaded right now. '+FEED.err)+'</div>'; return; }
+    var active=null; (FEED.rows||[]).forEach(function(r){ if(r && r.active && !active) active=r; });
+    var html=intro;
+    if(FEED.url){
+      html+='<div class="cal-edit" style="margin-top:8px"><div class="cal-lab">Your link. It is shown only this once, so copy it now:</div>'+
+        '<input class="cal-in cal-feedurl" id="feed-url" readonly value="'+esc(FEED.url)+'">'+
+        '<div class="cal-btns"><button type="button" class="cal-act go" data-feedcopy="1">Copy the link</button></div>'+
+        '<ol class="cal-steps"><li><b>iPhone:</b> Settings, then Calendar, then Accounts, then Add Account, then Other, then Add Subscribed Calendar. Paste the link.</li>'+
+        '<li><b>Google Calendar (Android):</b> on a computer, open Google Calendar, press + next to Other calendars, choose From URL and paste the link. It then shows on your phone.</li>'+
+        '<li>Anyone with the link can see this calendar. If it gets out, make a new link here: the old one stops working.</li></ol></div>';
+    }
+    if(active){
+      html+='<div class="small" style="margin-top:8px"><span class="ok">Your phone link is on.</span> '+esc('It was made on '+fmt(String(active.created_at||'').slice(0,10))+'. For your safety it is shown only once, when it is made.')+'</div>'+
+        '<div class="cal-btns"><button type="button" class="cal-act" data-feedmint="1">Make a new link</button><button type="button" class="cal-del" data-feedrevoke="1">Turn the link off</button></div>';
+    } else {
+      html+='<div class="small muted" style="margin-top:8px">There is no phone link yet.</div>'+
+        '<div class="cal-btns"><button type="button" class="cal-act go" data-feedmint="1">Make my phone link</button></div>';
+    }
+    box.innerHTML=html;
+  }
+
+  // ── month grid: renders the SAME datedItems() feed into day cells ──
   var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
   function itemsByDate(){
     var map={};
@@ -255,15 +473,15 @@
   }
   function gridChip(i){
     var cls='mg-ev k-'+esc(i.kind||'')+(i.hard?' hard':'');
-    var label=esc(i.item||'');
+    var label=esc(i.item||''), from=i.srcLabel?(' · '+esc(i.srcLabel)):'';
     if(i.kind==='google' && i.glink){
       return '<a class="'+cls+'" href="'+esc(i.glink)+'" target="_blank" rel="noopener" title="'+label+' — open in Google Calendar">'+label+'</a>';
     }
     if(i.src){
-      return '<button type="button" class="'+cls+'" data-mgopen="'+esc(i.src)+'" title="'+label+' — open '+esc(i.src)+'">'+label+'</button>';
+      return '<button type="button" class="'+cls+'" data-mgopen="'+esc(i.src)+'" title="'+label+from+'">'+label+'</button>';
     }
-    // deadline (lives on THIS tile) — non-navigating chip, full text on hover
-    return '<span class="'+cls+'" title="'+label+'">'+label+'</span>';
+    // a deadline or appointment that lives on THIS tile — non-navigating chip, full text on hover
+    return '<span class="'+cls+'" title="'+label+from+'">'+label+'</span>';
   }
   function renderMonthGrid(){
     if(MG.year==null){ var t=new Date(); MG.year=t.getFullYear(); MG.month=t.getMonth(); }
@@ -324,7 +542,6 @@
       });
       head.addEventListener('keydown', function(e){
         // Only the header itself toggles — NOT a keyboard activation of a nested nav button
-        // (Enter/Space on Prev/Next/Today must navigate, not collapse the grid + steal focus).
         if(e.target!==head) return;
         if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleGrid(); }
       });
@@ -340,11 +557,23 @@
     applyGridCollapse();
   }
 
+  // a passed recurring row whose item is not in the Recurring list: shown under Repeating so it can be
+  // seen, and removed by genesis where the server allows it (nothing would put it back)
+  function orphanStaleHtml(today){
+    if(!RECS_OK) return '';
+    return sorted().stale.filter(function(d){ return isRecurringRow(d) && !recById(d.source_id); }).map(function(d){
+      var it=deadlineItem(d, today, false), due=String(d.due_date).slice(0,10);
+      it.sub='recurring · its item is no longer in Recurring · was due '+fmt(due)+(d.entity_code?(' · '+d.entity_code):'');
+      return rowHtml(it);
+    }).join('');
+  }
+
   function renderRepeating(){
     if(!RECS_OK){ $('cal-repeating').innerHTML='<div class="small err" style="padding:4px 2px">Your recurring items could not be loaded right now. Reload to try again.</div>'; return; }
-    if(!RECS.length){ $('cal-repeating').innerHTML='<div class="small muted" style="padding:4px 2px">No recurring items yet.</div>'; return; }
-    var dates=recurringDates(), today=todayStr();
-    $('cal-repeating').innerHTML=RECS.map(function(r){
+    var today=todayStr(), orphans=orphanStaleHtml(today);
+    if(!RECS.length){ $('cal-repeating').innerHTML=orphans || '<div class="small muted" style="padding:4px 2px">No recurring items yet.</div>'; return; }
+    var dates=recurringDates();
+    $('cal-repeating').innerHTML=orphans+RECS.map(function(r){
       // the date column is the SERVER's next date for the item; the words under it say why when there is none
       var st=recurringStatus(r, dates, today);
       var f=cadenceWords(r)+(r.autopay?' · AUTOPAY':'')+(r.hard?' · HARD':'');
@@ -352,6 +581,8 @@
         (st.note?'<div class="sub cal-next-note">'+esc(st.note)+'</div>':'')+'</span></div>';
     }).join('');
   }
+
+  function renderAll(){ renderUpcoming(); renderOverdue(); renderDone(); renderRepeating(); renderPending(); }
 
   function fillSelects(){
     if($('cal_entity')) $('cal_entity').innerHTML='<option value="">— not entity-specific —</option>'+ENTITIES.map(function(e){ return '<option value="'+esc(e.code)+'">'+esc(e.name)+' ('+esc(e.code)+')</option>'; }).join('');
@@ -375,13 +606,13 @@
       DEADLINES.push(res);
       ['cal_item','cal_due'].forEach(function(id){ if($(id)) $(id).value=''; });
       $('cal_type').selectedIndex=0; $('cal_entity').selectedIndex=0; $('cal_property').selectedIndex=0; $('cal_hard').checked=false;
-      renderUpcoming();
+      renderAll();
     });
   }
 
   function del(id){
     if(!id) return;
-    var d=null; for(var i=0;i<DEADLINES.length;i++){ if(DEADLINES[i].id===id){ d=DEADLINES[i]; break; } }
+    var d=deadlineById(id);
     if(!window.confirm('Delete "'+((d&&d.item)||'this deadline')+'"? This removes it from your account.')) return;
     window.flDeadlines.del(id).then(function(res){
       if(!res){
@@ -390,15 +621,151 @@
         $('cal-msg').innerHTML='<span class="err">'+((window.flApi&&!flApi.authed())?'Session expired — nothing was deleted.':why)+'</span>'; return;
       }
       DEADLINES=DEADLINES.filter(function(x){ return x.id!==id; });
-      renderUpcoming(); renderRepeating();
+      if(EDITING===id) EDITING=null;
+      renderAll();
       $('cal-msg').innerHTML='<span class="ok">✓ Deleted.</span>';
     });
   }
 
+  // ── a person's own deadline: edit in place, mark done, reopen ──
+  function saveEdit(id){
+    var d=deadlineById(id); if(!d || !CL || !CAPI) return;
+    var r=CL.deadlinePatch(d, {item:val('ed_item'), due_date:val('ed_due'), type:val('ed_type'), hard:!!($('ed_hard')&&$('ed_hard').checked)});
+    if(!r.ok){ say('ed-msg','err',r.error); return; }
+    if(!Object.keys(r.patch).length){ EDITING=null; renderAll(); say('cal-row-msg','ok','Nothing changed.'); return; }
+    say('ed-msg','muted','Saving…');
+    CAPI.updateDeadline(id, r.patch).then(function(res){
+      if(!res || !res.ok){ say('ed-msg','err','Not saved. '+errWords(res)); return; }
+      putDeadline(res.data); EDITING=null; renderAll();
+      say('cal-row-msg','ok','Saved.');
+    });
+  }
+  function setDone(id, done){
+    var d=deadlineById(id); if(!d || !CAPI) return;
+    var p=done ? CAPI.markDone(id, new Date().toISOString()) : CAPI.reopen(id);
+    p.then(function(res){
+      if(!res || !res.ok){ say('cal-row-msg','err',(done?'Not marked done. ':'Not reopened. ')+errWords(res)); return; }
+      putDeadline(res.data); if(EDITING===id) EDITING=null; renderAll();
+      say('cal-row-msg','ok', done ? ('Marked done: '+(d.item||'')+'. It is under Done if you need to reopen it.') : ('Reopened: '+(d.item||'')+'.'));
+    });
+  }
+
+  // ── an FL appointment: edit or cancel (the person who added it, or the owner) ──
+  function saveEvent(id){
+    var ev=eventById(id); if(!ev || !CL || !CAPI) return;
+    var r=CL.eventPatch(ev, {title:val('ev_title'), date:val('ev_date'), start:val('ev_start'), endDate:val('ev_enddate'), end:val('ev_end'), location:val('ev_location')});
+    if(!r.ok){ say('ev-msg','err',r.error); return; }
+    if(!Object.keys(r.patch).length){ EVEDIT=null; renderAll(); say('cal-row-msg','ok','Nothing changed.'); return; }
+    say('ev-msg','muted','Saving…');
+    CAPI.updateEvent(id, r.patch).then(function(res){
+      if(!res || !res.ok){ say('ev-msg','err','Not saved. '+errWords(res)); return; }
+      EVENTS=EVENTS.map(function(e){ return String(e.id)===String(id) ? res.data : e; });
+      EVEDIT=null; renderAll(); say('cal-row-msg','ok','Appointment saved.');
+    });
+  }
+  function cancelEvent(id){
+    var ev=eventById(id); if(!ev || !CAPI) return;
+    if(!window.confirm('Cancel "'+(ev.summary||'this appointment')+'"? It comes off the calendar and off subscribed phones.')) return;
+    CAPI.cancelEvent(id).then(function(res){
+      if(!res || !res.ok){ say('ev-msg','err','Not cancelled. '+errWords(res)); return; }
+      EVENTS=EVENTS.filter(function(e){ return String(e.id)!==String(id); });
+      EVEDIT=null; renderAll(); say('cal-row-msg','ok','Appointment cancelled.');
+    });
+  }
+
+  // ── drafts: approve puts the appointment on the calendar; turn down drops it ──
+  function decide(id, approve){
+    var d=draftById(id); if(!d || !CAPI) return;
+    var name=(d.proposed&&d.proposed.summary)||'this appointment';
+    if(!approve && !window.confirm('Turn down "'+name+'"? It will not be added, and this cannot be undone.')) return;
+    say('cal-pending-msg','muted', approve?'Approving…':'Turning it down…');
+    (approve ? CAPI.approve(id) : CAPI.reject(id)).then(function(res){
+      if(!res || !res.ok){ say('cal-pending-msg','err',(approve?'Not approved. ':'Not turned down. ')+errWords(res)); return; }
+      DRAFTS=DRAFTS.map(function(x){ return String(x.id)===String(id) ? Object.assign({}, x, {status: approve?'committed':'rejected'}) : x; });
+      if(approve && res.data && res.data.event && res.data.event.start_at) EVENTS.push(res.data.event);
+      renderAll();
+      say('cal-pending-msg','ok', approve ? ('Approved: '+name+'. It is on the calendar now.'+(res.data && res.data.recorded===false?' (Its approval note could not be updated; nothing more is needed from you.)':'')) : ('Turned down: '+name+'.'));
+    });
+  }
+
+  // ── Add appointment: propose (a draft only), then approve in WAITING FOR YOUR OK ──
+  function propose(){
+    if(!CL || !CAPI){ say('ap-msg','err',COULD_NOT_LOAD); return; }
+    if(!isAuthed()){ say('ap-msg','err','Please sign in first.'); return; }
+    var r=CL.buildProposal({title:val('ap_title'), date:val('ap_date'), start:val('ap_start'), end:val('ap_end'), location:val('ap_location'), notes:val('ap_notes')});
+    if(!r.ok){ say('ap-msg','err',r.error); return; }
+    var btn=$('ap-savebtn'); btn.disabled=true; say('ap-msg','muted','Sending…');
+    CAPI.propose(r.payload).then(function(res){
+      btn.disabled=false;
+      if(!res || !res.ok){ say('ap-msg','err','Not sent. '+errWords(res)); return; }
+      // add it to the list only when the list itself loaded: otherwise the card keeps saying it could not
+      // be loaded (other drafts may be waiting), and the message under the form says this one was sent
+      if(DRAFTS_STATE==='ok' && res.data && res.data.id!=null) DRAFTS.push(res.data);
+      ['ap_title','ap_date','ap_start','ap_end','ap_location','ap_notes'].forEach(function(id){ if($(id)) $(id).value=''; });
+      renderAll();
+      say('ap-msg','ok','Waiting for your OK: '+r.payload.summary+' on '+CL.longDay(val('ap_date')||String(r.payload.start_iso).slice(0,10))+'. Approve it in WAITING FOR YOUR OK to put it on the calendar.');
+    });
+  }
+
+  // ── the phone link ──
+  function loadFeed(){
+    if(!CL || !CAPI){ renderFeed(); return; }
+    if(!CL.canManageFeed(ME)){ FEED.state='forbidden'; renderFeed(); return; }
+    FEED.state='loading'; renderFeed();
+    CAPI.feedStatus().then(function(r){
+      if(r && r.ok){ FEED.state='ok'; FEED.rows=Array.isArray(r.data)?r.data:[]; }
+      else if(r && r.status===403){ FEED.state='forbidden'; }
+      else { FEED.state='error'; FEED.err=errWords(r); }
+      renderFeed();
+    });
+  }
+  function feedMint(){
+    var on=(FEED.rows||[]).some(function(r){ return r && r.active; });
+    if(on && !window.confirm('Make a new phone link? The old link stops working, so every phone using it must be given the new one.')) return;
+    say('feed-msg','muted','Making the link…');
+    CAPI.feedMint().then(function(r){
+      if(!r || !r.ok || !r.data || !r.data.url){ say('feed-msg','err','No link was made. '+errWords(r)); return; }
+      FEED.url=String(r.data.url);
+      FEED.rows=[{active:true, created_at:new Date().toISOString()}];
+      FEED.state='ok'; renderFeed();
+      say('feed-msg','ok','Your link is ready. Copy it now: it is not shown again.');
+    });
+  }
+  function feedRevoke(){
+    if(!window.confirm('Turn the phone link off? Phones using it stop getting updates.')) return;
+    CAPI.feedRevoke().then(function(r){
+      if(r && r.ok){ FEED.url=''; FEED.rows=[]; renderFeed(); say('feed-msg','ok','The phone link is off.'); return; }
+      if(r && r.status===404){ FEED.url=''; FEED.rows=[]; renderFeed(); say('feed-msg','ok','There was no link to turn off.'); return; }
+      say('feed-msg','err','Not turned off. '+errWords(r));
+    });
+  }
+  function feedCopy(){
+    var url=FEED.url; if(!url) return;
+    var nav=window.navigator;
+    if(nav && nav.clipboard && nav.clipboard.writeText){
+      nav.clipboard.writeText(url).then(function(){ say('feed-msg','ok','Copied. Paste it into your phone\'s calendar.'); },
+        function(){ if($('feed-url')) $('feed-url').select(); say('feed-msg','err','Could not copy. Select the link and copy it.'); });
+    } else { if($('feed-url')) $('feed-url').select(); say('feed-msg','err','Select the link and copy it.'); }
+  }
+
   document.addEventListener('click', function(ev){
     var t=ev.target&&ev.target.closest?ev.target:null; if(!t) return;
-    var b=t.closest('[data-del]');
-    if(b){ ev.preventDefault(); del(b.getAttribute('data-del')); return; }
+    var b;
+    if((b=t.closest('[data-del]'))){ ev.preventDefault(); del(b.getAttribute('data-del')); return; }
+    if((b=t.closest('[data-edit]'))){ ev.preventDefault(); EDITING=b.getAttribute('data-edit'); EVEDIT=null; renderAll(); return; }
+    if((b=t.closest('[data-edsave]'))){ ev.preventDefault(); saveEdit(b.getAttribute('data-edsave')); return; }
+    if((b=t.closest('[data-edclose]'))){ ev.preventDefault(); EDITING=null; renderAll(); return; }
+    if((b=t.closest('[data-done]'))){ ev.preventDefault(); setDone(b.getAttribute('data-done'), true); return; }
+    if((b=t.closest('[data-reopen]'))){ ev.preventDefault(); setDone(b.getAttribute('data-reopen'), false); return; }
+    if((b=t.closest('[data-evedit]'))){ ev.preventDefault(); EVEDIT=b.getAttribute('data-evedit'); EDITING=null; renderAll(); return; }
+    if((b=t.closest('[data-evsave]'))){ ev.preventDefault(); saveEvent(b.getAttribute('data-evsave')); return; }
+    if((b=t.closest('[data-evclose]'))){ ev.preventDefault(); EVEDIT=null; renderAll(); return; }
+    if((b=t.closest('[data-evcancel]'))){ ev.preventDefault(); cancelEvent(b.getAttribute('data-evcancel')); return; }
+    if((b=t.closest('[data-approve]'))){ ev.preventDefault(); decide(b.getAttribute('data-approve'), true); return; }
+    if((b=t.closest('[data-reject]'))){ ev.preventDefault(); decide(b.getAttribute('data-reject'), false); return; }
+    if((b=t.closest('[data-feedmint]'))){ ev.preventDefault(); feedMint(); return; }
+    if((b=t.closest('[data-feedrevoke]'))){ ev.preventDefault(); feedRevoke(); return; }
+    if((b=t.closest('[data-feedcopy]'))){ ev.preventDefault(); feedCopy(); return; }
     // "open" chips carry the tile to open as data, never as code in an inline handler
     var o=t.closest('[data-open]');
     if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-open')); }
@@ -418,41 +785,58 @@
       } else if(r && r.status===409){
         if(pill) pill.textContent='connect from System Requirements';
       } else if(r && r.status){
-        if(pill) pill.textContent='connected but unreachable ('+r.status+') — reload to retry';
+        if(pill) pill.textContent='connected but could not be reached ('+r.status+'). Reload to try again';
       }
     }).catch(function(){});
   }
 
+  // FL appointments and the drafts waiting for a yes (status-carrying: a failure is said, never shown as empty)
+  function loadFlCalendar(){
+    if(!CL || !CAPI){ EVENTS_STATE='missing'; DRAFTS_STATE='missing'; renderAll(); return; }
+    Promise.all([CAPI.events(), CAPI.pending()]).then(function(out){
+      var e=out[0], p=out[1];
+      if(e && e.ok){ EVENTS_STATE='ok'; EVENTS=Array.isArray(e.data)?e.data:[]; } else { EVENTS_STATE='error'; EVENTS_ERR=errWords(e); EVENTS=[]; }
+      if(p && p.ok){ DRAFTS_STATE='ok'; DRAFTS=Array.isArray(p.data)?p.data:[]; } else { DRAFTS_STATE='error'; DRAFTS_ERR=errWords(p); DRAFTS=[]; }
+      renderAll();
+    }).catch(function(){ EVENTS_STATE='error'; DRAFTS_STATE='error'; renderAll(); });
+  }
+
+  function readMe(){
+    if(!(window.flMe && flMe.read)) return Promise.resolve(null);
+    return flMe.read().then(function(r){ return (r && r.ok && r.data && typeof r.data==='object') ? r.data : null; }, function(){ return null; });
+  }
+
   function start(){
     var sb=$('cal-savebtn'); if(sb) sb.addEventListener('click', save);
+    var ab=$('ap-savebtn'); if(ab) ab.addEventListener('click', propose);
     if(!isAuthed()){ showAuth(); return; }
     $('cal-auth').style.display='none'; $('cal-live').style.display='';
     Promise.all([
       window.flDeadlines.list(),
       window.flRecurring.list(),
-      window.flRecords ? window.flRecords.list('loan') : Promise.resolve([]),
-      window.flInsurance ? window.flInsurance.list() : Promise.resolve([]),
       window.flEntities ? window.flEntities.list() : Promise.resolve([]),
-      window.flProperties ? window.flProperties.list() : Promise.resolve([])
+      window.flProperties ? window.flProperties.list() : Promise.resolve([]),
+      readMe()
     ]).then(function(out){
       if(out[0]==null && window.flApi && !flApi.authed()){ showAuth(); return; }
       DEADLINES_OK=Array.isArray(out[0]); RECS_OK=Array.isArray(out[1]);
-      DEADLINES=out[0]||[]; RECS=out[1]||[]; LOANS=out[2]||[]; POLICIES=out[3]||[]; ENTITIES=out[4]||[]; PROPS=out[5]||[];
-      fillSelects(); renderUpcoming(); renderRepeating();
+      DEADLINES=out[0]||[]; RECS=out[1]||[]; ENTITIES=out[2]||[]; PROPS=out[3]||[]; ME=out[4]||null;
+      fillSelects(); renderAll();
+      loadFlCalendar(); loadFeed();
       loadGoogleEvents();
-      // Build 2: restore the per-user month-grid collapse preference, then wire the grid.
+      // restore the per-user month-grid collapse preference, then wire the grid.
       var gp=(window.FLState ? FLState.load(MG_KEY, MG_LSKEY) : Promise.resolve({value:null}));
       gp.then(function(r){ if(r && r.value && typeof r.value.collapsed==='boolean') MG.collapsed=r.value.collapsed; })
         .catch(function(){})
         .then(function(){ initMonthGrid(); });
     }).catch(function(){
       if(window.flApi && !flApi.authed()) showAuth();
-      else { $('cal-loading').style.display='none'; $('cal-upcoming').innerHTML='<div class="small err">Could not load the calendar — reload to retry.</div>'; }
+      else { $('cal-loading').style.display='none'; $('cal-upcoming').innerHTML='<div class="small err">Could not load the calendar. Reload to try again.</div>'; }
     });
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
 <script>try{ FLSettings.mount({tileId:'calendar'}); }catch(e){}</script>
 </body>
 </html>

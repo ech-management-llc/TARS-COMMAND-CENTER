@@ -6,6 +6,9 @@
      1. board-checks.yml   runs on pull requests and is callable; runs npm test, the strict
                            version-stamp check and the registry check; the old tests.yml is gone
                            (no second workflow repeating npm test on pull requests)
+    1b. word check (NP-1)  the private word list comes from the optional FL_PURGE_WORDS secret, is
+                           written outside the checkout before npm test and never printed; with a
+                           list set, w1_14's word check bites and never prints the word
      2. auto-deploy.yml    concurrency group "pages" never cancelled; no "|| true" in any workflow;
                            Pages needs the shared checks; the upload is _site, never "."; Pages
                            publishes github.sha (the checked commit), not the tip of main, and
@@ -64,6 +67,50 @@ ok(!/continue-on-error/.test(checksCode), 'no board check is allowed to fail qui
 eq(JSON.parse(read('package.json')).scripts.test, 'node tests/run.js', 'npm test is the runner over every file in tests/');
 const prWorkflows = wfFiles.filter((f) => /^\s{2}pull_request:/m.test(codeLines(read('.github/workflows/' + f)).join('\n')));
 eq(JSON.stringify(prWorkflows), JSON.stringify(['board-checks.yml']), 'exactly one workflow runs on pull requests');
+
+/* ── 1b. the private word check runs in CI (NP-1) ──────────────────────────────────────────── */
+// tests/w1_14_identity_purge.test.js checks the identifying words only when FL_PURGE_WORDS_FILE names
+// a list kept outside this public repo. CI gets that list from the optional repository secret
+// FL_PURGE_WORDS: written outside the checkout before npm test, only when the secret is set, never
+// printed. The deploy passes that one secret to the shared checks (not every secret).
+section('1b. private word check in CI (NP-1)');
+ok(/^\s{2}workflow_call:\n\s{4}secrets:\n\s{6}FL_PURGE_WORDS:\n\s{8}required: false\s*$/m.test(checksCode),
+  'board-checks declares FL_PURGE_WORDS as an optional secret of the call');
+const testsJob = checksCode.slice(checksCode.indexOf('\n  tests:\n'), checksCode.indexOf('\n  version-stamp:\n'));
+ok(/FL_PURGE_WORDS: \$\{\{ secrets\.FL_PURGE_WORDS \}\}/.test(testsJob), 'the tests job reads the FL_PURGE_WORDS secret');
+ok(/if \[ -n "\$FL_PURGE_WORDS" \]; then/.test(testsJob), 'the word file is written only when the secret is set');
+ok(/printf '%s\\n' "\$FL_PURGE_WORDS" > "\$RUNNER_TEMP\/fl_purge_words\.txt"/.test(testsJob),
+  'the list is written outside the checkout (RUNNER_TEMP)');
+ok(/echo "FL_PURGE_WORDS_FILE=\$RUNNER_TEMP\/fl_purge_words\.txt" >> "\$GITHUB_ENV"/.test(testsJob),
+  'FL_PURGE_WORDS_FILE is handed to the later steps');
+ok(testsJob.indexOf('FL_PURGE_WORDS_FILE=') >= 0 && testsJob.indexOf('FL_PURGE_WORDS_FILE=') < testsJob.indexOf('- run: npm test'),
+  'the word file is set up before npm test');
+ok(!/echo "\$FL_PURGE_WORDS"|cat "\$RUNNER_TEMP\/fl_purge_words/.test(testsJob), 'the list is never printed to the public log');
+const deployCode1b = codeLines(read('.github/workflows/auto-deploy.yml')).join('\n');
+const checksJob = (/\n  checks:\n((?: {4}.*\n|\s*\n)*)/.exec(deployCode1b) || [, ''])[1];
+ok(/^\s{4}uses: \.\/\.github\/workflows\/board-checks\.yml\n\s{4}secrets:\n\s{6}FL_PURGE_WORDS: \$\{\{ secrets\.FL_PURGE_WORDS \}\}\s*$/m.test(checksJob),
+  'the deploy passes the word-list secret to the shared checks');
+ok(!/secrets: inherit/.test(deployCode1b), 'the deploy does not hand every secret to the checks');
+// Behaviour: with a word list set, the w1_14 word check really bites, and it never prints the word.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'np1-'));
+  const run = (words) => {
+    const f = path.join(tmp, 'words.txt');
+    fs.writeFileSync(f, words.join('\n') + '\n');
+    return spawnSync(process.execPath, [path.join(ROOT, 'tests', 'w1_14_identity_purge.test.js')],
+      { encoding: 'utf8', timeout: 120000, env: Object.assign({}, process.env, { FL_PURGE_WORDS_FILE: f }) });
+  };
+  const clean = run(['zzqnotawordzzq']);
+  eq(clean.status, 0, 'w1_14 passes with a list whose words appear nowhere');
+  ok(!/word check skipped/.test(clean.stdout), 'with FL_PURGE_WORDS_FILE set the word check is not skipped');
+  const planted = run(['appointment']);   // a plain word the Calendar page uses, standing in for a private one
+  eq(planted.status, 1, 'w1_14 fails when a listed word is on a scanned page');
+  ok(!/appointment/i.test((planted.stdout || '') + (planted.stderr || '')), 'the failing run never prints the listed word');
+  const pair = run(['zzq notaword', 'your deals']);   // RC2-B1: a two-word line (the deals card says "Your deals")
+  eq(pair.status, 1, 'w1_14 fails when a listed two-word name is on a scanned page');
+  ok(!/your deals/i.test((pair.stdout || '') + (pair.stderr || '')), 'and never prints it');
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
 
 /* ── 2. auto-deploy.yml ──────────────────────────────────────────────────────────────────── */
 section('2. auto-deploy.yml');

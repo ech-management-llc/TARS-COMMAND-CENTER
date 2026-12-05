@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SYSTEM — Foundation Layer Command Center</title>
+<link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .sys-head{margin-bottom:12px}
+  .sys-row{display:flex;align-items:center;gap:10px;background:var(--surf2);border:1px solid var(--line);border-radius:9px;padding:8px 11px;margin:6px 0;font-size:12.5px}
+  .sys-row .tag{flex-shrink:0;min-width:92px;text-align:center}
+  .sys-main{flex:1;min-width:0}
+  @media (max-width:560px){ .sys-row{flex-wrap:wrap} }
+</style>
+</head>
+<body>
+<div class="art-wrap">
+  <div class="art-head">🩺 SYSTEM</div>
+
+  <div class="preview-banner">
+    <b>Is everything behind your board up and working?</b>
+    One check with the server each time you open this screen. Each row opens the screen that owns it. Parts that are optional and not turned on never count against the total.
+  </div>
+
+  <div class="card">
+    <div class="row-sb">
+      <div class="small muted" id="sys-state">Checking with the server…</div>
+      <button type="button" class="xref" id="sys-refresh" hidden>Check again</button>
+    </div>
+  </div>
+
+  <div id="sys-head" data-view-section="summary"></div>
+  <div class="card" data-view-section="rows"><div id="sys-rows"></div></div>
+</div>
+
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-overview.js?v=20261205a"></script>
+<script>
+/* SYSTEM SCREEN (W2-01). One read, GET /api/connections/status (W1-11): the database, the assistant service, bank
+   links and bank activity, Google, Text-TARS, documents, team, the board's email sender and the feature switches,
+   each row linking to the tile that owns it. Nothing is written here and nothing says "working" unless the
+   server said so. */
+(function(){
+  'use strict';
+  var O = window.flOverview, LOADING = false;
+  function $(id){ return document.getElementById(id); }
+  function signedIn(){ try{ return !!(window.flApi && flApi.authed && flApi.authed()); }catch(e){ return false; } }
+  function flOpen(id){
+    try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){}
+  }
+  function setState(text, refresh){ $('sys-state').textContent = text; $('sys-refresh').hidden = !refresh; }
+
+  function load(){
+    if(LOADING) return Promise.resolve();
+    if(!signedIn()){
+      $('sys-head').innerHTML = ''; $('sys-rows').innerHTML = '';
+      setState('Sign in to see whether everything behind your board is working.', false);
+      return Promise.resolve();
+    }
+    LOADING = true;
+    setState('Checking with the server…', false);
+    return O.connections().then(function(r){
+      LOADING = false;
+      if(!(r && r.ok && r.data)){
+        $('sys-head').innerHTML = ''; $('sys-rows').innerHTML = '';
+        setState(O.errorWords(r, 'the system check'), true);
+        return;
+      }
+      var out = O.renderSystem(r.data, new Date());
+      $('sys-head').innerHTML = out.head;
+      $('sys-rows').innerHTML = out.list;
+      setState('Checked with the server just now.', true);
+      applyViewCfg(viewOps);
+    });
+  }
+  window.__sysLoad = load;   // for the board test
+
+  document.addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target : null; if(!t) return;
+    var o = t.closest('[data-open]');
+    if(o){ ev.preventDefault(); flOpen(o.getAttribute('data-open')); return; }
+    if(t.closest('#sys-refresh')){ ev.preventDefault(); load(); }
+  });
+
+  var viewOps = [];
+  function applyViewCfg(ops){
+    viewOps = ops || [];
+    document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
+    viewOps.forEach(function(op){
+      if(op && op.target_type==='section'){
+        document.querySelectorAll('[data-view-section]').forEach(function(el){
+          if(el.getAttribute('data-view-section')===op.target) el.style.display = (op.type==='remove') ? 'none' : '';
+        });
+      }
+    });
+  }
+  window.addEventListener('message', function(e){
+    if(!e || e.origin !== location.origin) return;
+    var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
+  });
+  try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
+
+  load();
+})();
+</script>
+</body>
+</html>

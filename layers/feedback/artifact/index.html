@@ -13,20 +13,25 @@
   .fb-sev.idea{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
   .fb-body{font-weight:600;color:#0f172a;white-space:pre-wrap;max-width:340px}
   .fb-meta{font-size:11.5px;color:var(--dim,#8a8a93)}
+  .fb-more{font-size:11.5px;color:var(--mut,#475569);margin-top:4px;line-height:1.45}
   .fb-statussel{background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:3px 6px;font-size:11.5px;font-family:inherit;color:#0f172a;width:auto}
   .fb-statussel:focus{outline:none;border-color:#6366f1}
+  .fb-pill{display:inline-block;font-size:11.5px;font-weight:700;color:#334155;background:#f1f5f9;border-radius:10px;padding:1px 8px}
+  .fb-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}
+  .fb-tab{background:#fff;border:1.5px solid #cbd5e0;border-radius:14px;padding:3px 11px;font-size:12px;font-weight:700;font-family:inherit;color:#334155;cursor:pointer}
+  .fb-tab[aria-pressed="true"]{background:#eef2ff;border-color:#6366f1;color:#3730a3}
+  .fb-act{background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer}
+  .fb-act:disabled{opacity:.6;cursor:default}
+  .fb-link{background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:#4f46e5;cursor:pointer;text-decoration:underline}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
 <body>
 <div class="art-wrap">
-  <div class="art-head">🐞 Feedback — Tester Reports</div>
+  <div class="art-head">🐞 Feedback</div>
 
-  <div class="preview-banner">
-    <b>Live tester reports — real.</b> Every row is a <b>live read</b> from
-    <code>/api/feedback</code> (owner-scoped, RLS-enforced): an <b>admin sees all submissions</b> for
-    triage; anyone else sees <b>only their own</b>. Reports arrive from the <b>“🐞 Report an issue”</b>
-    button that rides along on every screen. Set a row to <b>triaged</b> or <b>closed</b> as you work them.
+  <div class="preview-banner" id="fb-intro">
+    Problems and ideas people report with the <b>Report an issue</b> button on every screen.
   </div>
 
   <div class="card" id="fb-auth" style="display:none"></div>
@@ -35,40 +40,52 @@
     <div class="ruleg" id="fb-kpis"></div>
 
     <div class="card">
-      <div class="section-label">SUBMISSIONS</div>
+      <div class="section-label">REPORTS</div>
+      <div class="fb-tabs" id="fb-tabs" role="group" aria-label="Show reports"></div>
       <div id="fb-loading" class="small muted" style="padding:6px 2px">Loading…</div>
-      <table><thead><tr><th>KIND</th><th>WHAT HAPPENED</th><th>WHERE</th><th>STATUS</th><th>WHEN</th></tr></thead>
+      <table><thead><tr id="fb-head"></tr></thead>
         <tbody id="fb-rows"></tbody>
       </table>
+      <div class="small muted" id="fb-page" style="display:none;margin-top:6px"></div>
       <div class="fb-msg small" id="fb-msg" style="min-height:16px;margin-top:6px"></div>
     </div>
 
     <div class="card">
       <div class="section-label">HOW THIS WORKS</div>
-      <div class="small muted">Testers file reports in-context via the persistent <b>Report an issue</b> control
-        (severity + free text; the tile, route, and browser are captured automatically). Submissions are
-        <b>scoped per tenant</b> — one tenant can never read another’s. TARS folds these into the
-        <button class="xref" type="button" onclick="flOpen('punch-list')">Punch List</button>.</div>
+      <div class="small muted" id="fb-how">Anyone signed in can file a report with the <b>Report an issue</b> button on every
+        screen: pick what kind of problem it is and say what happened. The screen and browser are noted automatically.
+        A report is seen only by the person who filed it and the Foundation Layer team.</div>
+      <div class="small muted" id="fb-how-triager" style="display:none;margin-top:6px">Change a report’s status as you work
+        it. <b>Make a punch task</b> puts the report on your own
+        <button class="xref" type="button" data-open="punch-list" title="Open Punch List">Punch List</button>
+        and marks it as being worked.</div>
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: <code>/api/feedback</code> (live, owner-scoped RLS). Filed via the “Report an issue” control.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Filed with the Report an issue button. Email alerts for blockers are not set up yet.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261204a"></script>
-<script src="../../../shared/fl-api.js?v=20261204a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205a"></script>
+<script src="../../../shared/fl-api.js?v=20261205a"></script>
+<script src="../../../shared/fl-api-feedback.js?v=20261205a"></script>
 <script>
-  var ROWS=[];
+  /* W2-38 feedback screen: list + filters + summary from /api/feedback; status and punch tasks for the Foundation Layer team only. */
+  var ROWS = [], TRIAGER = false, VIEW = 'all', OPEN = {};
+  // PAGE: reports per request. MORE: the last answer was a full page, so older ones may exist.
+  // PROMOTED: reports turned into a punch task in this visit whose link the server could not keep yet.
+  var PAGE = 200, MORE = false, TOTAL = null, PROMOTED = {};
   function $(id){ return document.getElementById(id); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  // the real escaper: all five characters, so a value is safe in text and in any attribute (TD-239)
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function dash(v){ return (v==null||v==='')?'—':esc(v); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function FX(){ return window.flFeedbackX; }
 
   function when(ts){
     if(!ts) return '—';
     try{ var d=new Date(ts); if(isNaN(d)) return esc(ts);
-      return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+      return esc(d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}));
     }catch(e){ return esc(ts); }
   }
 
@@ -77,92 +94,216 @@
     $('fb-live').style.display='none';
     var box=$('fb-auth'); box.style.display='block';
     box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
-      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to view feedback.':'<b>Sign in to the Command Center</b> to view tester feedback.')+'</div>';
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to see reports.':'<b>Sign in to the Command Center</b> to see reports.')+'</div>';
   }
 
-  function renderKpis(){
-    var nw=ROWS.filter(function(r){return r.status==='new';}).length;
-    var tri=ROWS.filter(function(r){return r.status==='triaged';}).length;
-    var closed=ROWS.filter(function(r){return r.status==='closed';}).length;
-    var blockers=ROWS.filter(function(r){return r.severity==='blocker'&&r.status!=='closed';}).length;
-    $('fb-kpis').innerHTML=
-      '<div class="rule '+(nw?'ry':'rg')+'"><div class="rn">NEW</div><div class="rv">'+nw+'</div><div class="rt">untriaged</div></div>'+
-      '<div class="rule '+(blockers?'rr':'rg')+'"><div class="rn">BLOCKERS</div><div class="rv">'+blockers+'</div><div class="rt">open, can’t continue</div></div>'+
-      '<div class="rule rg"><div class="rn">TRIAGED</div><div class="rv">'+tri+'</div><div class="rt">in progress</div></div>'+
-      '<div class="rule rg"><div class="rn">CLOSED</div><div class="rv">'+closed+'</div><div class="rt">resolved</div></div>';
+  function renderIntro(){
+    $('fb-intro').innerHTML = TRIAGER
+      ? 'You see <b>every report from every account</b>. Change a report’s status as you work it, or turn it into a punch task.'
+      : 'You see <b>the reports you filed</b>. The Foundation Layer team reads every report and updates its status as they work on it.';
+    $('fb-how-triager').style.display = TRIAGER ? 'block' : 'none';
   }
 
-  function statusSelect(r){
-    var opts=['new','triaged','closed'];
-    return '<select class="fb-statussel" data-status-id="'+esc(r.id)+'" title="Change status (saves immediately)">'+
-      opts.map(function(o){ return '<option value="'+o+'"'+(r.status===o?' selected':'')+'>'+o+'</option>'; }).join('')+
-      '</select>';
-  }
-
-  function whereCell(r){
-    var ctx=r.context?esc(r.context):'';
-    var route=r.route?('<div class="fb-meta">'+esc(r.route)+'</div>'):'';
-    return (ctx?('<span>'+ctx+'</span>'):'<span class="muted">—</span>')+route;
-  }
-
-  function renderRows(){
-    $('fb-loading').style.display='none';
-    if(!ROWS.length){ $('fb-rows').innerHTML='<tr><td colspan="5" class="small muted" style="padding:8px 2px">No feedback yet. Reports filed via “🐞 Report an issue” land here.</td></tr>'; return; }
-    $('fb-rows').innerHTML=ROWS.map(function(r){
-      var sev=(r.severity||'bug');
-      return '<tr>'+
-        '<td><span class="fb-sev '+esc(sev)+'">'+esc(sev)+'</span></td>'+
-        '<td><div class="fb-body">'+dash(r.body)+'</div></td>'+
-        '<td>'+whereCell(r)+'</td>'+
-        '<td>'+statusSelect(r)+'</td>'+
-        '<td class="small muted">'+when(r.created_at)+'</td></tr>';
+  function renderTabs(){
+    var views = FX() ? FX().VIEWS : [];
+    $('fb-tabs').innerHTML = views.map(function(v){
+      return '<button type="button" class="fb-tab" data-view="'+esc(v[0])+'" aria-pressed="'+(v[0]===VIEW?'true':'false')+'">'+esc(v[1])+'</button>';
     }).join('');
   }
 
-  // Inline status triage: change → PATCH /api/feedback/{id}. Optimistic with revert-on-fail (honest).
+  function renderKpis(s){
+    if(!s){ $('fb-kpis').innerHTML=''; return; }
+    function n(v){ return Number(v)||0; }
+    $('fb-kpis').innerHTML=
+      '<div class="rule '+(n(s['new'])?'ry':'rg')+'"><div class="rn">NEW</div><div class="rv">'+n(s['new'])+'</div><div class="rt">not looked at yet</div></div>'+
+      '<div class="rule '+(n(s.blockers_open)?'rr':'rg')+'"><div class="rn">BLOCKERS</div><div class="rv">'+n(s.blockers_open)+'</div><div class="rt">open, stopping someone</div></div>'+
+      '<div class="rule rg"><div class="rn">BEING WORKED</div><div class="rv">'+n(s.triaged)+'</div><div class="rt">in progress</div></div>'+
+      '<div class="rule rg"><div class="rn">CLOSED</div><div class="rv">'+n(s.closed)+'</div><div class="rt">done</div></div>';
+  }
+
+  function renderHead(){
+    var cols=['KIND','WHAT HAPPENED','WHERE'];
+    if(TRIAGER) cols.push('REPORTED BY');
+    cols.push('STATUS','WHEN');
+    if(TRIAGER) cols.push('');
+    $('fb-head').innerHTML=cols.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('');
+    return cols.length;
+  }
+
+  function statusCell(r){
+    if(!TRIAGER) return '<span class="fb-pill">'+esc(FX().statusLabel(r.status))+'</span>';
+    var opts=['new','triaged','closed'];
+    return '<select class="fb-statussel" data-status-id="'+esc(r.id)+'" title="Change status (saves at once)">'+
+      opts.map(function(o){ return '<option value="'+esc(o)+'"'+(r.status===o?' selected':'')+'>'+esc(FX().statusLabel(o))+'</option>'; }).join('')+
+      '</select>';
+  }
+
+  function actionCell(r){
+    if(r.punch_task_id||PROMOTED[r.id]) return '<button type="button" class="xref" data-open="punch-list" title="Open Punch List">On the punch list</button>';
+    if(r.status==='closed') return '<span class="muted">—</span>';
+    return '<button type="button" class="fb-act" data-promote="'+esc(r.id)+'">Make a punch task</button>';
+  }
+
+  function moreHtml(r){
+    if(!OPEN[r.id]) return '';
+    var bits=[];
+    bits.push('Page: '+dash(r.route));
+    bits.push('Browser: '+dash(r.user_agent));
+    if(TRIAGER) bits.push('Account: '+dash(r.tenant_id));
+    return '<div class="fb-more">'+bits.join('<br>')+'</div>';
+  }
+
+  function renderRows(){
+    var ncol=renderHead();
+    $('fb-loading').style.display='none';
+    if(!ROWS.length){
+      var empty = VIEW==='all'
+        ? (TRIAGER?'No reports yet.':'You have not filed any reports yet. Use the Report an issue button on any screen.')
+        : 'No reports here.';
+      $('fb-rows').innerHTML='<tr><td colspan="'+ncol+'" class="small muted" style="padding:8px 2px">'+esc(empty)+'</td></tr>';
+      return;
+    }
+    $('fb-rows').innerHTML=ROWS.map(function(r){
+      var sev=(r.severity||'bug');
+      var where=(r.context?('<span>'+esc(r.context)+'</span>'):'<span class="muted">—</span>');
+      return '<tr>'+
+        '<td><span class="fb-sev '+esc(sev)+'">'+esc(FX().severityLabel(sev))+'</span></td>'+
+        '<td><div class="fb-body">'+dash(r.body)+'</div>'+
+          '<button type="button" class="fb-link" data-more="'+esc(r.id)+'">'+(OPEN[r.id]?'Hide details':'Details')+'</button>'+moreHtml(r)+'</td>'+
+        '<td>'+where+'</td>'+
+        (TRIAGER?'<td class="small">'+dash(r.reporter_email)+'</td>':'')+
+        '<td>'+statusCell(r)+'</td>'+
+        '<td class="small muted">'+when(r.created_at)+'</td>'+
+        (TRIAGER?'<td>'+actionCell(r)+'</td>':'')+
+        '</tr>';
+    }).join('');
+  }
+
+  // Tell the truth about a cut list: a full page means older reports may exist.
+  function renderPage(){
+    var box=$('fb-page');
+    if(!MORE||!ROWS.length){ box.style.display='none'; box.innerHTML=''; return; }
+    var of=(VIEW==='all'&&TOTAL!=null&&TOTAL>ROWS.length)?(' of '+TOTAL):'';
+    box.style.display='block';
+    box.innerHTML='Showing the newest '+esc(ROWS.length)+esc(of)+' reports. Older ones are not shown yet. '+
+      '<button type="button" class="fb-link" data-older="1">Show older reports</button>';
+  }
+
+  function say(html){ $('fb-msg').innerHTML=html; }
+  function findRow(id){ for(var i=0;i<ROWS.length;i++){ if(String(ROWS[i].id)===String(id)) return ROWS[i]; } return null; }
+
+  async function loadSummary(){
+    var res=await FX().summary();
+    renderKpis(res&&res.ok?res.data:null);
+    TOTAL=(res&&res.ok&&res.data&&res.data.total!=null)?Number(res.data.total):null;
+    renderPage();
+  }
+
+  function viewFilters(){
+    var def=null; FX().VIEWS.forEach(function(v){ if(v[0]===VIEW) def=v; });
+    return Object.assign({limit:PAGE}, def?def[2]:{});
+  }
+
+  async function loadList(){
+    var view=VIEW;
+    $('fb-loading').style.display='block';
+    var res=await FX().list(viewFilters());
+    if(view!==VIEW) return;                       // another tab was chosen meanwhile
+    if(!res||!res.ok){
+      if((res&&res.status===401)||!isAuthed()){ showAuth(); return; }
+      $('fb-loading').style.display='none';
+      ROWS=[]; MORE=false; renderHead(); $('fb-rows').innerHTML=''; renderPage();
+      say('<span class="err">'+esc(FX().message(res,'load'))+'</span>');
+      return;
+    }
+    ROWS=Array.isArray(res.data)?res.data:[];
+    MORE=ROWS.length>=PAGE;
+    renderRows();
+    renderPage();
+  }
+
+  // The next older page: strictly older than the last row shown (created_at, then id, as the server sorts).
+  async function loadOlder(btn){
+    var last=ROWS[ROWS.length-1]; if(!last) return;
+    var view=VIEW;
+    if(btn) btn.disabled=true;
+    var res=await FX().list(Object.assign(viewFilters(), {before:last.created_at, before_id:last.id}));
+    if(view!==VIEW) return;
+    if(!res||!res.ok){
+      if(btn) btn.disabled=false;
+      say('<span class="err">'+esc(FX().message(res,'load'))+'</span>');
+      return;
+    }
+    var more=Array.isArray(res.data)?res.data:[];
+    ROWS=ROWS.concat(more);
+    MORE=more.length>=PAGE;
+    renderRows();
+    renderPage();
+  }
+
+  // Inline status change: PATCH /api/feedback/{id}. Reverts on failure — never shows a change that did not save.
   async function onStatusChange(sel){
-    var id=sel.getAttribute('data-status-id');
-    var next=sel.value;
-    var row=null; for(var i=0;i<ROWS.length;i++){ if(String(ROWS[i].id)===String(id)){ row=ROWS[i]; break; } }
-    var prev=row?row.status:null;
+    var id=sel.getAttribute('data-status-id'), next=sel.value, row=findRow(id), prev=row?row.status:null;
     sel.disabled=true;
-    var res=(window.flFeedback&&flFeedback.setStatus)?await flFeedback.setStatus(id,next):null;
+    var res=await FX().setStatus(id,next);
     sel.disabled=false;
-    if(res&&res.id){
-      if(row) row.status=res.status;
-      renderKpis();
-      $('fb-msg').innerHTML='<span class="ok">Saved — '+esc(next)+'.</span>';
-      setTimeout(function(){ if($('fb-msg')) $('fb-msg').textContent=''; },1500);
+    if(res&&res.ok&&res.data){
+      if(row) row.status=res.data.status;
+      say('<span class="ok">Saved: '+esc(FX().statusLabel(res.data.status))+'.</span>');
+      loadSummary();
     } else {
-      if(row&&prev!=null){ sel.value=prev; }   // revert — never show a change that didn't persist
-      var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();
-      $('fb-msg').innerHTML='<span class="err">'+(expired?'Session expired — sign in again.':'Couldn’t save that status. Left it unchanged.')+'</span>';
+      if(prev!=null) sel.value=prev;
+      say('<span class="err">'+esc(FX().message(res,'status'))+' Left it unchanged.</span>');
+    }
+  }
+
+  async function onPromote(btn){
+    var id=btn.getAttribute('data-promote');
+    if(!window.confirm('Make a punch task from this report? It goes on your own Punch List and the report is marked as being worked.')) return;
+    btn.disabled=true;
+    var res=await FX().promote(id,{});
+    if(res&&res.ok&&res.data){
+      var row=findRow(id), fb=res.data.feedback||{};
+      if(row){ row.status=fb.status||'triaged'; row.punch_task_id=fb.punch_task_id||null; }
+      // the task exists even when the server could not keep the link yet: never offer the button again
+      PROMOTED[id]=true;
+      renderRows();
+      say('<span class="ok">'+esc(res.data.detail||'The punch task was made.')+'</span>');
+      loadSummary();
+    } else {
+      btn.disabled=false;
+      say('<span class="err">'+esc(FX().message(res,'promote'))+'</span>');
     }
   }
 
   async function load(){
     if(!isAuthed()){ showAuth(); return; }
+    if(!FX()){ $('fb-live').style.display='block'; $('fb-loading').style.display='none'; say('<span class="err">This screen did not load completely. Reload the page.</span>'); return; }
     $('fb-auth').style.display='none';
     $('fb-live').style.display='block';
-    var rows=(window.flFeedback&&flFeedback.list)?await flFeedback.list():null;
-    if(rows===null){
-      // null = no-session / error. If the session is dead, say so; else honest empty-with-retry.
-      if(!isAuthed()||(window.flApi&&flApi.authExpired&&flApi.authExpired())){ showAuth(); return; }
-      $('fb-loading').style.display='none';
-      $('fb-msg').innerHTML='<span class="err">Couldn’t load feedback just now. Refresh to retry.</span>';
-      return;
-    }
-    ROWS=Array.isArray(rows)?rows:[];
-    renderKpis();
-    renderRows();
+    var me=(window.flMe&&flMe.read)?await Promise.resolve(flMe.read()).catch(function(){ return null; }):null;
+    TRIAGER=FX().isTriager(me);
+    renderIntro();
+    renderTabs();
+    await Promise.all([loadSummary(), loadList()]);
   }
 
   document.addEventListener('change', function(e){
     var t=e.target;
     if(t&&t.classList&&t.classList.contains('fb-statussel')) onStatusChange(t);
   });
+  document.addEventListener('click', function(e){
+    var t=e.target; if(!t||!t.closest) return;
+    var o=t.closest('[data-open]'); if(o){ flOpen(o.getAttribute('data-open')); return; }
+    var v=t.closest('[data-view]'); if(v){ VIEW=v.getAttribute('data-view'); renderTabs(); say(''); loadList(); return; }
+    var m=t.closest('[data-more]'); if(m){ var id=m.getAttribute('data-more'); OPEN[id]=!OPEN[id]; renderRows(); return; }
+    var p=t.closest('[data-promote]'); if(p){ onPromote(p); return; }
+    var older=t.closest('[data-older]'); if(older){ loadOlder(older); }
+  });
 
   load();
 </script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
+<script>try{ FLSettings.mount({tileId:'feedback'}); }catch(e){}</script>
 </body>
 </html>

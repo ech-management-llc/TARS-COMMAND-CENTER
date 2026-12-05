@@ -197,8 +197,8 @@ function selectedValue(sel) { const o = sel.querySelector('option[selected]'); r
        /weekly/.test(caveat.textContent) && /start later/.test(caveat.textContent),
        'the banner warns that the Calendar shows a second date (weekday and start date)');
   } else {
-    console.log('  note: the Calendar no longer computes its own recurring dates;' +
-      ' the rc-cal-caveat line in the Recurring banner can be removed');
+    // W2-13 (wave 2b): the Calendar shows only the server's rows now, so the caveat would be untrue
+    ok(!caveat, 'the Calendar shows only the server dates, so the banner no longer warns of a second date');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

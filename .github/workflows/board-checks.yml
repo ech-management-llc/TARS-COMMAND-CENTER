@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    # NP-1: the deploy passes this one secret through (tests/w1_08_ci.test.js pins it)
+    secrets:
+      FL_PURGE_WORDS:
+        required: false
 
 permissions:
   contents: read
@@ -25,6 +29,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # NP-1: the identifying words are never kept in this public repo. When the owner stores them as
+      # the repository secret FL_PURGE_WORDS (one word per line), the list is written outside the
+      # checkout and tests/w1_14_identity_purge.test.js checks every scanned page against it (it prints
+      # counts, never the words). Without the secret (or on a pull request from a fork) the word
+      # check is reported as skipped and the structural checks still run.
+      - name: Private word list (only when the secret is set)
+        env:
+          FL_PURGE_WORDS: ${{ secrets.FL_PURGE_WORDS }}
+        run: |
+          if [ -n "$FL_PURGE_WORDS" ]; then
+            printf '%s\n' "$FL_PURGE_WORDS" > "$RUNNER_TEMP/fl_purge_words.txt"
+            echo "FL_PURGE_WORDS_FILE=$RUNNER_TEMP/fl_purge_words.txt" >> "$GITHUB_ENV"
+          fi
       # npm test = node tests/run.js: every file in tests/, one process each (no dependencies)
       - run: npm test
 
