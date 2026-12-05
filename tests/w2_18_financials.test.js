@@ -200,7 +200,12 @@ function payload(opts) {
     ok(!/mailto|sendmail|\/email|\/send\b/i.test(HELPER), 'the client has no email or send path');
 
     // refusals
-    ok(/database update/.test(F.problemText({ status: 503, data: {} }, 'save')), '503 words');
+    ok(/database update that has not been applied/.test(F.problemText({ status: 503, data: { error: 'database_update_needed', detail: 'x' } }, 'save')), '503 database_update_needed: a missing migration');
+    const down = F.problemText({ status: 503, data: { error: 'database_unavailable', detail: 'The database is not available right now.' } }, 'save the thresholds');
+    ok(/not answering/.test(down) && !/database update/.test(down) && /save the thresholds/.test(down), '503 database_unavailable: an outage, never "needs a database update" (got ' + down + ')');
+    eq(F.problemText({ status: 503, data: { detail: 'Saving account thresholds needs a database update that has not been applied yet.' } }, 'save'),
+      'Saving account thresholds needs a database update that has not been applied yet. Nothing was changed.', "a route's own 503 (no error code): its detail as sent");
+    ok(!/database update/.test(F.problemText({ status: 503, data: {} }, 'save')) && /error 503/.test(F.problemText({ status: 503, data: {} }, 'save')), 'a bare 503 claims nothing about migrations');
     ok(/Not saved: LTV/.test(F.problemText({ status: 422, data: { detail: 'LTV bad' } }, 'save')), '422 carries the detail');
     ok(/signed out/.test(F.problemText({ status: 0 }, 'save')), 'status 0 words');
   }
@@ -220,7 +225,7 @@ function payload(opts) {
   ok(read('sw.js').indexOf("'./shared/fl-api-financials.js'") > 0, 'the service worker precaches the new client');
 
   function bodyHtml() { return /<body>([\s\S]*)<\/body>/.exec(PAGE)[1].replace(/<script[\s\S]*?<\/script>/g, ''); }
-  function memStore() { const m = new Map(); return { m, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; }
+  function memStore() { const m = new Map(); return { m, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), key: i => { const ks = Array.from(m.keys()); return i < ks.length ? ks[i] : null; }, get length() { return m.size; } }; }
 
   function makeTile(opts) {
     opts = opts || {};
@@ -251,7 +256,7 @@ function payload(opts) {
     const downloads = [], posted = [];
     const win = Object.assign(new EventTarget(), {
       document: doc, console, Promise, setTimeout, clearTimeout, Date, JSON, Math, Object, Array, String, Number, isFinite, isNaN,
-      encodeURIComponent, flApi: api, localStorage: memStore(),
+      encodeURIComponent, flApi: api, localStorage: opts.store || memStore(),
       Blob: function (parts, o) { this.text = parts.join(''); this.type = o && o.type; },
       URL: { createObjectURL: (b) => { downloads.push(b); return 'blob:x'; }, revokeObjectURL: () => {} },
     });
@@ -373,6 +378,78 @@ function payload(opts) {
     ok(/Not allowed/.test(t.$('statusbar').textContent) && /financials clearance/.test(t.$('statusbar').textContent), '403: not allowed, the server detail verbatim');
     ok(/unavailable/.test(t.$('reportbody').textContent) && /unavailable/.test(t.$('trend').textContent), '403: no report or trend shown');
     ok(/Not allowed to load the transactions/.test(t.$('txstatus').textContent), '403 on transactions: plain words');
+  }
+
+  // C-1: an account with no companies sees the server's honest zero-data payload, never "No companies selected"
+  {
+    const p0 = payload({ empty: true, entities: [] });
+    p0.scope = { global: false, entity_codes: [] };
+    const t = makeTile({ payload: p0, txRows: [] });
+    await settle();
+    ok(!/No companies selected/.test(t.$('rules').textContent) && !/No companies selected/.test(t.$('reportbody').textContent) && !/No companies selected/.test(t.$('trend').textContent),
+      'no companies: rules, report and trend never say "No companies selected"');
+    ok(/LTV/.test(t.$('rules').textContent) && /not measured yet/.test(t.$('rules').textContent), "no companies: the server's UNKNOWN rules are shown");
+    ok(/No categorized income or expenses/.test(t.$('reportbody').textContent), 'no companies: the empty report says so in words');
+    ok(/No companies in your view yet/.test(t.$('entities').textContent), 'no companies: the company table says so');
+    ok(!t.api.calls.some(c => c.path.indexOf('entity_codes=') >= 0), 'no companies: no narrowed request is made');
+  }
+  // C-2: unsaved picks survive every re-render; the save result is visible in the default lane
+  {
+    const rows = [
+      { id: 1, entity_code: 'RIVERGATE_A', posted_date: '2027-03-01', amount: 40, description: 'Paint', merchant_name: null, category_code: null, is_categorized: false, is_intercompany: false },
+      { id: 2, entity_code: 'RIVERGATE_A', posted_date: '2027-03-02', amount: 120, description: 'Power bill', merchant_name: null, category_code: null, is_categorized: false, is_intercompany: false },
+    ];
+    let release = null;
+    const t = makeTile({ txRows: rows, routes: {
+      'PATCH /transactions/1': (body) => ({ status: 200, data: { transaction: Object.assign({}, rows[0], body, { is_categorized: true }), changed: Object.keys(body) } }),
+      'PATCH /transactions/2': (body) => ({ status: 200, data: { transaction: Object.assign({}, rows[1], body, { is_categorized: true }), changed: Object.keys(body) } }),
+    } });
+    await settle();
+    const row = id => t.$('txlist').querySelector('.txrow[data-id="' + id + '"]');
+    row(2).querySelector('.txcat').value = 'OPEX_UTILITIES';
+    t.$('txq').dispatchEvent(new Event('input'));                            // a search keystroke re-renders the list
+    eq(row(2).querySelector('.txcat').value, 'OPEX_UTILITIES', 'a search re-render keeps an unsaved pick');
+    row(2).querySelector('.txic').checked = true;
+    row(1).querySelector('.txcat').value = 'OPEX_REPAIRS';
+    // hold the PATCH so the in-flight state can be seen
+    const realX = t.api.callX.bind(t.api);
+    t.api.callX = function (m, p, b) { if (m === 'PATCH') { const pr = realX(m, p, b); return new Promise(res => { release = () => res(pr); }); } return realX(m, p, b); };
+    click(row(1).querySelector('[data-save]'));
+    await settle();
+    t.$('txq').dispatchEvent(new Event('input'));                            // re-render while the save is in flight
+    ok(row(1).querySelector('[data-save]').disabled === true, 'a Save in flight stays disabled across a re-render');
+    const nPatch = t.api.calls.filter(c => c.method === 'PATCH').length;
+    click(row(1).querySelector('[data-save]'));
+    await settle();
+    ok(t.api.calls.filter(c => c.method === 'PATCH').length === nPatch, 'a second press while in flight sends nothing');
+    release();
+    await settle();
+    t.api.callX = realX;
+    ok(!row(1), 'the saved row leaves the needs-a-category lane');
+    eq(row(2).querySelector('.txcat').value, 'OPEX_UTILITIES', "another row's unsaved category survives the save and the dashboard reload");
+    ok(row(2).querySelector('.txic').checked === true, "another row's unsaved between-my-companies tick survives");
+    ok(/Saved: Paint is now Repairs and maintenance\./.test(t.$('txstatus').textContent), 'the save result shows in the status line (got ' + t.$('txstatus').textContent + ')');
+    click(row(2).querySelector('[data-save]'));
+    await settle();
+    const last = t.api.calls.filter(c => c.method === 'PATCH').pop();
+    eq(last.body, { category_code: 'OPEX_UTILITIES', is_intercompany: true }, 'the kept picks are what gets saved');
+  }
+  // C-4: the retired knob keys hold the account's thresholds, never an old browser value
+  {
+    const store = memStore();
+    store.setItem('tcc_tile_settings::financials::margo', JSON.stringify({ by: 'manual', values: { ltv_max: 80, per_door_floor: 150 } }));
+    store.setItem('tcc_tile_settings::maintenance::margo', JSON.stringify({ values: { approval_threshold: 900 } }));
+    const t = makeTile({ store });
+    await settle();
+    ok(store.getItem('tcc_tile_settings::financials::margo') === null, 'the stale browser threshold copy is dropped');
+    eq(JSON.parse(store.getItem('tcc_tile_settings::financials::account')).values, { ltv_max: 65, per_door_floor: 300 }, "the Watchlist / brief-router keys now hold the account's thresholds");
+    ok(store.getItem('tcc_tile_settings::maintenance::margo') !== null, "another tile's knobs are left alone");
+    t.$('thr_ltv_covenant_max').value = '60';
+    t.$('thr_per_door_floor').value = '350';
+    click(t.$('thrsave'));
+    await settle();
+    eq(JSON.parse(store.getItem('tcc_tile_settings::financials::account')).values, { ltv_max: 60, per_door_floor: 350 }, 'a threshold save updates those keys too');
+    eq(Array.from(store.m.keys()).filter(k => k.indexOf('tcc_tile_settings::financials::') === 0), ['tcc_tile_settings::financials::account'], 'exactly one copy is kept');
   }
 
   console.log((failed ? 'FAILED' : 'OK') + ' — ' + passed + ' passed, ' + failed + ' failed');

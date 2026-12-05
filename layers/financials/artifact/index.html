@@ -158,7 +158,8 @@
 
   function allCodes(){ return ((DATA&&DATA.entities)||[]).map(entCode); }
   function entCode(e){ return e.code||e.id||e.name; }
-  function isAll(){ var a=allCodes(); return !SEL || (a.length>0 && SEL.length===a.length); }
+  // an account with no companies at all is "all" (the server's honest zero-data payload), never "none selected"
+  function isAll(){ var a=allCodes(); return !SEL || !a.length || SEL.length===a.length; }
   function selCodes(){ return isAll() ? null : SEL.slice(); }
   function scopeWords(){
     var total=allCodes().length;
@@ -446,7 +447,21 @@
   }
 
   // ── transactions + recategorize ──────────────────────────────────────────────────────────
-  var TX={state:'loading', rows:[], resp:null, msg:{}}, TX_SEQ=0;
+  // draft = unsaved picks per row id (kept across every re-render); busy = ids with a PATCH in flight;
+  // saved = the last save result, shown in #txstatus so it survives the lane filter
+  var TX={state:'loading', rows:[], resp:null, msg:{}, draft:{}, busy:{}, fresh:{}, saved:''}, TX_SEQ=0;
+  function txById(id){ var t=null; TX.rows.forEach(function(r){ if(String(r.id)===id) t=r; }); return t; }
+  // read what is on screen into TX.draft before the list is rebuilt; a pick equal to the stored row is no draft
+  function captureDrafts(list){
+    Array.prototype.forEach.call(list.querySelectorAll('.txrow'), function(el){
+      var id=el.getAttribute('data-id'), t=txById(id); if(!t || TX.fresh[id]) return;   // a just-saved row shows the server's answer
+      var cat=el.querySelector('.txcat'), ent=el.querySelector('.txent'), ic=el.querySelector('.txic');
+      if(!cat||!ent||!ic) return;
+      var d={category_code:cat.value, entity_code:ent.value, is_intercompany:!!ic.checked};
+      if(d.category_code===(t.category_code||'') && d.entity_code===(t.entity_code||'') && d.is_intercompany===!!t.is_intercompany) delete TX.draft[id];
+      else TX.draft[id]=d;
+    });
+  }
   function loadTx(){
     var seq=++TX_SEQ; TX.state='loading'; renderTx();
     FF.transactions({limit:200}).then(function(r){
@@ -470,6 +485,7 @@
   }
   function renderTx(){
     var st=$('txstatus'), list=$('txlist');
+    captureDrafts(list);
     if(TX.state==='loading'){ st.textContent='loading transactions…'; list.innerHTML=''; return; }
     if(TX.state==='error'){ st.textContent=FF.problemText(TX.resp,'load the transactions'); list.innerHTML=''; return; }
     var only=$('txonly').checked, q=$('txq').value;
@@ -478,32 +494,37 @@
     var need=inScope.filter(FF.isUncategorized).length;
     var rows=FF.filterTransactions(TX.rows,{codes:codes, uncategorized:only, q:q});
     if(!TX.rows.length){ st.textContent='No bank transactions yet. They appear here once a bank account is linked.'; list.innerHTML=''; return; }
-    st.textContent=need+' of '+inScope.length+' transaction'+(inScope.length===1?'':'s')+' in view need a category'+(TX.rows.length>=200?' (the newest 200 are loaded)':'')+'. Uncategorized ones are left out of the profit and loss until they get one.';
+    st.textContent=(TX.saved?TX.saved+' ':'')+need+' of '+inScope.length+' transaction'+(inScope.length===1?'':'s')+' in view need a category'+(TX.rows.length>=200?' (the newest 200 are loaded)':'')+'. Uncategorized ones are left out of the profit and loss until they get one.';
     if(!rows.length){ list.innerHTML='<div class="muted small" style="padding:8px 0">'+(only?'Nothing here needs a category.':'No transactions match.')+'</div>'; return; }
     list.innerHTML=rows.map(function(t){
-      var id=String(t.id), m=TX.msg[id]||'';
+      var id=String(t.id), m=TX.msg[id]||'', d=TX.draft[id];
+      var cat=d?d.category_code:(t.category_code||''), ent=d?d.entity_code:t.entity_code, ic=d?d.is_intercompany:!!t.is_intercompany;
       return '<div class="txrow" data-id="'+esc(id)+'">'+
         '<div class="txtop"><span><b>'+esc(FF.txLabel(t))+'</b><div class="small muted">'+esc(String(t.posted_date||'').slice(0,10))+' · '+esc(nameOf(t.entity_code))+' · '+esc(FF.categoryName(t.category_code))+(t.is_intercompany?' · between your companies':'')+'</div></span><span style="white-space:nowrap">'+esc(FF.txAmountText(t))+'</span></div>'+
-        '<div class="txctl"><select class="txcat" aria-label="Category">'+categoryOptions(t.category_code||'')+'</select>'+
-        '<select class="txent" aria-label="Company">'+companyOptions(t.entity_code)+'</select>'+
-        '<label><input type="checkbox" class="txic" data-ic="'+(t.is_intercompany?'1':'0')+'"> Between my companies</label>'+
-        '<button class="btn" type="button" data-save="'+esc(id)+'">Save</button><span class="txmsg">'+esc(m)+'</span></div></div>';
+        '<div class="txctl"><select class="txcat" aria-label="Category">'+categoryOptions(cat)+'</select>'+
+        '<select class="txent" aria-label="Company">'+companyOptions(ent)+'</select>'+
+        '<label><input type="checkbox" class="txic" data-ic="'+(ic?'1':'0')+'"> Between my companies</label>'+
+        '<button class="btn" type="button" data-save="'+esc(id)+'"'+(TX.busy[id]?' disabled':'')+'>'+(TX.busy[id]?'Saving…':'Save')+'</button><span class="txmsg">'+esc(m)+'</span></div></div>';
     }).join('');
     Array.prototype.forEach.call(list.querySelectorAll('input.txic'), function(b){ b.checked=b.getAttribute('data-ic')==='1'; });
   }
   function saveTx(btn){
     var id=btn.getAttribute('data-save'), row=btn.closest('.txrow');
-    var t=null; TX.rows.forEach(function(r){ if(String(r.id)===id) t=r; });
-    if(!t||!row) return;
+    var t=txById(id);
+    if(!t||!row||TX.busy[id]) return;
     var patch=FF.correctionPatch(t,{category_code:row.querySelector('.txcat').value, is_intercompany:row.querySelector('.txic').checked, entity_code:row.querySelector('.txent').value});
     if(!patch){ TX.msg[id]='Nothing changed.'; renderTx(); return; }
-    btn.disabled=true;
+    TX.busy[id]=true; btn.disabled=true;
     FF.correct(id, patch).then(function(r){
+      delete TX.busy[id];
       if(r && r.ok && r.data && r.data.transaction){
         var fresh=r.data.transaction;
         TX.rows=TX.rows.map(function(x){ return String(x.id)===id ? Object.assign({}, x, fresh) : x; });
+        delete TX.draft[id];
+        var now=txById(id)||fresh;
         TX.msg[id]='Saved.';
-        renderTx();
+        TX.saved='Saved: '+FF.txLabel(now)+' is now '+FF.categoryName(now.category_code)+(now.is_intercompany?', between your companies':'')+'.';
+        TX.fresh[id]=1; renderTx(); delete TX.fresh[id];
         loadDashboard();                                  // the reports and rules pick the change up from the server
       } else {
         TX.msg[id]=FF.problemText(r,'change this transaction');
@@ -514,6 +535,30 @@
 
   // ── thresholds (the account's own, server-side) ──────────────────────────────────────────
   var THR={state:'loading', resp:null, data:null};
+  // The Watchlist and the brief router still read the retired FLSettings knobs
+  // ('tcc_tile_settings::financials::*': ltv_max in %, per_door_floor in $). Until they read
+  // payload.capital_rule_settings themselves (integration step), this tile keeps exactly one copy of
+  // those keys, holding the ACCOUNT's thresholds in use, and drops any older copy, so no stale
+  // browser value can outlive the settings bar that wrote it.
+  var LEGACY_FIN='tcc_tile_settings::financials::', LEGACY_OWNER='account';
+  function mirrorLegacyKnobs(s){
+    var v=s&&s.values; if(!v) return;
+    var ltv=FF.num(v.ltv_covenant_max), pd=FF.num(v.per_door_floor);
+    if(ltv==null||pd==null) return;
+    try{
+      var fs=!!(window.FLState&&FLState.setLocal&&FLState.removeLocal&&FLState.suffix);
+      var sfx=fs?FLState.suffix():'', mine=LEGACY_FIN+LEGACY_OWNER+sfx, names=[];
+      for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && k.indexOf(LEGACY_FIN)===0 && (!sfx || k.slice(-sfx.length)===sfx)) names.push(k); }
+      var want={ltv_max:Math.round(ltv*1000)/10, per_door_floor:pd};
+      if(names.length===1 && names[0]===mine){
+        var cur=null; try{ cur=JSON.parse(localStorage.getItem(mine)||'null'); }catch(e){}
+        if(cur && cur.values && cur.values.ltv_max===want.ltv_max && cur.values.per_door_floor===want.per_door_floor) return;   // already current: no storage event
+      }
+      names.forEach(function(k){ if(fs) FLState.removeLocal(k.slice(0, k.length-sfx.length)); else localStorage.removeItem(k); });
+      var rec={by:'account', values:want, at:s.updated_at||null};
+      if(fs) FLState.setLocal(LEGACY_FIN+LEGACY_OWNER, rec); else localStorage.setItem(LEGACY_FIN+LEGACY_OWNER, JSON.stringify(rec));
+    }catch(e){}
+  }
   function thrFmt(t, v){ if(v==null) return '—'; return t.kind==='pct'?fmtLtv(v):(t.kind==='x'?fmtDscr(v):money(v)); }
   function loadThr(){
     THR.state='loading'; renderThr();
@@ -555,7 +600,7 @@
     msg.textContent='Saving…';
     FF.saveSettings(chk.values).then(function(r){
       if(r && r.ok && r.data && r.data.values){
-        THR.data=r.data; THR.state='owner'; renderThr();
+        THR.data=r.data; THR.state='owner'; renderThr(); mirrorLegacyKnobs(r.data);
         $('thrmsg').textContent='Saved. The capital rules now use these thresholds.';
         loadDashboard();
       } else {
@@ -590,6 +635,7 @@
     // a rollup render fault must never blank the other sections or read as an outage
     try{ renderRollups(); }catch(e){ rollupFault('from this payload'); }
     if(THR.state!=='owner') renderThr();                  // the read-only list shows the thresholds in use
+    mirrorLegacyKnobs((THR.state==='owner' && THR.data) ? THR.data : d.capital_rule_settings);   // the Watchlist and brief router read the account's thresholds too
     $('stamp').textContent='Source: '+source+' · generated '+ts(d.generated_at);
     try{ if(window.FLState&&FLState.setLocal) FLState.setLocal(LS, {ts:d.generated_at}); else localStorage.setItem(LS, JSON.stringify({ts:d.generated_at})); }catch(e){}   // this person's "last good" (TD-264)
   }

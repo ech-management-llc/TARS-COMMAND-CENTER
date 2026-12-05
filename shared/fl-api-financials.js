@@ -427,7 +427,15 @@
     if (r.status === 404) return 'Could not ' + what + ': ' + (detail || 'it was not found') + '. Reload and try again.';
     if (r.status === 409) return detail || ('Could not ' + what + ' for this account.');
     if (r.status === 422) return 'Not saved: ' + (detail || 'the server refused one of the values.');
-    if (r.status === 503) return 'This needs a database update that has not been applied yet. Nothing was changed.';
+    if (r.status === 503) {
+      // src/errors.py sends 503 for two different things: a missing migration and a database outage
+      var code = r.data && typeof r.data.error === 'string' ? r.data.error : '';
+      if (code === 'database_update_needed') return 'This needs a database update that has not been applied yet. Nothing was changed.';
+      if (code === 'database_unavailable') return 'Could not ' + what + ' — the database is not answering right now. Nothing was changed. Try again shortly.';
+      // a route's own 503 (HTTPException) carries no code: its detail is the server's sentence, shown as sent
+      if (detail) return detail + (/nothing was changed/i.test(detail) ? '' : ' Nothing was changed.');
+      return 'Could not ' + what + ' just now (error 503). Nothing was changed. Try again shortly.';
+    }
     return 'Could not ' + what + ' just now (error ' + r.status + '). Try again later.';
   }
 
