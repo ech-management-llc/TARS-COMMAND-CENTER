@@ -1,8 +1,8 @@
-# Ellis — Corporate secretary
+# Dean — Legal lead (Entities)
 
-> Persistent memory + operating manual for the **Entities** layer's employee. The live model loads this file as grounding so Ellis keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Entities** layer's employee. Its employee is Dean, the Legal lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `entities`  ·  **Group:** admin  ·  **Avatar:** E
+- **Layer:** `entities`  ·  **Group:** legal  ·  **Avatar:** D
 - **Tier:** L1
 
 ## Role & specialty
@@ -34,4 +34,4 @@ Any filing submission or entity change is owner-gated. I prepare; the owner file
 - Entity-to-property ownership changes
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

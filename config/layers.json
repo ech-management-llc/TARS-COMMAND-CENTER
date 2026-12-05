@@ -5,47 +5,148 @@
     {
       "id": "brief",
       "label": "DAILY BRIEF",
-      "render": "brief"
+      "render": "brief",
+      "style": {
+        "accent": "#8b7ff0",
+        "bg": "rgba(139,127,240,.06)",
+        "icon": "🗞️"
+      },
+      "employee": {
+        "key": "tars",
+        "name": "TARS",
+        "role": "Company-wide",
+        "avatar": "T",
+        "always": true
+      }
     },
     {
       "id": "overview",
       "label": "OVERVIEW",
-      "render": "glance"
+      "render": "glance",
+      "style": {
+        "accent": "#22d3ee",
+        "bg": "rgba(34,211,238,.05)",
+        "icon": "🧭"
+      },
+      "employee": {
+        "key": "tars",
+        "name": "TARS",
+        "role": "Company-wide",
+        "avatar": "T",
+        "always": true
+      }
     },
     {
       "id": "market",
       "label": "MARKET & DEALS",
-      "render": "glance"
+      "render": "glance",
+      "style": {
+        "accent": "#f59e0b",
+        "bg": "rgba(245,158,11,.06)",
+        "icon": "📊"
+      },
+      "employee": {
+        "key": "scout",
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "portfolio",
       "label": "PORTFOLIO",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#10b981",
+        "bg": "rgba(16,185,129,.06)",
+        "icon": "🏠"
+      },
+      "employee": {
+        "key": "reed",
+        "name": "Reed",
+        "role": "Portfolio lead",
+        "avatar": "R"
+      }
     },
     {
       "id": "financial",
       "label": "FINANCIAL",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#3b82f6",
+        "bg": "rgba(59,130,246,.06)",
+        "icon": "💰"
+      },
+      "employee": {
+        "key": "margo",
+        "name": "Margo",
+        "role": "Financials lead",
+        "avatar": "M"
+      }
     },
     {
       "id": "build",
       "label": "BUILD, RENOVATE & MAINTENANCE",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#2dd4bf",
+        "bg": "rgba(45,212,191,.06)",
+        "icon": "🏗️"
+      },
+      "employee": {
+        "key": "jordan",
+        "name": "Jordan",
+        "role": "Operations lead",
+        "avatar": "J"
+      }
     },
     {
       "id": "legal",
       "label": "LEGAL",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#c8a24a",
+        "bg": "rgba(200,162,74,.06)",
+        "icon": "⚖️"
+      },
+      "employee": {
+        "key": "dean",
+        "name": "Dean",
+        "role": "Legal lead",
+        "avatar": "D"
+      }
     },
     {
       "id": "it",
       "label": "IT & MARKETING",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#ec4899",
+        "bg": "rgba(236,72,153,.06)",
+        "icon": "🌐"
+      },
+      "employee": {
+        "key": "iris",
+        "name": "Iris",
+        "role": "IT & Marketing lead",
+        "avatar": "I"
+      }
     },
     {
       "id": "admin",
       "label": "ADMINISTRATION",
-      "render": "card"
+      "render": "card",
+      "style": {
+        "accent": "#94a3b8",
+        "bg": "rgba(148,163,184,.06)",
+        "icon": "🗂️"
+      },
+      "employee": {
+        "key": "quinn",
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      }
     }
   ],
   "layers": [
@@ -84,7 +185,12 @@
         "select": "capital_rules"
       },
       "status_rules": "capital_rules",
-      "drilldown": "./layers/capital-rules/artifact/index.html"
+      "drilldown": "./layers/capital-rules/artifact/index.html",
+      "employee": {
+        "name": "TARS",
+        "role": "Overview & Daily Brief · company-wide",
+        "avatar": "T"
+      }
     },
     {
       "id": "watchlist",
@@ -157,7 +263,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=treasury_10y",
-      "source_tag": "FRED"
+      "source_tag": "FRED",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "mortgage-30y",
@@ -174,7 +285,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=mortgage_30y",
-      "source_tag": "FRED"
+      "source_tag": "FRED",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "cap-rate",
@@ -196,7 +312,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=cap_rate",
-      "source_tag": "REV"
+      "source_tag": "REV",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "vacancy-all",
@@ -218,7 +339,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=vacancy_all",
-      "source_tag": "REV"
+      "source_tag": "REV",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "rental-vacancy",
@@ -240,7 +366,12 @@
       },
       "status_rules": "market_value",
       "drilldown": "./layers/market-info/artifact/index.html?m=rental_vacancy",
-      "source_tag": "CEN"
+      "source_tag": "CEN",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "census-rev-gap",
@@ -261,7 +392,12 @@
       },
       "status_rules": "neutral",
       "drilldown": "./layers/market-info/artifact/index.html?m=census_rev_gap",
-      "note": "Reventure shows TOTAL housing vacancy (incl. seasonal lake stock). Census ACS shows RENTAL-specific vacancy — the market your rentals actually operate in. The gap = seasonal / vacation housing not in the rental pool."
+      "note": "Reventure shows TOTAL housing vacancy (incl. seasonal lake stock). Census ACS shows RENTAL-specific vacancy — the market your rentals actually operate in. The gap = seasonal / vacation housing not in the rental pool.",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "portfolio",
@@ -276,7 +412,12 @@
       },
       "status_rules": "snapshot",
       "drilldown": "./layers/deal-analyzer/artifact/index.html",
-      "source_tag": "DEALCHECK"
+      "source_tag": "DEALCHECK",
+      "employee": {
+        "name": "Scout",
+        "role": "Market & Deals lead",
+        "avatar": "S"
+      }
     },
     {
       "id": "property-file",
@@ -1256,7 +1397,7 @@
         "type": "static"
       },
       "status_rules": "neutral",
-      "drilldown": null,
+      "drilldown": "./layers/employees/artifact/index.html",
       "employee": {
         "name": "Quinn",
         "role": "Admin lead",
@@ -1467,7 +1608,12 @@
         "type": "static"
       },
       "status_rules": "add",
-      "drilldown": null
+      "drilldown": null,
+      "employee": {
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      }
     }
   ]
 }

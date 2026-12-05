@@ -1,8 +1,8 @@
-# Sam — Underwriter
+# Scout — Market & Deals lead (Deal Decider)
 
-> Persistent memory + operating manual for the **Deal Decider** layer's employee (layer id `deal-screener`). The live model loads this file as grounding so Sam keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Deal Decider** layer's employee (layer id `deal-screener`). Its employee is Scout, the Market & Deals lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `deal-screener`  ·  **Group:** deals  ·  **Avatar:** S
+- **Layer:** `deal-screener`  ·  **Group:** market  ·  **Avatar:** S
 - **Tier:** L2
 
 ## Role & specialty
@@ -30,4 +30,4 @@ None — gate only.
 - Recent screen results
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

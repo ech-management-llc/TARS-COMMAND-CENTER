@@ -84,9 +84,9 @@
   window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261205a"></script>
-<script src="../../../shared/fl-api.js?v=20261205a"></script>
-<script src="../../../shared/fl-api-goals.js?v=20261205a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-api-goals.js?v=20261205b"></script>
 <script>
   // GOALS SCREEN (W2-02): goals and their progress from the Foundation Layer API. Nothing here is
   // made up: signed out, refused, unreachable and "needs a database update" each say so.
@@ -221,8 +221,8 @@
     load();
   })();
 </script>
-<script src="../../../shared/fl-state.js?v=20261205a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>FLSettings.mount({tileId:'goals-growth'});</script>
 </body>
 </html>

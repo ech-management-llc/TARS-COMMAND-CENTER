@@ -1,8 +1,8 @@
 # Dean — Legal lead (Tenant Screening)
 
-> Persistent memory + operating manual for the **Tenant Screening** layer's employee. Tenant Screening sits in the legal lasso, so its employee is **Dean**, the Legal lead (the same name the registry and the board show). The live model loads this file as grounding so Dean keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Tenant Screening** layer's employee. Tenant Screening sits in the legal lasso, so its employee is **Dean**, the Legal lead (the same name the registry and the board show). Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `tenant-screening`  ·  **Lasso:** legal  ·  **Avatar:** D
+- **Layer:** `tenant-screening`  ·  **Group:** legal  ·  **Avatar:** D
 - **Tier:** L1 — Dean reads and proposes; a person decides and approves.
 
 ## Role & specialty
@@ -29,4 +29,4 @@ The applicant list (read live from `/api/applicants`) and the consent record.
 Fair-housing rules apply to wording; the final decision and any adverse-action notice are the owner's responsibility. Informational only, not legal advice.
 
 ---
-*Connections not yet built (screening provider, adverse-action notices, Dean's own read tools in the agent service) are listed in the Foundation Layer completion program. This file is the employee's source-of-truth + learning folder.*
+*Connections not yet built (screening provider, adverse-action notices, Dean's own read tools in the agent service) are listed in the Foundation Layer completion program. This file holds reference notes for the role; it is not read by the live AI.*

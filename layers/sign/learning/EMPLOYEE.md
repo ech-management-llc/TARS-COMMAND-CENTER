@@ -1,6 +1,6 @@
 # Dean — Legal lead · signed documents
 
-> Persistent memory + operating manual for the **Sign** layer. Sign sits in Dean's Legal lasso; Dean answers to TARS. The live model loads this file as grounding so Dean keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Sign** layer. Sign sits in Dean's Legal lasso; Dean answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
 - **Layer:** `sign`  ·  **Group:** legal  ·  **Avatar:** D
 - **Tier:** L1

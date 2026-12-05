@@ -219,10 +219,15 @@
       var open = state.drafts.filter(function (d) {
         return d.status === 'pending' || d.status === 'needs_input';
       });
-      q.innerHTML = open.length
+      var n = state.elsewhere || 0;
+      q.innerHTML = (open.length
         ? open.map(function (d) { return card(d, state.entities); }).join('')
-        : '<div class="small dim">No open proposals. Drop a document above.</div>';
+        : '<div class="small dim">No open proposals. Drop a document above.</div>') +
+        (n ? '<div class="small dim" data-qelsewhere="1" style="margin-top:6px">' + esc(n + (n === 1 ? ' other draft waits' : ' other drafts wait') +
+          ' on the Employees screen.') + ' <button class="xref" type="button" data-qopen="employees">Open Employees</button></div>' : '');
       wireCards(q);
+      var eb = q.querySelector('[data-qelsewhere] [data-qopen]');
+      if (eb) eb.addEventListener('click', function () { flOpen('employees'); });
     }
 
     function wireCards(q) {
@@ -300,7 +305,17 @@
 
     function loadQueue() {
       flQuinn.pending().then(function (r) {
-        if (r && r.ok) { state.drafts = r.data || []; renderQueue(); }
+        // GET /api/ai/pending answers every employee's drafts (an owner sees the whole account's). This tile's card and
+        // collect() fit admin records only, so other drafts (memory notes, document links) are left to the Employees
+        // screen's inbox, and the tile only says how many wait there.
+        if (r && r.ok) {
+          var rows = Array.isArray(r.data) ? r.data : [];
+          state.drafts = rows.filter(function (d) { return d && d.tool === 'propose_admin_record'; });
+          state.elsewhere = rows.filter(function (d) {
+            return d && d.tool !== 'propose_admin_record' && (d.status === 'pending' || d.status === 'needs_input');
+          }).length;
+          renderQueue();
+        }
       });
     }
 
@@ -319,5 +334,11 @@
     }
   }
 
-  window.FLQuinn = { mount: mount };
+  // W3-08: the approval inbox (shared/fl-approvals.js) reuses the same proposal/ask card and its
+  // collect(), so a Quinn draft looks and checks the same wherever it is approved. Additive only:
+  // mount() is unchanged. card(d, entities) -> HTML (every value escaped); collect(cardEl) ->
+  // {edits, acks}; KIND_LABEL is a copy, so a caller cannot change Quinn's own words.
+  var kindLabelCopy = {};
+  Object.keys(KIND_LABEL).forEach(function (k) { kindLabelCopy[k] = KIND_LABEL[k]; });
+  window.FLQuinn = { mount: mount, card: card, collect: collect, KIND_LABEL: kindLabelCopy };
 })();

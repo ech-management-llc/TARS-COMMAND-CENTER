@@ -183,21 +183,22 @@ const ME = 'owner.rivergate@example.test';
     ok(drawn.indexOf('investor-reporting') < 0, 'a tile the account is not entitled to is not drawn');
   }
 
-  section('4. field role with a scope -> one tile, no TARS button');
+  section('4. field role with a scope -> the field home, no lasso, no TARS button');
   {
     const scope = 'maintenance';
     const b = await makeBoard({ session: { name: 'Field user', role: 'field', scope, demo: true, tenant: 'demo' }, storage: { fl_explored: 'true' } });
-    eq(groupIds(b), ['build'], 'only the scoped tile\'s area is drawn');
-    eq(tileIds(b.home), [scope], 'exactly the one scoped tile');
+    // W3-10: the Field role gets the single-purpose field home (open work orders, open punch tasks, today's appointments,
+    // the Text-TARS card) in place of the one-tile filter; no lasso is drawn.
+    eq(groupIds(b), [], 'the field home draws no lasso');
+    ok(!!b.doc.getElementById('field-home'), 'the field home is drawn');
+    eq(tileIds(b.home), [], 'the field home draws no registry tile');
     eq(b.doc.getElementById('tars-btn').style.display, 'none', 'the global TARS button is hidden');
     ok(!b.doc.getElementById('tars-firstrun'), 'no setup entry for a field role');
-    // FINDING (reported, not changed here): on a first run a field user's one area is drawn LOCKED behind "click to set
-    // up", and the field role is never shown the "explore on my own" entry — the one-job user must run area setup to
-    // reach the one tile. Pinned as today's behaviour so a fix shows up as a deliberate change to this arm.
+    // The old finding (a first-run field user's one area drawn LOCKED behind area setup) is fixed by the field home.
     const fresh = await makeBoard({ session: { name: 'Field user', role: 'field', scope, demo: true, tenant: 'demo' } });
-    eq(groupIds(fresh), ['build'], 'first run: still only the scoped area');
-    eq(tileIds(fresh.home), [], 'first run: the scoped area is locked, so its tile is not drawn (finding)');
-    ok(!!fresh.home.querySelector('[data-setup-area="build"]'), 'first run: the locked area offers its setup');
+    eq(groupIds(fresh), [], 'first run: no locked area stands in the way');
+    ok(!!fresh.doc.getElementById('field-home'), 'first run: the field home');
+    ok(!fresh.home.querySelector('[data-setup-area]'), 'first run: no area setup is asked of a field role');
   }
 
   section('5. member -> the whole board; access is per company and enforced by the server (W1-12, TD-101)');
