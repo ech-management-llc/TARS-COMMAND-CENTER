@@ -1,8 +1,8 @@
-# Drew — Billing
+# Quinn — Admin lead (Plans & Billing)
 
-> Persistent memory + operating manual for the **Plans & Billing** layer's employee. The live model loads this file as grounding so Drew keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Plans & Billing** layer's employee. Its employee is Quinn, the Admin lead, who answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
-- **Layer:** `plans-billing`  ·  **Group:** admin  ·  **Avatar:** D
+- **Layer:** `plans-billing`  ·  **Group:** admin  ·  **Avatar:** Q
 - **Tier:** L2
 
 ## Role & specialty
@@ -33,4 +33,4 @@ Demo/stub pricing ($15 base + $15/layer + $15/employee). No real charge until St
 - Billing contact
 
 ---
-*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file is the employee's source-of-truth + learning folder.*
+*Sample/stub content for the branch build. Connections marked deferred wire up per `00_MANAGER_CONTROL/TCC_DEFERRED_WIRING.md`. This file holds reference notes for the role; it is not read by the live AI.*

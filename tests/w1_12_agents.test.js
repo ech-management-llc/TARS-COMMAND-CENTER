@@ -43,7 +43,7 @@ function makeWorld(opts) {
   opts = opts || {};
   const els = {};
   const listeners = {};
-  const rec = { chats: [], creates: [], saves: [], locals: 0 };
+  const rec = { chats: [], creates: [], saves: [], locals: 0, events: [] };
   const document = {
     body: new FakeEl('body'),
     getElementById(id) { return els[id] || (els[id] = new FakeEl('#' + id)); },
@@ -55,6 +55,8 @@ function makeWorld(opts) {
     localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
     scrollTo() {},
     addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+    dispatchEvent(e) { rec.events.push(e && e.type); return true; },
+    Event: class { constructor(type) { this.type = type; } },
   };
   win.window = win;
   let signedIn = opts.signedIn !== false;
@@ -69,7 +71,7 @@ function makeWorld(opts) {
   };
   win.flAgent = {
     authed: () => signedIn,
-    chat: async (text, ctx, o) => { rec.chats.push({ text, conversation_id: o.conversation_id, scope: o.scope }); return { answer: 'ok', conversation_id: o.conversation_id || 'conv-NEW' }; },
+    chat: async (text, ctx, o) => { rec.chats.push({ text, conversation_id: o.conversation_id, scope: o.scope }); return Object.assign({ answer: 'ok', conversation_id: o.conversation_id || 'conv-NEW' }, opts.reply || {}); },
   };
   win.flEntities = {
     listX: async () => ({ ok: true, status: 200, data: [] }),
@@ -292,6 +294,40 @@ async function main() {
     eq(w.rec.locals, before, 'a foreign origin gets nothing');
     w.message('https://board.example.test', { type: 'tcc:viewcfg:request' });
     ok(w.rec.locals > before, 'this site\'s tile is answered');
+  }
+
+  section('9. W3-INT fix RC-5: a chat turn that drafted something tells the board to re-read the approval badge');
+  {
+    const g = makeWorld({ historyDelay: 0, reply: { answer: 'I drafted a vendor record for your OK.', proposals: [{ id: 'p1', tool: 'propose_admin_record' }], drafts_created: 1 } });
+    g.win.Agents.openGlobal();
+    await globalSend(g, 'file the plumber as a vendor');
+    eq(g.rec.events, ['tcc:approvals-changed'], 'the global chat sends tcc:approvals-changed once');
+    const t = makeWorld({ historyDelay: 0, reply: { answer: 'Drafted.', proposals: [{ id: 'p2' }] } });
+    const panel = new FakeEl('panel');
+    t.win.Agents.injectLayerEmployee(panel, { id: 'rent-roll', title: 'Rent Roll', employee: { name: 'Reed', role: 'Portfolio lead', avatar: 'R' } });
+    const dock = (panel.kids || []).pop();
+    dock.querySelector('.einput input').value = 'note the late fee policy';
+    await dock.querySelector('.einput button').onclick();
+    eq(t.rec.events, ['tcc:approvals-changed'], 'a tile chat does too');
+    const n = makeWorld({ historyDelay: 0, reply: { answer: 'Nothing to draft.', proposals: [] } });
+    n.win.Agents.openGlobal();
+    await globalSend(n, 'what is due?');
+    eq(n.rec.events, [], 'no proposals: no event');
+  }
+
+  section('10. W3-INT fix RC-7: a usage-cap refusal does not get the "ask something narrower" note');
+  {
+    const cap = makeWorld({ historyDelay: 0, reply: { answer: 'This account has reached its AI usage limit. Try again after the limit resets.', truncated: true, truncation_reason: 'usage_cap' } });
+    cap.win.Agents.openGlobal();
+    await globalSend(cap, 'hello');
+    const replies = (w) => Object.keys(w.els).filter((k) => /^gpend-/.test(k)).map((k) => w.els[k].innerHTML).join('\n');
+    const ch = replies(cap);
+    ok(/reached its AI usage limit/.test(ch), 'the server\'s own answer is shown');
+    ok(!/ask something narrower/.test(ch), 'and no per-request budget note: ' + ch.slice(-200));
+    const bud = makeWorld({ historyDelay: 0, reply: { answer: 'Partial answer.', truncated: true, truncation_reason: 'cost_cap' } });
+    bud.win.Agents.openGlobal();
+    await globalSend(bud, 'hello');
+    ok(/ask something narrower/.test(replies(bud)), 'a per-request budget stop keeps the note');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

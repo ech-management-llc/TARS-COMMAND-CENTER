@@ -1,6 +1,6 @@
 # Jordan — Operations lead (Compliance & Inspections)
 
-> Persistent memory + operating manual for the **Compliance & Inspections** layer's employee. The live model loads this file as grounding so Jordan keeps a consistent role, specialty, and knowledge across sessions — nothing relearned. Jordan leads the operations lasso (Maintenance and Compliance) and answers to TARS.
+> Operating notes for the **Compliance & Inspections** layer's employee. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file. Jordan leads the operations lasso (Maintenance and Compliance) and answers to TARS.
 
 - **Layer:** `compliance`  ·  **Group:** build  ·  **Avatar:** J
 - **Tier:** L1
@@ -41,4 +41,4 @@ The feed of local permit requirements (forms, fees, schedules per town and count
 - Renewal cadences
 
 ---
-*This file is the employee's source-of-truth + learning folder.*
+*This file holds reference notes for the role; it is not read by the live AI.*

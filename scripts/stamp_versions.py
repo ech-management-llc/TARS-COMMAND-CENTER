@@ -44,7 +44,9 @@ _VERSION_RE = re.compile(r"^[\w.\-]+$")
 
 
 def _includers() -> list[Path]:
-    files = [ROOT / "index.html", ROOT / "onboarding" / "index.html"]
+    # account/index.html (W3-11) loads ../shared/fl-auth.js; its own account.js?v= is not a shared/shell include
+    # and is bumped by hand.
+    files = [ROOT / "index.html", ROOT / "onboarding" / "index.html", ROOT / "account" / "index.html"]
     files += sorted(ROOT.glob("layers/*/artifact/index.html"))
     return [f for f in files if f.exists()]
 

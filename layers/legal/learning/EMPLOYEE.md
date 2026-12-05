@@ -1,6 +1,6 @@
 # Dean — Legal lead · matters, contracts & closings
 
-> Persistent memory + operating manual for the **Legal** layer's employee. Dean leads the Legal lasso and answers to TARS. The live model loads this file as grounding so Dean keeps a consistent role, specialty, and knowledge across sessions — nothing relearned.
+> Operating notes for the **Legal** layer's employee. Dean leads the Legal lasso and answers to TARS. Reference notes for people and builders. The live AI's voice and tools come from the agent registry in the API (agent/employees.py and agent/persona.py), not from this file.
 
 - **Layer:** `legal`  ·  **Group:** legal  ·  **Avatar:** D
 - **Tier:** L2

@@ -176,11 +176,11 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261205a"></script>
-<script src="../../../shared/fl-api.js?v=20261205a"></script>
-<script src="../../../shared/fl-state.js?v=20261205a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261205a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261205a"></script>
+<script src="../../../shared/fl-auth.js?v=20261205b"></script>
+<script src="../../../shared/fl-api.js?v=20261205b"></script>
+<script src="../../../shared/fl-state.js?v=20261205b"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261205b"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261205b"></script>
 <script>
   var BUYBOX_KEY='fl_buybox_v1', PIPE_KEY='fl_deal_pipeline_v1';
   var PENDING=null;   // the carry of a property whose save was refused (for "open without saving")
@@ -377,7 +377,7 @@
   window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261205a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>FLSettings.mount({tileId:'deal-finder'});</script>
 </body>
 </html>
