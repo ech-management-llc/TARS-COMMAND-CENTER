@@ -591,6 +591,30 @@
   .cta-decider:hover { filter:brightness(1.05); }
   .cta-decider .sub { display:block; font-size:11px; font-weight:600; opacity:0.85; margin-top:2px; }
 
+  /* ── Saved to your deals + the server's saved verdict (W2-07) ── */
+  .save-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 16px; margin-bottom:24px; box-shadow:var(--shadow-sm); }
+  .save-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .save-msg { flex:1; min-width:200px; font-size:13px; color:var(--text-dim); line-height:1.45; }
+  .save-msg.ok { color:var(--green); }
+  .save-msg.err { color:var(--red); }
+  .save-btn { background:var(--green); color:#062b1d; border:none; border-radius:999px; padding:8px 16px; font-size:13px; font-weight:800; font-family:inherit; cursor:pointer; }
+  .save-btn:disabled { opacity:0.6; cursor:default; }
+  .save-note { font-size:12px; color:var(--blue); margin-top:8px; line-height:1.45; }
+  .record { border-top:1px solid var(--border); margin-top:12px; padding-top:10px; }
+  .record-head { font-size:10px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-dim); }
+  .record-head .sl-note { font-weight:600; letter-spacing:0; text-transform:none; color:var(--text-faint); }
+  .record-title { font-size:16px; font-weight:800; margin:4px 0 6px; }
+  .record-title.good { color:var(--green); } .record-title.marginal { color:var(--yellow); } .record-title.skip { color:var(--red); }
+  .record-gate { display:flex; gap:8px; font-size:12px; padding:3px 0; color:var(--text); }
+  .record-gate .rg-label { flex:1; }
+  .record-gate .rg-status.green { color:var(--green); } .record-gate .rg-status.yellow { color:var(--yellow); }
+  .record-gate .rg-status.red { color:var(--red); } .record-gate .rg-status.gray { color:var(--text-faint); }
+  .record-why { font-size:11px; color:var(--text-faint); padding:0 0 4px; }
+  .record-note { font-size:11.5px; color:var(--text-dim); margin-top:6px; line-height:1.45; }
+  .in-text { width:100%; background:var(--surface-2); border:1px solid var(--border-strong); color:var(--text); border-radius:var(--radius-sm); padding:8px 10px; font-size:13px; font-family:inherit; }
+  .in-text:focus { outline:none; border-color:var(--green); }
+  .reno-use { margin-left:8px; font-size:11px; font-weight:700; color:#14532d; background:#bbf7d0; border:1px solid #16a34a; border-radius:999px; padding:2px 10px; cursor:pointer; font-family:inherit; }
+
   @media (min-width: 600px) {
     .wrap { max-width: 720px; padding: 24px 24px 80px; }
   }
@@ -612,9 +636,10 @@
 
   <!-- RENO BUDGET INPUT — carried from Build & Renovate (the first real data carry in the funnel) -->
   <div id="reno-carry" style="display:none;background:#ecfdf5;border:1.5px solid #16a34a;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12.5px;color:#14532d">
-    <b>🏗️ RENO BUDGET — carried from Build &amp; Renovate:</b> <span id="reno-carry-txt"></span>
+    <b>🏗️ RENO BUDGET — from Build &amp; Renovate:</b> <span id="reno-carry-txt"></span>
+    <button type="button" class="reno-use" id="reno-use" style="display:none">Use this estimate</button>
     <button type="button" onclick="flOpen('build-renovate')" style="margin-left:8px;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3b82f6;background:transparent;border:1px solid #cbd5e0;border-radius:999px;padding:2px 10px;cursor:pointer">Build &amp; Renovate ↗</button>
-    <div style="font-size:10.5px;color:#15803d;margin-top:3px">Real data carry (shared estimate record) — loaded as the rehab input below. AI/scrape-assisted estimate; verify before committing.</div>
+    <div style="font-size:10.5px;color:#15803d;margin-top:3px" id="reno-carry-note">Your own renovation estimate for this property. Check it before you commit.</div>
   </div>
 
   <!-- HEADER -->
@@ -629,6 +654,9 @@
     <div class="property-address" id="ana-addr">New deal</div>
     <div class="property-meta" id="ana-meta">Enter the numbers below, or carry a property in from the Deal Finder.</div>
   </div>
+
+  <!-- TILE SETTINGS — the employee front door (TD-097), filled by shared/fl-tile-settings.js -->
+  <div id="ana-setbar"></div>
 
   <!-- STEPPER — make the funnel + next step obvious (novice navigation) -->
   <div class="stepper">
@@ -645,11 +673,30 @@
     <div class="verdict-body" id="ana-verdict-body"></div>
   </div>
 
+  <!-- SAVED TO YOUR DEALS — an explicit save (TD-155), then the server's own verdict on what is saved -->
+  <div class="save-card" id="ana-save">
+    <div class="save-row">
+      <span class="save-msg" id="ana-save-msg"></span>
+      <button type="button" class="save-btn" id="ana-save-btn" style="display:none">Save this deal</button>
+    </div>
+    <div class="save-note" id="ana-save-note" style="display:none"></div>
+    <div class="record" id="ana-record" style="display:none">
+      <div class="record-head">Saved verdict <span class="sl-note">— the server's check of the numbers saved on this deal</span></div>
+      <div class="record-title" id="ana-record-title"></div>
+      <div id="ana-record-gates"></div>
+      <div class="record-note" id="ana-record-note"></div>
+    </div>
+  </div>
+
   <!-- INPUTS / ASSUMPTIONS -->
   <div class="section-label">Deal Inputs &amp; Assumptions <span class="sl-note">— editable; everything recomputes live</span></div>
   <div class="inputs-card">
     <div class="in-group">The deal</div>
     <div class="in-grid">
+      <div class="in-field full">
+        <span class="in-lab">Property address</span>
+        <span class="in-wrap"><input class="in-text" type="text" autocomplete="off" data-key="address" placeholder="Street address"></span>
+      </div>
       <div class="in-field">
         <span class="in-lab">Purchase price</span>
         <span class="in-wrap"><span class="in-pre">$</span><input class="in-num has-pre" inputmode="numeric" data-key="price" data-num="1"></span>
@@ -818,7 +865,7 @@
   <!-- LOAD INTO DECIDER — next step made obvious (UX #5/#6) -->
   <button type="button" class="cta-decider" onclick="loadIntoDecider()">
     Load this deal into the Decider →
-    <span class="sub">Your numbers save automatically — this opens step 3 (the go/no-go call)</span>
+    <span class="sub">Save the deal above to keep it in your deals — this opens step 3 (the go/no-go call)</span>
   </button>
 
   <!-- PORTFOLIO BENCHMARK -->
@@ -904,6 +951,11 @@
 <script src="../../../shared/fl-auth.js?v=20261204a"></script>
 <script src="../../../shared/fl-api.js?v=20261204a"></script>
 <script src="../../../shared/fl-state.js?v=20261204a"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261204a"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261204a"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261204a"></script>
+<script src="../../../shared/fl-api-reno.js?v=20261204a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261204a"></script>
 <script>
   // ── globals called from inline handlers ──
   function setMode(mode) {
@@ -922,9 +974,29 @@
   // ── Deal Analyzer engine ──
   (function(){
     var AKEY='fl_analyzer_assumptions_v1', PIPE='fl_deal_pipeline_v1', RENO='fl_reno_estimate_v1';
-    var DEAL_ID=null;  // server deal id carried from the Finder (set when signed in)
+    var UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    // The saved deal this page works on. Nothing is created on the server until the person presses
+    // "Save this deal" (TD-155); a deal opened by its id (?deal=, or "open this deal" left by another tile) is
+    // filled in from its own saved numbers and changes nothing until the person types.
+    var DEAL_ID=null;  // the deal's id
+    var DEAL=null;     // the deal row as the server last answered it
     var DIRTY=false;   // user typed this session — never let async hydration clobber their input
-    var CREATING=false; // direct-entry deal creation fired (once per session)
+    var OPENING=false; // a saved deal is being opened: the boxes are read-only until it answers
+    var SAVING=false;  // a "Save this deal" create is out
+    var LAST_SENT='';  // the last numbers sent to the deal (nothing is resent unchanged)
+    var SAVE_MSG='', SAVE_CLS='';   // the save line's words, when something just happened
+    var RESTORE_NOTE='';            // what an opened deal did not have saved
+    // Figures another tile (the Deal Decider) changed on the deal that cannot be worked back into the boxes:
+    // {opexMonthly, debtMonthly, loan} -> the saved number. Each is kept as saved (shown and sent unchanged)
+    // until the person changes a box that feeds it; see dropHeld.
+    var HELD={};
+    var HELD_FEEDS={ opexMonthly:['price','rent','taxPct','ins','mgmt','maint','capex'],
+                     debtMonthly:['price','downPct','rate','term'], loan:['price','downPct'] };
+    var HELD_WORDS={ opexMonthly:'operating costs', debtMonthly:'debt payment', loan:'loan amount' };
+    var RECORD=null, RECORD_ERR='', RSEQ=0;   // the server's verdict (GET /api/deals/{id}/underwrite)
+    var RENO_OFFER=null;            // a renovation estimate for this property: {key,total,label,property,basis}
+    var RENO_KEY_USED='';           // the estimate the rehab box now holds (so a later load can refresh it)
+    var RSEQ_RENO=0;
     // server-first read (Part B) with a stale-cache fallback to the legacy LS copy
     function stateLoad(key, lsKey){
       return (window.FLState ? FLState.load(key, lsKey)
@@ -932,17 +1004,28 @@
     }
     // Starting defaults: no price and no rent until the person enters them (no made-up deal, no
     // guessed rent). The cost assumptions are editable starting points; 50% down lands on the LTV target.
-    var DEF={ price:null, rehab:0, closingPct:3, market:null, replacement:null,
+    var DEF={ price:null, rehab:null, closingPct:3, market:null, replacement:null,
               rent:null, units:1, beds:'', baths:'', sqft:'',
               downPct:50, rate:7, term:30,
               taxPct:2, ins:1400, vac:5, mgmt:8, maint:8, capex:5,
               address:'', source:'', schema:2 };
     var NUMKEYS=['price','rehab','closingPct','market','replacement','rent','units','beds','baths','sqft','downPct','rate','term','taxPct','ins','vac','mgmt','maint','capex'];
     var S=load();
+    // The analysis this page published last time (it names the deal it was saved to). Read before the first
+    // render, which publishes again (see lastSavedDeal).
+    var LAST_PUBLISHED=(function(){
+      try{
+        if(window.FLState && FLState.local) return FLState.local('fl_deal_analysis_v1');
+        return JSON.parse(localStorage.getItem('fl_deal_analysis_v1'));
+      }catch(e){ return null; }
+    })();
 
-    // The benchmark compares against the signed-in account's OWN properties (GET /api/properties).
-    // Nothing is hard-coded: a new account sees an empty start. state: loading | signedout | error | ok
+    // The benchmark compares against the signed-in account's OWN properties (GET /api/properties), with the
+    // rent each one collects from the rent roll (GET /api/rent-roll). Nothing is hard-coded: a new account sees
+    // an empty start. state: loading | signedout | error | ok. RENT: {<property id>: {doors, occupied, rent,
+    // hidden}} (flPortfolio.util.rentByProperty), or null when the rent roll did not answer.
     var PROPS={ state:'loading', list:[] };
+    var RENT=null;
 
     // An earlier build saved a made-up $95,000 price (and, with the rent blank, a rent guessed at
     // 1.3% of it: $1,235) for everyone who opened the tile. A saved copy from before this build
@@ -979,7 +1062,10 @@
     function M(ov){ var o={}; for(var k in S){ o[k]=S[k]; } for(var k2 in ov){ o[k2]=ov[k2]; } return o; }
 
     // ── core underwriting math ──
+    // calc() with no argument is this page's own deal: figures held from another tile (HELD) stand in for the
+    // ones the boxes would give. calc(o) for a what-if or a check is the plain math.
     function calc(o){
+      var useHeld=!o;
       o=o||S;
       var price=+o.price||0, rehab=+o.rehab||0, closing=price*((+o.closingPct||0)/100);
       var rent=+o.rent||0, units=Math.max(1, +o.units||1);
@@ -996,6 +1082,12 @@
       else if(r>0 && nM>0){ pi=loan*r/(1-Math.pow(1+r,-nM)); }
       else if(nM>0){ pi=loan/nM; }
       else { pi=0; }
+      var opexMo=opex/12;
+      if(useHeld){
+        if(HELD.opexMonthly!=null){ opexMo=HELD.opexMonthly; opex=opexMo*12; noi=egi-opex; }
+        if(HELD.loan!=null) loan=HELD.loan;
+        if(HELD.debtMonthly!=null) pi=HELD.debtMonthly;
+      }
       var ads=pi*12;
       var cfMo=noi/12-pi, cfYr=noi-ads;
       var cashIn=down+rehab+closing;
@@ -1011,7 +1103,7 @@
       var perDoor = cfMo/units;
       return { price:price, rehab:rehab, closing:closing, rent:rent, units:units, value:value,
                gsi:gsi, egi:egi, noi:noi, allIn:allIn, down:down, loan:loan, pi:pi, ads:ads,
-               cfMo:cfMo, cfYr:cfYr, cashIn:cashIn, coc:coc, cap:cap, dscr:dscr, ltv:ltv, ltvBasis:ltvBasis, perDoor:perDoor, opex:opex };
+               cfMo:cfMo, cfYr:cfYr, cashIn:cashIn, coc:coc, cap:cap, dscr:dscr, ltv:ltv, ltvBasis:ltvBasis, perDoor:perDoor, opex:opex, opexMo:opexMo };
     }
 
     function rate(val, redLt, yelLt){ // higher is better; returns class
@@ -1048,6 +1140,7 @@
       var metaStr=(meta.length?meta.join(' / ')+(line2.length?' · ':''):'')+line2.join(' · ');
       html('ana-meta', metaStr || 'Enter the numbers below, or carry a property in from the Deal Finder.');
       txt('bm-name', S.address ? S.address : 'this deal');
+      renderSave();
 
       // No price or no rent yet: an honest empty state, nothing scored, nothing written to the deal.
       if(!ready()){ renderEmpty(); renderPortfolio(null); clearAnalysis(); return; }
@@ -1180,43 +1273,93 @@
       html('ana-verdict-body', p1+p2+pLtv+p3);
     }
 
-    // Your-own-properties benchmark. Ranks only properties that carry a real monthly cash flow
-    // figure (details.monthly_cash_flow); nothing is invented, and an empty account sees an empty start.
-    // No part of the API or any tile writes that figure yet (rent alone is not cash flow: costs and
-    // the mortgage are not on file per property), so until a source exists the benchmark says the
-    // comparison is not connected instead of telling the person a figure is missing.
+    // Your-own-properties benchmark. Two honest measures, nothing invented:
+    //  1. monthly cash flow, for properties that carry a real figure (details.monthly_cash_flow). No part of
+    //     the API writes that figure yet (costs and the mortgage are not on file per property);
+    //  2. otherwise the gross rent yield — a year of the rent the rent roll says each property collects now
+    //     (let doors only), divided by its purchase price — for properties that have both.
+    // With neither, the benchmark says the comparison is not connected instead of telling the person a figure is
+    // missing; an empty account sees an empty start.
     function propCf(p){
       var d=(p&&p.details)||{}, v=d.monthly_cash_flow;
       return (v===null||v===undefined||v==='')?null:(isFinite(+v)?+v:null);
     }
+    function rentOf(p){ var g=(RENT && p && p.id!=null) ? RENT[String(p.id)] : null; return g || null; }
+    // a year of rent / purchase price, as a percent; null without both
+    function grossYield(rentMonthly, price){
+      return (isFinite(rentMonthly) && rentMonthly>0 && isFinite(price) && price>0) ? (rentMonthly*12/price*100) : null;
+    }
+    function propYield(p){
+      var g=rentOf(p); if(!g || g.hidden || g.rent===null) return null;
+      var y=grossYield(+g.rent, +p.purchase_price);
+      return y===null ? null : { y:y, rent:+g.rent };
+    }
+    function yieldTxt(y){ return (y===null||!isFinite(y)) ? '—' : y.toFixed(1)+'%'; }
     function renderPortfolio(c){
       var st=PROPS.state, msg='';
       if(st==='loading') msg='Loading your properties…';
       else if(st==='signedout') msg='Sign in to compare this deal against your own properties.';
       else if(st==='error') msg='Your properties could not be loaded just now, so there is nothing to compare against. Try again later.';
       else if(!PROPS.list.length) msg='Add your properties to compare. You have none on file yet.';
-      var ranked=[];
-      for(var j=0;j<PROPS.list.length;j++){ var cf=propCf(PROPS.list[j]); if(cf!==null) ranked.push({ n:String(PROPS.list[j].address||'Property'), cf:cf }); }
-      if(!msg && !ranked.length) msg='Cash-flow comparison is not connected yet. You have '+PROPS.list.length+' propert'+(PROPS.list.length===1?'y':'ies')+' on file; this deal will be ranked against them once their monthly cash flow is tracked.';
+      var ranked=[], yields=[];
+      for(var j=0;j<PROPS.list.length;j++){
+        var p=PROPS.list[j], cf=propCf(p), py=propYield(p), name=String(p.address||p.name||'Property');
+        if(cf!==null) ranked.push({ n:name, cf:cf, y:py?py.y:null });
+        if(py) yields.push({ n:name, rent:py.rent, y:py.y });
+      }
+      var mode = ranked.length ? 'cf' : (yields.length ? 'yield' : '');
+      if(!msg && !mode){
+        var n=PROPS.list.length, hidden=false;
+        for(var h=0;h<n;h++){ var g=rentOf(PROPS.list[h]); if(g && g.hidden) hidden=true; }
+        msg='Cash-flow comparison is not connected yet. You have '+n+' propert'+(n===1?'y':'ies')+' on file; this deal will be ranked against them once their monthly cash flow is tracked'+
+            (RENT ? ', or once a property has its purchase price and its rent on the rent roll.' : '.')+
+            (hidden ? ' Rent amounts are hidden for your role, so they cannot be compared.' : '');
+      }
       if(!msg && !c) msg='Enter a price and the rent to see where this deal would rank.';
       if(msg){ html('ana-portfolio',''); html('ana-rank', esc(msg)); return; }
-      ranked.push({ n:'⚠️ '+String(S.address||'This deal')+' (this deal)', cf:c.cfMo, me:true });
-      ranked.sort(function(a,b){ return b.cf-a.cf; });
-      var rows='', rank=0, total=ranked.length;
-      for(var i=0;i<ranked.length;i++){
-        var r=ranked[i]; if(r.me) rank=i+1;
-        rows+='<div class="portfolio-row'+(r.me?' this-property':'')+'"><span class="row-name">'+esc(r.n)+'</span>'+
-              '<span class="row-cf">'+money(r.cf)+'/mo</span><span class="row-cap">—</span></div>';
+      var me=grossYield(c.rent, c.price), list, rows='', rank=0, total, i, r;
+      if(mode==='cf'){
+        list=ranked.slice(); list.push({ n:'⚠️ '+String(S.address||'This deal')+' (this deal)', cf:c.cfMo, y:me, me:true });
+        list.sort(function(a,b){ return b.cf-a.cf; });
+        for(i=0;i<list.length;i++){
+          r=list[i]; if(r.me) rank=i+1;
+          rows+='<div class="portfolio-row'+(r.me?' this-property':'')+'"><span class="row-name">'+esc(r.n)+'</span>'+
+                '<span class="row-cf">'+esc(money(r.cf))+'/mo</span><span class="row-cap">'+esc(yieldTxt(r.y))+'</span></div>';
+        }
+      } else {
+        list=yields.slice(); list.push({ n:'⚠️ '+String(S.address||'This deal')+' (this deal)', rent:c.rent, y:me, me:true });
+        list.sort(function(a,b){ return b.y-a.y; });
+        for(i=0;i<list.length;i++){
+          r=list[i]; if(r.me) rank=i+1;
+          rows+='<div class="portfolio-row'+(r.me?' this-property':'')+'"><span class="row-name">'+esc(r.n)+'</span>'+
+                '<span class="row-cf">'+esc(money(r.rent))+'/mo rent</span><span class="row-cap">'+esc(yieldTxt(r.y))+'</span></div>';
+        }
       }
+      total=list.length;
       html('ana-portfolio', rows);
       var pos=(rank<=Math.ceil(total/3))?'one of your stronger performers':(rank<=Math.ceil(2*total/3))?'middle of the pack':'one of your weaker performers';
-      html('ana-rank', '<b>Rank: '+rank+' of '+total+' by monthly cash flow.</b> On these numbers it would be '+pos+' among the properties that have a cash flow figure.');
+      if(mode==='cf'){
+        html('ana-rank', '<b>Rank: '+rank+' of '+total+' by monthly cash flow.</b> On these numbers it would be '+pos+' among the properties that have a cash flow figure.');
+      } else {
+        html('ana-rank', '<b>Rank: '+rank+' of '+total+' by rent yield</b> (a year of rent ÷ purchase price). On these numbers it would be '+pos+
+          ' among the properties with a purchase price and rent on the rent roll. Cash flow is not compared yet: costs and loan payments are not on file per property.');
+      }
     }
     function loadProps(){
-      if(!(window.flProperties && window.flApi && flApi.authed())){ PROPS={ state:'signedout', list:[] }; render(); return; }
-      flProperties.list().then(function(d){
+      if(!(window.flProperties && window.flApi && flApi.authed())){ PROPS={ state:'signedout', list:[] }; RENT=null; render(); return; }
+      var rr = (window.flPortfolio && typeof flPortfolio.rentRoll==='function')
+        ? Promise.resolve(flPortfolio.rentRoll()).then(function(r){
+            if(!(r && r.ok && r.data && Array.isArray(r.data.rows))) return null;
+            var by=(flPortfolio.util && flPortfolio.util.rentByProperty) ? flPortfolio.util.rentByProperty(r.data.rows) : null;
+            return by || null;
+          }, function(){ return null; })
+        : Promise.resolve(null);
+      Promise.all([Promise.resolve(flProperties.list()), rr]).then(function(out){
+        var d=out[0];
         PROPS = Array.isArray(d) ? { state:'ok', list:d } : { state:'error', list:[] };
+        RENT = out[1];
         render();
+        loadReno();
       });
     }
 
@@ -1242,21 +1385,28 @@
     }
 
     // ── publish a normalized result the Deal Decider ingests ──
+    // analyzer_inputs keeps every box exactly as typed, so a saved deal reopens here with the same numbers
+    // (the derived keys above are what the Decider and the server underwrite read).
+    function inputsCopy(){
+      var o={}; for(var i=0;i<NUMKEYS.length;i++){ var v=S[NUMKEYS[i]]; o[NUMKEYS[i]]=(v===''||v===undefined)?null:v; }
+      return o;
+    }
     function writeAnalysis(c){
       var v=verdictOf(c);
       var rec={
         address:S.address||'', source:S.source||'',
         price:c.price, value:c.value, rehab:c.rehab, closing:c.closing, units:c.units,
         rentMonthly:c.rent, vacPct:(+S.vac||0),
-        opexMonthly:c.opex/12, debtMonthly:c.pi, down:c.down, loan:c.loan, cashIn:c.cashIn,
+        opexMonthly:c.opexMo, debtMonthly:c.pi, down:c.down, loan:c.loan, cashIn:c.cashIn,
         cap:c.cap, cfMo:c.cfMo, perDoor:c.perDoor,
         dscr:isFinite(c.dscr)?c.dscr:null, ltv:c.ltv, coc:isFinite(c.coc)?c.coc:null,
-        verdict:v.kind, deal_id:DEAL_ID, ready:true, at:new Date().toISOString()
+        verdict:v.kind, deal_id:DEAL_ID, ready:true, at:new Date().toISOString(),
+        analyzer_inputs:inputsCopy()
       };
       // Part B: LS immediately + debounced server PUT when signed in; LS-only if the bridge is absent
       if(window.FLState) FLState.save('deal_analysis', 'fl_deal_analysis_v1', rec);
       else { try{ localStorage.setItem('fl_deal_analysis_v1', JSON.stringify(rec)); }catch(e){} }
-      syncAnalysis(rec);  // debounced PATCH to /api/deals when signed in (else no-op)
+      syncAnalysis(rec);  // debounced PATCH to the saved deal, only after the person changes something
     }
     // No price or no rent: the published analysis is replaced by a not-ready marker, so the Deal
     // Decider never loads an earlier deal's numbers (and never patches that earlier deal) while
@@ -1266,24 +1416,336 @@
       if(window.FLState) FLState.save('deal_analysis', 'fl_deal_analysis_v1', rec);
       else { try{ localStorage.setItem('fl_deal_analysis_v1', JSON.stringify(rec)); }catch(e){} }
     }
+
+    // ── the saved deal ──
+    function signedIn(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+    function dealsApi(){ return (window.flDeals && flDeals.createX && flDeals.updateX && flDeals.getX) ? flDeals : null; }
+    function stageWords(code){ return (window.flDeals && flDeals.util) ? flDeals.util.stageLabel(code) : String(code||''); }
+    // A bought or dropped deal is closed: this page shows its numbers but never rewrites them.
+    function closedDeal(){ return !!(DEAL && (DEAL.stage==='won' || DEAL.stage==='dead')); }
+    function setSaveMsg(words, cls){ SAVE_MSG=words||''; SAVE_CLS=cls||''; renderSave(); }
+    // The numbers a PATCH carries: the deal's own saved keys stay (what the Finder or the Decider put there),
+    // this page's keys are written over them. A found deal moves on to Analyzing; a later stage is kept.
+    function patchBody(rec){
+      var prior=(DEAL && DEAL.analysis && typeof DEAL.analysis==='object') ? DEAL.analysis : {};
+      var a={}; var k;
+      for(k in prior){ a[k]=prior[k]; }
+      for(k in rec){ if(k!=='at') a[k]=rec[k]; }
+      var body={ analysis:a, verdict:rec.verdict };
+      if(DEAL && DEAL.stage==='finder') body.stage='analyzer';
+      return body;
+    }
+    function bodyKey(body){ var a={}, k; for(k in body.analysis){ if(k!=='at' && k!=='deal_id') a[k]=body.analysis[k]; } return JSON.stringify([a, body.verdict, body.stage||'']); }
     var _syncT=null;
     function syncAnalysis(rec){
-      if(!(window.flDeals && window.flApi && flApi.authed())) return;
-      if(!DEAL_ID && !(DIRTY && rec.address && String(rec.address).trim())) return; // no carried deal + nothing user-entered -> nothing to persist
+      var api=dealsApi();
+      if(!api || !signedIn() || !DEAL_ID || !DEAL || !DIRTY || closedDeal()) return;
+      var body=patchBody(rec), key=bodyKey(body);
+      if(key===LAST_SENT) return;
       if(_syncT) clearTimeout(_syncT);
+      var id=DEAL_ID;
       _syncT=setTimeout(function(){
-        if(DEAL_ID){
-          flDeals.update(DEAL_ID, {analysis:rec, verdict:rec.verdict, stage:'analyzer'});
-        } else if(!CREATING){
-          // direct-entry deal (no Finder carry): create the server record once, then the debounced update sync applies
-          CREATING=true;
-          flDeals.create({address:String(rec.address).trim(), source:'analyzer', stage:'analyzer', buy_box:null})
-            .then(function(deal){
-              if(deal && deal.id){ DEAL_ID=deal.id; flDeals.update(DEAL_ID, {analysis:rec, verdict:rec.verdict, stage:'analyzer'}); }
-              else { CREATING=false; } // create failed -> allow a later retry
-            });
-        }
+        _syncT=null;
+        if(id!==DEAL_ID) return;
+        LAST_SENT=key;
+        setSaveMsg('Saving your numbers to the deal…', '');
+        api.updateX(id, body).then(function(r){
+          if(id!==DEAL_ID) return;
+          if(r && r.ok && r.data && r.data.id){
+            DEAL=r.data;
+            setSaveMsg('Saved to your deals. Your latest numbers are on the deal.', 'ok');
+            refreshRecord();
+            return;
+          }
+          LAST_SENT='';
+          setSaveMsg('Your latest numbers were not saved to the deal. '+flDeals.message(r, 'save'), 'err');
+        });
       }, 1200);
+    }
+    function setUrlDeal(id){
+      try{
+        if(!(window.history && history.replaceState && window.location)) return;
+        var base=window.location.pathname||'';
+        history.replaceState(null, '', id ? base+'?deal='+encodeURIComponent(id) : base);
+      }catch(e){}
+    }
+    // Work on a saved deal from now on (just saved here, opened by id, or named by the Finder's carry).
+    function adoptDeal(row){
+      DEAL=row; DEAL_ID=String(row.id); RECORD=null; RECORD_ERR='';
+      setUrlDeal(DEAL_ID);
+      if(ready()){ var c=calc(); LAST_SENT=bodyKey(patchBody(analysisRecFor(c))); }
+      renderSave();
+      refreshRecord();
+    }
+    function analysisRecFor(c){
+      var v=verdictOf(c);
+      return { address:S.address||'', source:S.source||'', price:c.price, value:c.value, rehab:c.rehab, closing:c.closing,
+        units:c.units, rentMonthly:c.rent, vacPct:(+S.vac||0), opexMonthly:c.opexMo, debtMonthly:c.pi, down:c.down,
+        loan:c.loan, cashIn:c.cashIn, cap:c.cap, cfMo:c.cfMo, perDoor:c.perDoor, dscr:isFinite(c.dscr)?c.dscr:null,
+        ltv:c.ltv, coc:isFinite(c.coc)?c.coc:null, verdict:v.kind, deal_id:DEAL_ID, ready:true, analyzer_inputs:inputsCopy() };
+    }
+    function detachDeal(){
+      if(_syncT){ clearTimeout(_syncT); _syncT=null; }
+      DEAL=null; DEAL_ID=null; RECORD=null; RECORD_ERR=''; LAST_SENT=''; RSEQ++;
+      setUrlDeal(null);
+      renderSave();
+    }
+    // "Save this deal": the one place a deal is created from this page (TD-155).
+    function saveDeal(){
+      var api=dealsApi();
+      if(SAVING || DEAL_ID || !api) return;
+      if(!signedIn()){ setSaveMsg('You are signed out. Sign in, then save the deal to your account.', 'err'); return; }
+      var addr=String(S.address||'').trim();
+      if(!addr){ setSaveMsg('Enter the property address first, so the deal has a name in your deals.', 'err'); return; }
+      var body={ address:addr, source:S.source||'analyzer', stage:'analyzer' };
+      if(ready()){ var c=calc(), rec=analysisRecFor(c); delete rec.deal_id; body.analysis=rec; body.verdict=rec.verdict; }
+      else { body.analysis={ address:addr, entered_in:'analyzer', analyzer_inputs:inputsCopy() }; }
+      SAVING=true;
+      setSaveMsg('Saving to your deals…', '');
+      api.createX(body).then(function(r){
+        SAVING=false;
+        if(r && r.ok && r.data && r.data.id){
+          adoptDeal(r.data);
+          setSaveMsg('Saved to your deals. Changes you make here now save to it.', 'ok');
+          render();
+          return;
+        }
+        setSaveMsg('Not saved to your account. '+flDeals.message(r, 'create'), 'err');
+      });
+    }
+    // The plain words for the figures kept from another tile, and what releases each one.
+    function heldWords(){
+      var LABEL={ price:'price', rent:'rent', taxPct:'tax', ins:'insurance', mgmt:'management', maint:'upkeep', capex:'capex',
+                  downPct:'down payment', rate:'loan rate', term:'loan term' };
+      var parts=[];
+      for(var k in HELD_FEEDS){
+        if(HELD[k]==null) continue;
+        var boxes=HELD_FEEDS[k].map(function(b){ return LABEL[b]; });
+        var last=boxes.pop();
+        parts.push('The '+HELD_WORDS[k]+' ('+money(HELD[k])+') was changed in another tile and is kept as saved until you change the '+boxes.join(', ')+' or '+last+'.');
+      }
+      return parts.join(' ');
+    }
+    // A box the person changed releases every held figure it feeds: from then on that figure is worked out here.
+    function dropHeld(box){
+      var gone=false;
+      for(var k in HELD_FEEDS){ if(HELD[k]!=null && HELD_FEEDS[k].indexOf(box)>=0){ delete HELD[k]; gone=true; } }
+      if(gone) renderSave();
+    }
+    function renderSave(){
+      var msgEl=document.getElementById('ana-save-msg'), btn=document.getElementById('ana-save-btn');
+      var note=document.getElementById('ana-save-note');
+      if(!msgEl) return;
+      var words=SAVE_MSG, cls=SAVE_CLS, showBtn=false;
+      if(!words){
+        if(DEAL_ID && closedDeal()){
+          words='This deal is marked '+stageWords(DEAL.stage)+', so changes here are not saved to it. Open it in the Deal Decider to change it.';
+        } else if(DEAL_ID){
+          words='Working on your saved deal'+(DEAL && DEAL.address ? ': '+DEAL.address : '')+(DEAL && DEAL.stage ? ' ('+stageWords(DEAL.stage)+')' : '')+'. Changes you make here save to it.';
+        } else if(!signedIn()){
+          words='You are signed out. These numbers stay on this device only. Sign in to save this deal to your account.';
+        } else if(dealsApi()){
+          words='Not saved to your deals yet. Your numbers stay on this device until you save the deal.';
+        }
+      }
+      showBtn = !DEAL_ID && signedIn() && !!dealsApi();
+      msgEl.textContent=words;
+      msgEl.className='save-msg'+(cls?' '+cls:'');
+      if(btn){ btn.style.display=showBtn?'':'none'; btn.disabled=!!SAVING; }
+      if(note){ var nw=(RESTORE_NOTE+' '+heldWords()).trim(); note.textContent=nw; note.style.display=nw?'':'none'; }
+    }
+
+    // ── the server's verdict on what is saved (GET /api/deals/{id}/underwrite) ──
+    function refreshRecord(){
+      if(!(DEAL_ID && window.flDeals && flDeals.underwrite)){ RECORD=null; renderRecord(); return; }
+      var id=DEAL_ID, my=++RSEQ;
+      flDeals.underwrite(id).then(function(r){
+        if(my!==RSEQ || id!==DEAL_ID) return;
+        if(r && r.ok && r.data){ RECORD=r.data; RECORD_ERR=''; }
+        else { RECORD=null; RECORD_ERR=flDeals.message(r, 'underwrite'); }
+        renderRecord();
+      });
+    }
+    function renderRecord(){
+      var box=document.getElementById('ana-record');
+      if(!box) return;
+      if(!DEAL_ID){ box.style.display='none'; return; }
+      box.style.display='';
+      var util=(window.flDeals && flDeals.util) || null;
+      var rec=(RECORD && util) ? util.readRecord(RECORD) : null;
+      var title=document.getElementById('ana-record-title');
+      if(!rec){
+        title.className='record-title';
+        title.textContent = RECORD_ERR ? 'The saved verdict could not be loaded. '+RECORD_ERR : 'Loading the saved verdict…';
+        html('ana-record-gates',''); txt('ana-record-note','');
+        return;
+      }
+      title.className='record-title'+(rec.verdict?' '+rec.verdict:'');
+      title.textContent=rec.verdictWords;
+      html('ana-record-gates', rec.gates.map(function(g){
+        return '<div class="record-gate"><span class="rg-label">'+esc(g.label)+'</span><span>'+esc(g.valueText)+'</span>'+
+               '<span class="rg-status '+esc(g.cls)+'">'+esc(g.statusWords)+'</span></div>'+
+               (g.why ? '<div class="record-why">'+esc(g.why)+'</div>' : '');
+      }).join(''));
+      var note=util.bandsWords(RECORD.bands, { dscrRedBelow:1.25 });
+      if(rec.ltvBasis==='price') note+=' Loan to value is figured on the purchase price, because no market value is saved on the deal.';
+      note+=' The live numbers above score the gates against your covenant lines; the saved verdict holds the deal to the acquisition target, so the two can read differently.';
+      txt('ana-record-note', note.trim());
+    }
+
+    // ── open a saved deal by its id ──
+    function pos(v){ var n=Number(v); return (v===null||v===undefined||v===''||!isFinite(n)||n<=0)?null:n; }
+    function fin(v){ var n=Number(v); return (v===null||v===undefined||v===''||!isFinite(n))?null:n; }
+    function round2(n){ return Math.round(n*100)/100; }
+    // analyzer_inputs is only as fresh as this page's last save: another tile (the Deal Decider) can change the
+    // deal's saved keys and leave it behind. Each saved key is checked against what those inputs would write
+    // (money within a dollar's rounding); a saved key that is missing tells nothing. Returns the keys that differ.
+    function staleInputs(a, inp){
+      var price=+inp.price||0, out=[];
+      function mon(key, want){ var have=fin(a[key]); if(have!==null && Math.abs(have-want)>0.5) out.push(key); }
+      function exact(key, want){ var have=fin(a[key]); if(have!==null && Math.abs(have-want)>0.001) out.push(key); }
+      mon('price', price);
+      mon('rentMonthly', +inp.rent||0);
+      mon('rehab', +inp.rehab||0);
+      mon('value', +inp.market||0);
+      mon('closing', price*((+inp.closingPct||0)/100));
+      mon('down', price*((+inp.downPct||0)/100));
+      exact('units', Math.max(1, +inp.units||1));
+      exact('vacPct', +inp.vac||0);
+      // the figures worked out from the boxes (what this page would have written from these inputs)
+      var o={}, k; for(k in DEF){ o[k]=DEF[k]; }
+      for(k in inp){ if(Object.prototype.hasOwnProperty.call(inp,k) && inp[k]!==null && inp[k]!=='') o[k]=inp[k]; }
+      var c=calc(o);
+      mon('opexMonthly', c.opex/12);
+      mon('debtMonthly', c.pi);
+      mon('loan', c.loan);
+      return out;
+    }
+    // The deal's saved numbers -> the boxes. A deal saved by this page carries analyzer_inputs (every box as
+    // typed), used as long as the deal's saved keys still agree with it. A saved key that another tile changed
+    // since wins: that figure is worked back from the saved key and the page says so; the assumptions that cannot
+    // be worked back (loan rate and term, tax, insurance, management, upkeep, capex) stay as typed here. A deal
+    // with no analyzer_inputs is worked back from the saved keys, the starting assumptions stand for the rest, and
+    // the page says which.
+    function fillFromDeal(row){
+      var a=(row.analysis && typeof row.analysis==='object') ? row.analysis : {};
+      var bb=(row.buy_box && typeof row.buy_box==='object') ? row.buy_box : {};
+      var o={}, k;
+      for(k in DEF){ o[k]=DEF[k]; }
+      var inp=(a.analyzer_inputs && typeof a.analyzer_inputs==='object') ? a.analyzer_inputs : null;
+      RESTORE_NOTE=''; HELD={};
+      var changed = inp ? staleInputs(a, inp) : [];
+      if(inp){
+        for(var i=0;i<NUMKEYS.length;i++){
+          k=NUMKEYS[i];
+          if(Object.prototype.hasOwnProperty.call(inp,k)){ var v=inp[k]; o[k]=(v===null||v===''||isFinite(Number(v)))?(v===''?null:v):o[k]; }
+        }
+      }
+      if(inp){
+        for(k in HELD_FEEDS){ if(changed.indexOf(k)>=0) HELD[k]=fin(a[k]); }
+        changed=changed.filter(function(x){ return !HELD_FEEDS[x]; });
+      }
+      if(inp && changed.length){
+        // the changed figures from the saved keys; with a changed price the cost and down-payment shares are
+        // worked back from the saved dollar amounts, so the deal's closing cost and down payment stay as saved
+        if(changed.indexOf('price')>=0 && pos(a.price)!==null) o.price=pos(a.price);
+        if(changed.indexOf('rentMonthly')>=0) o.rent=fin(a.rentMonthly);
+        if(changed.indexOf('rehab')>=0) o.rehab=fin(a.rehab);
+        if(changed.indexOf('value')>=0) o.market=pos(a.value);
+        if(changed.indexOf('units')>=0 && pos(a.units)!==null) o.units=pos(a.units);
+        if(changed.indexOf('vacPct')>=0) o.vac=fin(a.vacPct);
+        var p2=pos(o.price), priceMoved=changed.indexOf('price')>=0;
+        if(p2!==null && fin(a.closing)!==null && (priceMoved || changed.indexOf('closing')>=0)) o.closingPct=round2(fin(a.closing)/p2*100);
+        if(p2!==null && fin(a.down)!==null && (priceMoved || changed.indexOf('down')>=0)) o.downPct=round2(fin(a.down)/p2*100);
+        RESTORE_NOTE='Some of this deal’s numbers were changed in another tile since they were saved here, so the changed figures are shown. Your loan rate, loan term and cost percentages are as you last saved them here.';
+      } else if(!inp){
+        var price=pos(a.price)!==null ? pos(a.price) : pos(bb.price);
+        o.price=price; o.rent=pos(a.rentMonthly);
+        if(pos(a.units)!==null) o.units=pos(a.units);
+        if(fin(a.rehab)!==null) o.rehab=fin(a.rehab);
+        if(pos(a.value)!==null) o.market=pos(a.value);
+        if(fin(a.vacPct)!==null) o.vac=fin(a.vacPct);
+        if(price!==null && fin(a.closing)!==null) o.closingPct=round2(fin(a.closing)/price*100);
+        if(price!==null && fin(a.down)!==null) o.downPct=round2(fin(a.down)/price*100);
+        ['beds','baths','sqft'].forEach(function(f){ if(pos(a[f])!==null) o[f]=pos(a[f]); });
+        if(o.price!==null || o.rent!==null){
+          RESTORE_NOTE='This deal was saved without the loan rate, the loan term and the cost percentages, so the starting assumptions are shown for those. Check them before you rely on the numbers.';
+        }
+      }
+      o.address=String(row.address||a.address||'');
+      o.source=String(row.source||a.source||'');
+      o.schema=DEF.schema;
+      S=o;
+    }
+    // The boxes are read-only while a deal opens, so nothing typed then is overwritten by the deal's numbers.
+    function lockBoxes(on){
+      OPENING=!!on;
+      var els=document.querySelectorAll('[data-key]');
+      for(var i=0;i<els.length;i++){
+        els[i].readOnly=OPENING;
+        if(OPENING) els[i].setAttribute('readonly',''); else els[i].removeAttribute('readonly');
+      }
+    }
+    // quiet: re-attaching the deal this page last saved (see boot); a deal that is gone then just leaves the draft.
+    function loadDeal(id, quiet){
+      var api=dealsApi();
+      if(!api) return Promise.resolve();
+      if(!signedIn()){ if(!quiet) setSaveMsg('Sign in to open this deal.', 'err'); return Promise.resolve(); }
+      DEAL_ID=String(id); DEAL=null;
+      setSaveMsg('Opening the deal…', '');
+      lockBoxes(true);
+      return api.getX(id).then(function(r){
+        if(DEAL_ID!==String(id)) return;
+        lockBoxes(false);
+        if(r && r.ok && r.data && r.data.id){
+          fillFromDeal(r.data);
+          DIRTY=false;
+          save(); syncInputs();
+          SAVE_MSG=''; SAVE_CLS='';
+          adoptDeal(r.data);
+          render();
+          return;
+        }
+        var words=flDeals.message(r, 'load');
+        if(r && (r.status===404 || r.status===403 || r.status===422)){ detachDeal(); setSaveMsg(quiet ? '' : words, quiet ? '' : 'err'); return; }
+        // no answer: the page stays tied to the deal (so it cannot be saved a second time) and changes nothing
+        setSaveMsg(words+' The deal was not opened; reload the page to try again.', 'err');
+      });
+    }
+    // The Finder's carry names a deal (older carries): work on it, keeping the carried numbers on screen.
+    function attachDeal(id){
+      var api=dealsApi();
+      if(!api || !signedIn() || !id) return;
+      DEAL_ID=String(id); DEAL=null; renderSave();
+      api.getX(id).then(function(r){
+        if(DEAL_ID!==String(id)) return;
+        if(r && r.ok && r.data && r.data.id){ adoptDeal(r.data); return; }
+        var words=flDeals.message(r, 'load');
+        detachDeal();
+        setSaveMsg(words+' What is on this page is not tied to a deal now.', 'err');
+      });
+    }
+    // The deal this page was asked to open: ?deal=<id> first, else a request another tile left (read once).
+    function requestedDeal(){
+      var q=null;
+      try{ q=new URLSearchParams(window.location.search).get('deal'); }catch(e){}
+      var carried=(window.FLDealsList && FLDealsList.takeOpen) ? FLDealsList.takeOpen('deal-analyzer') : null;
+      if(q!==null && q!=='') return UUID_RE.test(q) ? { id:q } : { bad:true };
+      return (carried && UUID_RE.test(carried)) ? { id:carried } : {};
+    }
+
+    // The deal id the published analysis (fl_deal_analysis_v1) names, when it is for the property in the draft:
+    // this device's copy as it was before the first render, else the account's copy.
+    function lastSavedDeal(){
+      if(!dealsApi() || !signedIn()) return Promise.resolve(null);
+      function pick(v){
+        if(!v || typeof v!=='object') return null;
+        var id=String(v.deal_id||''), addr=normAddr(S.address);
+        return (UUID_RE.test(id) && addr && normAddr(v.address)===addr) ? id : null;
+      }
+      if(LAST_PUBLISHED && typeof LAST_PUBLISHED==='object') return Promise.resolve(pick(LAST_PUBLISHED));
+      if(!window.FLState) return Promise.resolve(null);
+      return stateLoad('deal_analysis', 'fl_deal_analysis_v1').then(function(r){ return pick(r ? r.value : null); }, function(){ return null; });
     }
 
     // ── inputs ──
@@ -1298,26 +1760,42 @@
       var els=document.querySelectorAll('[data-key]');
       for(var i=0;i<els.length;i++){
         els[i].addEventListener('input', function(e){
+          if(OPENING){ syncInputs(); return; }   // read-only while a deal opens
           var k=e.target.getAttribute('data-key');
           var isNum=e.target.getAttribute('data-num');
           S[k]= isNum ? num(e.target.value) : e.target.value;
+          if(k==='rehab') RENO_KEY_USED='';
+          dropHeld(k);
           DIRTY=true;
+          if(SAVE_CLS!=='err' || !DEAL_ID) { SAVE_MSG=''; SAVE_CLS=''; }
           save(); render();
+          if(k==='address') loadRenoSoon();
         });
       }
       var rb=document.getElementById('ana-reset');
       if(rb) rb.addEventListener('click', function(){
+        if(OPENING) return;
         var addr=S.address, src=S.source; // keep the carried property identity
         S={}; for(var k in DEF){ S[k]=DEF[k]; }
         S.address=addr; S.source=src;
-        save(); syncInputs(); render();
+        RENO_KEY_USED='';
+        HELD={};
+        DIRTY=true;
+        save(); syncInputs(); render(); showReno();
+      });
+      var sb=document.getElementById('ana-save-btn');
+      if(sb) sb.addEventListener('click', saveDeal);
+      var ru=document.getElementById('reno-use');
+      if(ru) ru.addEventListener('click', function(){
+        if(!RENO_OFFER || OPENING) return;
+        S.rehab=RENO_OFFER.total; RENO_KEY_USED=RENO_OFFER.key; DIRTY=true;
+        save(); syncInputs(); render(); showReno();
       });
     }
 
     // ── carry-in ──
     function applyFinderCarry(pipe){
       if(!pipe) return;
-      DEAL_ID = pipe.deal_id || null;
       if(!DIRTY){
         if(pipe.price!=null) S.price=Number(pipe.price);
         if(pipe.address) S.address=pipe.address;
@@ -1328,26 +1806,106 @@
       var box=[]; if(bb.where)box.push(bb.where); if(bb.target)box.push('target ≤ '+money(bb.target)); if(bb.cap)box.push('≥ '+bb.cap+'% cap');
       var el=document.getElementById('finder-carry-txt'), w=document.getElementById('finder-carry');
       if(el&&w){ el.textContent=parts.join(' · ')+(box.length?(' — buy box: '+box.join(', ')):''); w.style.display='block'; }
+      if(pipe.deal_id && UUID_RE.test(String(pipe.deal_id))) attachDeal(String(pipe.deal_id));
     }
-    function applyRenoCarry(){
-      function set(e){
-        if(!e) return;
-        S.rehab=Number(e.total)||0;
-        var t=document.getElementById('reno-carry-txt'), w=document.getElementById('reno-carry');
-        if(t&&w){ t.textContent=money(e.total)+' · '+e.label+' · '+e.property+' ('+(e.basis||'estimate')+', '+e.date+')'; w.style.display='block'; }
+
+    // ── rehab from Build & Renovate (GET /api/reno-projects) ──
+    // The estimate comes from the person's own renovation project for THIS property: the property on file with
+    // the same address, then its projects (open ones first, newest first), with the line items or the budget
+    // (flReno.estimateFor). The estimate Build & Renovate last sent here counts too, read live from its project
+    // when it names one, and only when it is for this property (or names none). Nothing is ever a sample.
+    // It fills an empty rehab box on a deal not saved yet; a figure the person typed (0 included: a turnkey buy) is
+    // kept, and on a saved deal the box is never filled on its own: the estimate is offered beside it.
+    function normAddr(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+    var PROJECT_ORDER={ active:0, planned:1, on_hold:2, complete:3 };
+    function pickProject(list){
+      var rows=(Array.isArray(list)?list:[]).filter(function(p){ return p && p.id; });
+      rows.sort(function(a,b){
+        var oa=PROJECT_ORDER[a.status]; if(oa===undefined) oa=4;
+        var ob=PROJECT_ORDER[b.status]; if(ob===undefined) ob=4;
+        if(oa!==ob) return oa-ob;
+        return String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||''));
+      });
+      for(var i=0;i<rows.length;i++){
+        var e=window.flReno.estimateFor(rows[i]);
+        if(e && e.total>0) return { project:rows[i], est:e };
+      }
+      return null;
+    }
+    function offerFromProject(project, est, propertyLabel){
+      return { key:'project:'+project.id, total:Math.round(est.total), label:String(project.name||'Renovation project'),
+               property:String(propertyLabel||''), basis:est.basis||'estimate' };
+    }
+    var _renoT=null;
+    function loadRenoSoon(){ if(_renoT) clearTimeout(_renoT); _renoT=setTimeout(function(){ _renoT=null; loadReno(); }, 600); }
+    function loadReno(){
+      var my=++RSEQ_RENO, addr=normAddr(S.address);
+      var reno=(window.flReno && typeof window.flReno.list==='function' && typeof window.flReno.estimateFor==='function') ? window.flReno : null;
+      function done(offer){ if(my!==RSEQ_RENO) return; RENO_OFFER=offer; applyRenoOffer(); }
+      var prop=null;
+      if(addr && PROPS.state==='ok'){
+        for(var i=0;i<PROPS.list.length;i++){ if(normAddr(PROPS.list[i].address)===addr){ prop=PROPS.list[i]; break; } }
+      }
+      var fromProject = (reno && signedIn() && prop && prop.id)
+        ? Promise.resolve(reno.list(prop.id)).then(function(r){
+            var pick=(r && r.ok && Array.isArray(r.data)) ? pickProject(r.data) : null;
+            return pick ? offerFromProject(pick.project, pick.est, prop.address) : null;
+          }, function(){ return null; })
+        : Promise.resolve(null);
+      fromProject.then(function(offer){
+        if(offer) return offer;
+        return stateLoad('reno_estimates', RENO).then(function(r){
+          var ov=r?r.value:null;
+          var e=ov && (ov.estimates||[]).filter(function(x){ return x && x.active; })[0];
+          if(!e) return null;
+          var forThis=!e.property || !addr || normAddr(e.property)===addr;
+          if(!forThis) return null;
+          if(e.reno_project_id && reno && signedIn() && typeof reno.get==='function'){
+            return Promise.resolve(reno.get(e.reno_project_id)).then(function(g){
+              if(g && g.ok && g.data){
+                var est=reno.estimateFor(g.data);
+                return (est && est.total>0) ? offerFromProject(g.data, est, e.property) : null;   // the project now has no estimate
+              }
+              return (g && (g.status===404 || g.status===403)) ? null : fromEntry(e);
+            }, function(){ return fromEntry(e); });
+          }
+          return fromEntry(e);
+        }, function(){ return null; });
+      }).then(done, function(){ done(null); });
+    }
+    function fromEntry(e){
+      var t=Number(e.total);
+      if(!(isFinite(t) && t>0)) return null;
+      return { key:'entry:'+String(e.id||''), total:Math.round(t), label:String(e.label||'Renovation estimate'),
+               property:String(e.property||''), basis:String(e.basis||'estimate') };
+    }
+    function applyRenoOffer(){
+      var o=RENO_OFFER;
+      var empty=(S.rehab===null || S.rehab===undefined || S.rehab==='');
+      if(o && !OPENING && ((empty && !DEAL_ID) || RENO_KEY_USED===o.key) && Number(S.rehab)!==o.total){
+        S.rehab=o.total; RENO_KEY_USED=o.key;
         save(); syncInputs(); render();
       }
-      // Only the person's own saved estimate (from Build & Renovate) carries in. There is no sample
-      // fallback: with no estimate, rehab stays whatever the person entered.
-      stateLoad('reno_estimates', RENO).then(function(r){
-        var ov=r?r.value:null;
-        var active = ov && (ov.estimates||[]).filter(function(e){ return e.active; })[0];
-        if(active) set(active);
-      });
+      showReno();
+    }
+    function showReno(){
+      var o=RENO_OFFER, w=document.getElementById('reno-carry'), t=document.getElementById('reno-carry-txt');
+      var use=document.getElementById('reno-use');
+      if(!w || !t) return;
+      if(!o){ w.style.display='none'; return; }
+      var parts=[money(o.total), o.label]; if(o.property) parts.push(o.property);
+      t.textContent=parts.join(' · ')+' (from the '+o.basis+')';
+      var blank=(S.rehab===null || S.rehab===undefined || S.rehab==='');
+      var inUse=!blank && Number(S.rehab)===o.total;
+      if(use) use.style.display=inUse?'none':'';
+      txt('reno-carry-note', inUse ? 'Loaded as the rehab budget below. Your own estimate; check it before you commit.'
+        : blank ? 'Your rehab budget below is empty. Use this estimate to fill it.'
+        : 'Your rehab budget below is a different figure. Use this estimate to replace it, or keep yours.');
+      w.style.display='block';
     }
 
     // ── boot ── first paint from the LS cache in S, then async server-first hydration
-    // (assumptions -> pipeline carry -> reno carry); user keystrokes always win (DIRTY).
+    // (assumptions -> the deal asked for, or the pipeline carry -> the rehab estimate); keystrokes always win (DIRTY).
     syncInputs();
     bindInputs();
     render();
@@ -1355,14 +1913,39 @@
       if(r && r.value && !DIRTY){ var s=dropOldSeed(r.value); for(var k in DEF){ if(k!=='schema' && s[k]!==undefined && s[k]!==null) S[k]=s[k]; } }
       return stateLoad('deal_pipeline', PIPE);
     }).then(function(r){
+      var req=requestedDeal();
+      if(req.id){
+        // a saved deal opens with its own numbers; the leftover carry and draft are not used
+        return loadDeal(req.id).then(function(){ loadReno(); });
+      }
       applyFinderCarry(r?r.value:null);
       save();
       syncInputs();
       render();
-      applyRenoCarry(); // async; re-renders when the estimate resolves
+      if(req.bad){ setSaveMsg('That link does not point to a deal. Open the deal from Your deals instead.', 'err'); loadReno(); return; }
+      // Reopened with no deal named: the deal this page last saved or worked on for the same property (the
+      // published analysis keeps its id) is opened again, so the draft is never offered as a new deal twice.
+      return lastSavedDeal().then(function(id){
+        if(id && !DEAL_ID){
+          // typed already: keep what is on screen and tie it to the deal; otherwise open the deal's own numbers
+          if(DIRTY){ attachDeal(id); return; }
+          return loadDeal(id, true);
+        }
+      }).then(function(){ loadReno(); }, function(){ loadReno(); }); // async; fills an empty rehab box when the estimate resolves
     });
     loadProps(); // async; the benchmark re-renders when the account's properties arrive
   })();
+</script>
+<script>
+  // Tile settings — the employee front door every tile carries (TD-097). The bar adapts to this page's dark theme.
+  if (window.FLSettings) {
+    FLSettings.mount({
+      tileId: 'deal-analyzer', host: '#ana-setbar', greet: false,
+      // the same Scout the Deal Finder's settings name (data/STUB_TILE_SETTINGS.json lists no deal-analyzer entry yet)
+      employee: { name: 'Scout', role: 'Market & Deals lead', avatar: 'S',
+        intro: 'Hi, I’m Scout — I lead market & deals: sourcing, analysis, and the go/no-go.' }
+    });
+  }
 </script>
 </body>
 </html>
