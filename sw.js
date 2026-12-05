@@ -56,6 +56,7 @@ const ASSETS = [
   './shared/fl-labels.js',
   './shared/fl-linked-docs.js',
   './shared/fl-records-tile.js',
+  './shared/fl-rent-roll.js',
   './shared/fl-scope-select.js',
   './shared/fl-state.js',
   './shared/fl-text-tars.js',

@@ -14,7 +14,7 @@ The rent roll + delinquency/vacancy flags.
 ## What I read (inputs)
 - **sign** — activates a tenant when the lease is executed
 - **legal** — lease terms
-- **(RentRedi)** — rent roll source — connector deferred
+- **rent roll** — doors, leases and the rent books, read live from the account (GET /api/rent-roll)
 
 ## Who I talk to (outputs / notifies)
 - **property-file** — rent + lease
@@ -22,10 +22,10 @@ The rent roll + delinquency/vacancy flags.
 - **goals-growth** — income
 
 ## Approval gate
-None — view + flags.
+None for reading and flags. Payments, charges and credits are written by a person on the Rent Roll; they are books only and never move money.
 
 ## Disclaimer (must surface)
-Tenant names are placeholders in sample data.
+The rent books record what was charged and paid; they do not move money. A figure the viewer's role cannot see is shown as hidden for your role.
 
 ## Education (what I'm grounded in)
 - Paid / late / vacant states; collection math
