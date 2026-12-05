@@ -218,6 +218,22 @@ async function partB() {
   $(doc, 'rc-rows').querySelector('[data-undo="o1"]').click();
   await settle();
   eq(calls.api.filter((c) => c[0] === 'DELETE'), [['DELETE', '/api/recurring/r2/occurrences/o1', undefined]], 'Undo sends DELETE to the right path after confirm');
+  ok(calls.confirms[0].indexOf('most recent record') >= 0, 'the Undo question says NEXT only moves back for the most recent record');
+  const notYours = "Only the person who recorded it, the item's creator or the platform owner can change it";
+  ({ doc, calls } = boot({ responses: { 'DELETE /api/recurring/r2/occurrences/o1': { ok: false, status: 403, data: { detail: notYours } } } }));
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-hist="r2"]').click();
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-undo="o1"]').click();
+  await settle();
+  eq($(doc, 'rc-occ-msg').textContent, notYours, 'a 403 on Undo shows the server reason, not the view-only line');
+  ({ doc, calls } = boot({ responses: { 'DELETE /api/recurring/r2/occurrences/o1': { ok: false, status: 403, data: {} } } }));
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-hist="r2"]').click();
+  await settle();
+  $(doc, 'rc-rows').querySelector('[data-undo="o1"]').click();
+  await settle();
+  ok($(doc, 'rc-occ-msg').textContent.indexOf('can change or undo it') >= 0, 'a 403 on Undo without a reason says who may undo');
 
   console.log('B4. an earlier date from the history form');
   ({ doc, calls } = boot());

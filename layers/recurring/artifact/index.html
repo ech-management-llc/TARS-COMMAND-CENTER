@@ -143,9 +143,12 @@
       '<button type="button" class="rc-act" data-hsave="'+esc(id)+'">Save</button></div></td></tr>';
   }
   function occMsg(html){ var el=$('rc-occ-msg'); if(el) el.innerHTML=html; }
-  function occFail(res){
+  var OCC_NOT_YOURS="Only the person who recorded it, the item's creator or the platform owner, with edit access, can change or undo it.";
+  function occFail(res, changing){
     var kind=OCC.classify(res), text;
-    if(kind==='forbidden') text='You can view this item but not mark it done.';
+    // a 403 on change/undo is not always view-only: an editor may not undo someone else's record
+    if(kind==='forbidden' && changing) text=OCC.detailOf(res)||OCC_NOT_YOURS;
+    else if(kind==='forbidden') text='You can view this item but not mark it done.';
     else if(kind==='not_set_up') text=OCC_NOT_SET_UP;
     else if(kind==='signed_out') text='Your session expired. Sign in again, then retry.';
     else text=OCC.detailOf(res)||'Could not save that. Reload and try again.';
@@ -201,9 +204,9 @@
   }
   function undo(id, occId){
     if(!id||!occId) return;
-    if(!window.confirm('Undo this record? The date goes back to not handled.')) return;
+    if(!window.confirm('Undo this record? If it is the most recent record, the next date moves back to it. If a later record stands, the next date stays put; record this date again with "Record an earlier date".')) return;
     return OCC.undo(id, occId).then(function(res){
-      if(!res||!res.ok) return occFail(res);
+      if(!res||!res.ok) return occFail(res, true);
       return afterWrite(String(id), 'Record undone.');
     });
   }
