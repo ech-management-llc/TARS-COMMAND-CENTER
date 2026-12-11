@@ -261,6 +261,41 @@ const PROPS = { ok: true, status: 200, data: [{ id: PROP, address: '412 Oakmont 
     eq(t.doc.querySelectorAll('[data-fil-sug]').length, 0, 'the decided suggestion leaves the panel');
   }
 
+  // ── 6b. after a person confirms: the record that will be written ───
+  section('6b. a confirmed suggestion names the confirmed record; a new work order can be confirmed');
+  {
+    const PROP2 = '68686868-6868-4868-8868-686868686868';
+    const card = (rec) => ({ title: 'File a message to a property', fields: [['Message', 'Mail message m1'], ['Files to', 'property'], ['Record', rec]] });
+    let pending = [
+      { id: 'q1', tool: 'propose_inbox_route', status: 'needs_input', args: { source: 'gmail', external_ref: 'm1', target_type: 'property', target_id: PROP, target_descriptor: '412 Oakmont Dr' }, card: card('412 Oakmont Dr') },
+      { id: 'q6', tool: 'propose_inbox_route', status: 'needs_input', args: { source: 'gmail', external_ref: 'm2', target_type: 'work_order', target_id: null, new_work_order: { notes: 'Leak' } },
+        card: { title: 'File a message to a new work order', fields: [['Message', 'Mail message m2'], ['Files to', 'work order'], ['Record', 'A new work order: Leak']] } },
+    ];
+    const world = {
+      'GET /api/inbox/items': NONE_FILED,
+      'GET /api/properties': { ok: true, status: 200, data: [{ id: PROP, address: '412 Oakmont Dr' }, { id: PROP2, address: '9 Elm Ct' }] },
+      'GET /api/ai/pending': () => ({ ok: true, status: 200, data: pending }),
+      'POST /api/ai/pending/q1/affirm': (b) => {
+        pending[0] = Object.assign({}, pending[0], { status: 'pending', args: Object.assign({}, pending[0].args, { target_id: b.target_id, target_descriptor: null }), card: card(b.target_id) });
+        return { ok: true, status: 200, data: pending[0] };
+      },
+      'POST /api/ai/pending/q6/affirm': () => { pending[1] = Object.assign({}, pending[1], { status: 'pending' }); return { ok: true, status: 200, data: pending[1] }; },
+    };
+    const t = await makeTile({ google: Object.assign({}, CONNECTED, { inbox: { ok: true, status: 200, data: { messages: [mail('m1', 'x'), mail('m2', 'y')] } } }), api: scripted(world) });
+    rows(t)[0].click(); await settle();
+    eq(btn(t, '[data-fil-q="affirm-new"]'), null, 'a plain record suggestion offers no new-work-order confirm');
+    await pick(t, 'property', PROP2);
+    btn(t, '[data-fil-q="affirm"]').click(); await settle();
+    ok(/Quinn suggests filing this to 9 Elm Ct \(Property\)\./.test(t.text('file-panel')), 'after confirming another record the suggestion names that record');
+    ok(!/filing this to 412 Oakmont/.test(t.text('file-panel')), 'and no longer Quinn\'s first guess');
+    rows(t)[1].click(); await settle();
+    ok(/Quinn suggests filing this to A new work order: Leak \(Work order\)\./.test(t.text('file-panel')), 'the new-work-order suggestion shows its plan');
+    btn(t, '[data-fil-q="affirm-new"]').click(); await settle();
+    eq(t.calls.filter((c) => c.path === '/api/ai/pending/q6/affirm').map((c) => c.body), [{ target_type: 'work_order' }], 'Confirm new work order sends affirm with no record id');
+    ok(/New work order confirmed\. Approve it when it looks right\./.test(t.text('fil-msg')), 'the screen says the plan is confirmed');
+    ok(btn(t, '[data-fil-q="approve"]') !== null, 'and it can now be approved');
+  }
+
   // ── 7. a text ──────────────────────────────────────────────────────
   section('7. a text from an unknown number');
   {

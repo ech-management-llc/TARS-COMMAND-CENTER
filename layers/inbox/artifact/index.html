@@ -669,14 +669,22 @@
     });
   }
   function filCardRecord(p){
+    var a=(p&&p.args)||{};
+    if(a.target_id && !a.new_work_order){        // the record that will be written, by its own name
+      var known=filKnownName(a.target_type, a.target_id);
+      if(known) return known;
+    }
     var f=((p&&p.card)||{}).fields||[];
     for(var i=0;i<f.length;i++){ if(f[i] && f[i][0]==='Record') return String(f[i][1]); }
     return (p&&p.args&&p.args.target_descriptor) || 'a record';
   }
+  function filKnownName(type, id){
+    var list=FIL.recs[type]||[];
+    for(var i=0;i<list.length;i++){ if(String(list[i].id)===String(id)) return list[i].label; }
+    return '';
+  }
   function filRecordName(item){
-    var list=FIL.recs[item.target_type]||[];
-    for(var i=0;i<list.length;i++){ if(String(list[i].id)===String(item.target_id)) return list[i].label; }
-    return String(item.target_id||'').slice(0,12);
+    return filKnownName(item.target_type, item.target_id) || String(item.target_id||'').slice(0,12);
   }
 
   /* ── what is already filed: one read for the listed messages ── */
@@ -726,8 +734,10 @@
   function filQuinnHtml(list){
     return list.map(function(p){
       var who='Quinn suggests filing this to '+filCardRecord(p)+(p.args&&p.args.target_type?(' ('+filTypeLabel(p.args.target_type)+')'):'')+'.';
+      var newWo = !!(p.args && p.args.new_work_order);
       var btns = p.status==='needs_input'
-        ? '<button type="button" class="fbtn2" data-fil-q="affirm" data-fil-id="'+esc(p.id)+'">Confirm record</button><span class="small dim"> Pick the record above first.</span>'
+        ? (newWo ? '<button type="button" class="fbtn2" data-fil-q="affirm-new" data-fil-id="'+esc(p.id)+'">Confirm new work order</button><span class="small dim"> or </span>' : '')+
+          '<button type="button" class="fbtn2" data-fil-q="affirm" data-fil-id="'+esc(p.id)+'">Confirm record</button><span class="small dim"> Pick the record above first.</span>'
         : '<button type="button" class="fbtn2 pri" data-fil-q="approve" data-fil-id="'+esc(p.id)+'">Approve</button>'+
           '<button type="button" class="fbtn2" data-fil-q="reject" data-fil-id="'+esc(p.id)+'">Turn down</button>';
       return '<div class="quinn-sug" data-fil-sug="'+esc(p.id)+'"><div class="small"><b>'+esc(who)+'</b></div><div class="row">'+btns+'</div></div>';
@@ -853,11 +863,14 @@
       var pick=filPicked();
       if(!pick){ filMsg(false, filFailText({status:422})); return Promise.resolve(); }
       call=filingApi.affirm(id, pick);
+    } else if(what==='affirm-new'){
+      call=filingApi.affirm(id, { target_type:'work_order' });   // keep Quinn's new work order plan
     } else if(what==='approve') call=filingApi.approve(id);
     else call=filingApi.reject(id);
     return call.then(function(r){
       if(!(r && r.ok)){ if(SEL===at) filMsg(false, filFailText(r, 'decide')); return; }
       var said = what==='affirm' ? 'Record confirmed. Approve it when it looks right.'
+        : what==='affirm-new' ? 'New work order confirmed. Approve it when it looks right.'
         : what==='approve' ? 'Approved — filed. Nobody was emailed or texted.' : 'Turned down. Nothing was filed.';
       return filRefresh().then(function(){ if(SEL===at) filMsg(true, said); });
     });
