@@ -113,7 +113,7 @@
     var S = { investors: [], stakes: [], events: [], packets: [], entities: [], owner: false, editing: null, statement: null };
     function $(id) { return document.getElementById(id); }
     function authed() { return !!(window.flApi && window.flApi.authed && window.flApi.authed()); }
-    function post(msg) { try { if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*'); } catch (e) {} }
+    function post(msg) { try { if (window.parent && window.parent !== window) window.parent.postMessage(msg, window.location.origin); } catch (e) {} }
     function show(which) {
       $('ir-state').style.display = which === 'live' ? 'none' : 'block';
       $('ir-live').style.display = which === 'live' ? '' : 'none';
@@ -162,7 +162,10 @@
       S.statement = st;
       var rows = (st && st.investors) || [];
       if (!rows.length) {
-        $('ir-statement').innerHTML = '<div data-empty="1">No investors recorded yet. Add one below.</div>';
+        var picked = (st && st.entity_code) || '';
+        $('ir-statement').innerHTML = '<div data-empty="1">' + (picked
+          ? esc('No investor has a stake or capital event in ' + companyName(picked) + ' for this quarter.')
+          : esc('No investors recorded yet.' + (S.owner ? ' Add one below.' : ''))) + '</div>';
       } else {
         $('ir-statement').innerHTML = rows.map(function (inv) {
           var t = inv.totals || {};
@@ -341,7 +344,11 @@
     });
     document.addEventListener('change', function (ev) {
       var id = ev.target && ev.target.id;
-      if (id === 'ir-period' || id === 'ir-company') loadStatement();
+      if (id !== 'ir-period' && id !== 'ir-company') return;
+      loadStatement().then(function (res) {
+        /* a sign-in, add-on, clearance or not-set-up answer replaces the screen, never a stuck "Loading" */
+        if (res && !res.ok && IR.stateOf(res) !== 'error') showState(IR.stateOf(res), res);
+      });
     });
 
     window.__irScreen = { load: load, state: S };

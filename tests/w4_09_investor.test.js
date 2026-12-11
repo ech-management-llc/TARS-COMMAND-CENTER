@@ -60,6 +60,7 @@ function load(opts) {
   const win = { document: doc, console, setTimeout, clearTimeout, setImmediate, Promise, Date, Number, String, JSON, Math, Array, Object, RegExp,
     encodeURIComponent, isFinite, addEventListener() {} };
   win.window = win;
+  win.location = { origin: 'https://board.test' };
   win.parent = { postMessage(msg, origin) { posts.push({ msg, origin }); } };
   win.flApi = {
     authed: () => opts.authed !== false,
@@ -172,6 +173,7 @@ function live(over) {
     ok(/Sign in to the Command Center/.test(W.text('ir-state')), 'signed out: its wording');
     W.doc.querySelector('[data-act="signin"]').dispatchEvent(new Event('click', { bubbles: true }));
     eq(W.posts.map((p) => p.msg.type), ['tcc:signin:request'], 'the sign-in button asks the board for the shared sign-in');
+    eq(W.posts.map((p) => p.origin), ['https://board.test'], 'messages go to the board\'s own origin, never "*"');
   }
   const STATES = [
     ['addon', ADDON_403, 'Investor Reporting is an add-on that is not active on this account.'],
@@ -193,6 +195,32 @@ function live(over) {
     await settle();
     ok(/No investors recorded yet/.test(W.text('ir-statement')), 'empty: the statement says no investors recorded yet');
     ok(/No investors recorded yet/.test(W.text('ir-investors')), 'empty: the investor list says so too');
+    ok(/Add one below/.test(W.text('ir-statement')), 'empty: the owner is pointed at the form');
+  }
+  {
+    const W = load({ me: { ok: true, status: 200, data: { role: 'user' } },
+      respond: live((m, p) => (p.indexOf('/statements') >= 0 ? { ok: true, status: 200, data: statement([]) } : null)) });
+    await settle();
+    ok(/No investors recorded yet\./.test(W.text('ir-statement')) && !/Add one below/.test(W.text('ir-statement')),
+      'empty for a member: no "Add one below" (the form is hidden) (' + W.text('ir-statement') + ')');
+  }
+  {
+    const picked = Object.assign(statement([]), { entity_code: 'RIV1' });
+    const W = load({ respond: live((m, p) => (p.indexOf('/statements') >= 0 ? { ok: true, status: 200, data: picked } : null)) });
+    await settle();
+    eq(W.text('ir-statement'), 'No investor has a stake or capital event in Rivergate One LLC for this quarter.',
+      'a company with no investor in it says so, not "No investors recorded yet"');
+  }
+  for (const [state, res] of [['signin', { ok: false, status: 401, data: null }], ['addon', ADDON_403], ['clearance', CLEAR_403], ['notsetup', NOT_SET_UP]]) {
+    let stmt = { ok: true, status: 200, data: statement([ALDER]) };
+    const W = load({ respond: live((m, p) => (p.indexOf('/statements') >= 0 ? stmt : null)) });
+    await settle();
+    eq(W.$('ir-live').style.display, '', state + ' after a picker change: the screen was live first');
+    stmt = res;
+    W.$('ir-period').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    eq(W.$('ir-state').getAttribute('data-state'), state, state + ' after a picker change: its screen, not a stuck "Loading"');
+    eq(W.$('ir-live').style.display, 'none', state + ' after a picker change: the live screen is hidden');
   }
   {
     const W = load({ respond: live() });
@@ -238,6 +266,8 @@ function live(over) {
     eq(asked.map((p) => p.msg), [{ type: 'tcc:ask-tars', prompt: 'Ask Margo to draft the investor update for ' + IR.lastCompletedQuarter(new Date()) + ' (all companies).' }], 'the exact ask-tars message');
     W.doc.querySelector('[data-open="financials"]').dispatchEvent(new Event('click', { bubbles: true }));
     ok(W.posts.some((p) => p.msg.type === 'tcc:open-layer' && p.msg.layer === 'financials'), 'the Financials link opens that tile');
+    ok(W.posts.length >= 2 && W.posts.every((p) => p.origin === 'https://board.test'), 'every message is posted to the board\'s own origin');
+    ok(!/postMessage\([^)]*'\*'\)/.test(HTML), 'no postMessage to "*" anywhere on the page');
   }
   {
     const W = load({ respond: live(), me: { ok: true, status: 200, data: { role: 'user' } } });
