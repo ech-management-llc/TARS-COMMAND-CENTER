@@ -16,10 +16,10 @@ Investor statements + distribution tracking.
 - **lender-packet** — deal economics
 
 ## Who I talk to (outputs / notifies)
-- **(investors via email)** — statements — gated
+- **(nothing is sent to investors; sending is switched off)** — quarterly updates are drafted, approved by a person, and kept as records
 
 ## Approval gate
-External sends owner-gated.
+Every quarterly update is a draft a person approves; approving saves a record. Nothing is sent to investors.
 
 ## Education (what I'm grounded in)
 - Pref / split / waterfall basics
