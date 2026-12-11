@@ -67,6 +67,8 @@ function load(opts) {
     callX: (m, p, b) => { calls.push({ m, p, b }); return Promise.resolve((opts.respond && opts.respond(m, p, b)) || { ok: false, status: 0, data: null }); },
   };
   win.flMe = { read: () => Promise.resolve(opts.me || { ok: true, status: 200, data: { role: 'owner' } }) };
+  win.confirms = [];
+  win.confirm = (q) => { win.confirms.push(q); return opts.confirm ? opts.confirm(q) : true; };
   win.flEntities = { listX: () => Promise.resolve({ ok: true, status: 200, data: [{ code: 'RIV1', name: 'Rivergate One LLC' }] }) };
   const ctx = vm.createContext(win);
   vm.runInContext(HELPER_SRC, ctx, { filename: 'fl-api-investor.js' });
@@ -285,6 +287,117 @@ function live(over) {
     eq(W.doc.querySelectorAll('#ir-statement img, #ir-investors img').length, 0, 'an <img onerror> name: no img element');
     ok(W.text('ir-statement').indexOf('<script>window.__pwned=1</script>') >= 0, 'the name is shown as text');
     ok(W.win.__pwned === undefined, 'nothing ran');
+  }
+
+  section('3b. correcting and removing stakes and capital events (W4-INT RC-1, RC-2, RC-3)');
+  {
+    const STAKE = { id: 's1', investor_id: INV_ID, entity_code: 'RIV1', ownership_pct: 25, committed_amount: 1000, as_of: '2026-01-01' };
+    const EVENT = { id: 'e1', investor_id: INV_ID, entity_code: 'RIV1', kind: 'contribution', amount: 10000, event_date: '2026-01-15', memo: null };
+    const withRows = live((m, p) => (m === 'GET' && p === BASE + '/stakes' ? { ok: true, status: 200, data: [STAKE] }
+      : m === 'GET' && p === BASE + '/capital-events' ? { ok: true, status: 200, data: [EVENT] }
+      : m === 'POST' && p === BASE + '/stakes' ? { ok: false, status: 409, data: { detail: 'That conflicts with a record already on file.' } }
+      : m === 'DELETE' ? { ok: true, status: 204, data: null } : m === 'PATCH' ? { ok: true, status: 200, data: {} } : null));
+    let answer = false;
+    const W = load({ respond: withRows, confirm: () => answer });
+    await settle();
+    const click = (el) => { el.dispatchEvent(new Event('click', { bubbles: true })); return settle(); };
+    const writes = () => W.calls.filter((c) => c.m !== 'GET');
+    const stakeRow = W.doc.querySelector('[data-stake="s1"]'), eventRow = W.doc.querySelector('[data-event="e1"]');
+    ok(stakeRow && stakeRow.querySelector('[data-act="edit-stake"]') && stakeRow.querySelector('[data-act="del-stake"]'), 'owner: a stake row has Edit and Delete');
+    ok(eventRow && eventRow.querySelector('[data-act="edit-event"]') && eventRow.querySelector('[data-act="del-event"]'), 'owner: an event row has Edit and Delete');
+    eq(W.$('ir-stake-form').style.display, '', 'owner: the stake form shows');
+    eq(W.$('ir-event-form').style.display, '', 'owner: the event form shows');
+
+    // Edit a stake: the form fills, investor and company are locked, Save PATCHes the same stake (never a second POST)
+    await click(stakeRow.querySelector('[data-act="edit-stake"]'));
+    eq(W.$('stk_pct').value, '25', 'edit stake: the percent is filled');
+    ok(W.$('stk_investor').disabled && W.$('stk_company').disabled, 'edit stake: investor and company are locked');
+    W.$('stk_pct').value = '30';
+    await click(W.$('stk-save'));
+    eq(writes().map((c) => c.m + ' ' + c.p), ['PATCH ' + BASE + '/stakes/s1'], 'edit stake: PATCH /stakes/s1, no POST');
+    eq(writes()[0].b, { ownership_pct: 30, committed_amount: 1000, as_of: '2026-01-01' }, 'edit stake: only the fields PATCH takes');
+    ok(!W.$('stk_investor').disabled && W.$('stk-cancel').style.display === 'none', 'after the save the form is back to adding');
+
+    // Re-saving a stake for a pair that already has one PATCHes it instead of POSTing into the 409
+    W.calls.length = 0;
+    W.$('stk_investor').value = INV_ID; W.$('stk_company').value = 'RIV1';
+    W.$('stk_pct').value = '40'; W.$('stk_committed').value = ''; W.$('stk_asof').value = '';
+    await click(W.$('stk-save'));
+    eq(writes().map((c) => c.m + ' ' + c.p), ['PATCH ' + BASE + '/stakes/s1'], 're-save for an existing pair: PATCH, never the 409 POST');
+    ok(!/conflicts/.test(W.text('stk-msg')), 're-save: no conflict sentence');
+
+    // Picking a pair that already has a stake opens it for editing
+    W.calls.length = 0;
+    W.$('stk_pct').value = '';
+    W.$('stk_investor').value = INV_ID; W.$('stk_company').value = 'RIV1';
+    W.$('stk_company').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    eq(W.$('stk_pct').value, '25', 'picking an existing pair fills that stake');
+    ok(/Editing the stake/.test(W.text('stk-msg')), 'picking an existing pair says it is editing');
+    await click(W.$('stk-cancel'));
+
+    // NB-1: a figure the owner already typed survives the pick; blank fields fill; the message names the stored figure;
+    // Save stores what was typed
+    W.calls.length = 0;
+    W.$('stk_pct').value = '30'; W.$('stk_committed').value = ''; W.$('stk_asof').value = '';
+    W.$('stk_investor').value = INV_ID; W.$('stk_company').value = 'RIV1';
+    W.$('stk_company').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    eq(W.$('stk_pct').value, '30', 'NB-1: the typed percent is kept when the pair already has a stake');
+    eq(W.$('stk_committed').value, '1000', 'NB-1: a blank field is filled from the stake on file');
+    ok(/on file with 25%/.test(W.text('stk-msg')) && /your entry will replace it/.test(W.text('stk-msg')), 'NB-1: the message names the stored percent');
+    await click(W.$('stk-save'));
+    eq(writes().map((c) => c.m + ' ' + c.p), ['PATCH ' + BASE + '/stakes/s1'], 'NB-1: Save PATCHes the existing stake');
+    eq(writes()[0].b.ownership_pct, 30, 'NB-1: the typed 30 is what is saved, not the stored 25');
+
+    // RC-3: 0% is refused on the board, as the API refuses it
+    W.calls.length = 0;
+    W.$('stk_investor').value = INV_ID; W.$('stk_company').value = 'RIV1'; W.$('stk_pct').value = '0';
+    await click(W.$('stk-save'));
+    eq(writes().length, 0, '0%: no request');
+    ok(/above 0 and at most 100/.test(W.text('stk-msg')), '0%: the board says above 0 and at most 100');
+    ok(!/Percent is 0 to 100/.test(HTML), 'the old "0 to 100" wording is gone');
+
+    // Delete a stake: asks first; a no sends nothing, a yes sends DELETE
+    W.calls.length = 0;
+    await click(W.doc.querySelector('[data-stake="s1"] [data-act="del-stake"]'));
+    eq(writes().length, 0, 'delete stake declined: no request');
+    ok(W.win.confirms.length === 1 && /quarterly statement/.test(W.win.confirms[0]), 'delete stake: asks first, naming the statements');
+    answer = true;
+    await click(W.doc.querySelector('[data-stake="s1"] [data-act="del-stake"]'));
+    eq(writes().map((c) => c.m + ' ' + c.p), ['DELETE ' + BASE + '/stakes/s1'], 'delete stake: DELETE /stakes/s1');
+    ok(/Deleted/.test(W.text('stk-msg')), 'delete stake: says Deleted');
+
+    // Edit a capital event recorded as $10,000 instead of $1,000
+    W.calls.length = 0;
+    await click(W.doc.querySelector('[data-event="e1"] [data-act="edit-event"]'));
+    eq(W.$('ev_amount').value, '10000', 'edit event: the amount is filled');
+    ok(W.$('ev_investor').disabled && W.$('ev_company').disabled, 'edit event: investor and company are locked');
+    W.$('ev_amount').value = '1000';
+    await click(W.$('ev-save'));
+    eq(writes().map((c) => c.m + ' ' + c.p), ['PATCH ' + BASE + '/capital-events/e1'], 'edit event: PATCH /capital-events/e1, no POST');
+    eq(writes()[0].b, { kind: 'contribution', amount: 1000, event_date: '2026-01-15', memo: null }, 'edit event: only the fields PATCH takes');
+    ok(/Nothing was paid or sent/.test(W.text('ev-msg')), 'edit event: nothing was paid or sent');
+
+    W.calls.length = 0;
+    await click(W.doc.querySelector('[data-event="e1"] [data-act="del-event"]'));
+    eq(writes().map((c) => c.m + ' ' + c.p), ['DELETE ' + BASE + '/capital-events/e1'], 'delete event: DELETE /capital-events/e1');
+    ok(/no money moves/.test(W.win.confirms[W.win.confirms.length - 1]), 'delete event: the question says no money moves');
+  }
+  {
+    const STAKE = { id: 's1', investor_id: INV_ID, entity_code: 'RIV1', ownership_pct: 25, committed_amount: null, as_of: null };
+    const EVENT = { id: 'e1', investor_id: INV_ID, entity_code: 'RIV1', kind: 'contribution', amount: 10, event_date: '2026-01-15', memo: null };
+    const W = load({ me: { ok: true, status: 200, data: { role: 'user' } }, respond: live((m, p) => (p === BASE + '/stakes' ? { ok: true, status: 200, data: [STAKE] }
+      : p === BASE + '/capital-events' ? { ok: true, status: 200, data: [EVENT] } : null)) });
+    await settle();
+    eq(W.doc.querySelectorAll('#ir-stakes button, #ir-events button').length, 0, 'member: no Edit or Delete on stakes or events');
+    eq(W.$('ir-stake-form').style.display, 'none', 'member: no stake form');
+    eq(W.$('ir-event-form').style.display, 'none', 'member: no capital-event form');
+    ok(W.$('stk-owner-note').style.display === '' && W.$('ev-owner-note').style.display === '', 'member: one line says only the owner records these');
+    ok(/Only the account owner/.test(W.text('stk-owner-note')) && /Only the account owner/.test(W.text('ev-owner-note')), 'member: the owner-only words');
+    ok(/25%/.test(W.text('ir-stakes')) && /\$10\.00/.test(W.text('ir-events')), 'member: the lists stay readable');
+    ok(/This records money that already moved/.test(W.text('ev-label')), 'member: the capital events label stays');
+    ok(W.$('ir-ask').style.display !== 'none', 'member: Ask Margo stays (a member may draft an update for a named company)');
   }
 
   section('4. static scan');

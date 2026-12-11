@@ -17,18 +17,65 @@
 (function () {
   if (window.FLQuinn) return;
 
+  // W4-06: the kinds the extractor now files beside the original four. Labels for kinds the server adds later
+  // come from GET /api/admin-records/kinds (serverKinds below) and are drawn from the kind's own name.
   var KIND_LABEL = {
     personal_info: 'Personal Information',
     bank_account: 'Accounts & Banking',
     loan: 'Loans & Lenders',
-    vendor: 'Vendors & Professionals'
+    vendor: 'Vendors & Professionals',
+    tax_filing: 'Taxes',
+    insurance: 'Insurance',
+    entity_formation: 'Entities',
+    online_account: 'Resources',
+    employee: 'Employees'
   };
   var KIND_TILE = {
     personal_info: 'personal-information',
     bank_account: 'accounts-banking',
     loan: 'loans-lenders',
-    vendor: 'vendors-professionals'
+    vendor: 'vendors-professionals',
+    tax_filing: 'taxes',
+    // No insurance or entity_formation entry on purpose (W4-INT RC-4): the Insurance tile lists policies and the
+    // Entities tile lists companies, and neither reads admin records, so an "Open" button there would open a screen
+    // where the record just filed does not appear. Those records are found on Document Navigator.
+    online_account: 'resources',
+    employee: 'employees'
   };
+  // The server's kind list ([{kind, readable}]) once mount() has read it; null = not read (the labels above are used).
+  var serverKinds = null;
+  // W4-06 intake lead drafts: a dropped invoice, COI or permit becomes the lead's own draft, filed by Quinn as
+  // needs_input. The person confirms the property (and the vendor for a bill), may pick the company, and corrects
+  // the plain fields; the server (committers/intake.py intake_affirm) takes exactly these keys and nothing else.
+  var INTAKE = {
+    propose_intake_payable: { noun: 'bill', targets: ['property_id', 'vendor_id'],
+      plain: ['item', 'amount', 'due_date', 'notes'] },
+    propose_intake_insurance: { noun: 'insurance policy', targets: ['property_id'],
+      plain: ['carrier', 'policy_no', 'coverage_type', 'premium', 'renewal_date', 'notes'] },
+    propose_intake_compliance: { noun: 'compliance item', targets: ['property_id'],
+      plain: ['item', 'kind', 'due_date', 'notes'] }
+  };
+  var FIELD_LABEL = { property_id: 'Property', vendor_id: 'Vendor', item: 'What it is', amount: 'Amount',
+    due_date: 'Due date', notes: 'Notes', carrier: 'Carrier', policy_no: 'Policy number',
+    coverage_type: 'Coverage', premium: 'Premium', renewal_date: 'Renews on', kind: 'Kind' };
+  var MONEY_KEYS = { amount: 1, premium: 1 };
+  var DATE_KEYS = { due_date: 1, renewal_date: 1 };
+  var COMPLIANCE_KINDS = ['permit', 'inspection', 'license', 'registration', 'other'];
+  // The server's stand-in for a required field the reader did not get (intake_routing._PLACEHOLDER).
+  var PLACEHOLDER_RE = /^\(not read from the document/;
+  var LEAD_NAME = { tars: 'TARS', coach: 'Coach', reed: 'Reed', margo: 'Margo', scout: 'Scout', jordan: 'Jordan',
+    dean: 'Dean', iris: 'Iris', quinn: 'Quinn', casey: 'Casey' };
+  function ownStr(map, k) {
+    return (typeof k === 'string' && Object.prototype.hasOwnProperty.call(map, k) && typeof map[k] === 'string') ? map[k] : null;
+  }
+  function isIntake(d) {
+    return !!(d && typeof d.tool === 'string' && Object.prototype.hasOwnProperty.call(INTAKE, d.tool));
+  }
+  function kindWords(k) {
+    var w = String(k || '').replace(/[_-]+/g, ' ').trim();
+    return w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+  }
+  function labelOf(k) { return ownStr(KIND_LABEL, k) || kindWords(k); }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -45,12 +92,20 @@
   }
 
   function kindSelect(id, selected, allowAuto) {
-    var h = '<select id="' + id + '" data-qkindsel="1" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">';
+    return '<select id="' + id + '" data-qkindsel="1" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">' +
+      kindOptions(selected, allowAuto) + '</select>';
+  }
+  function kindOptions(selected, allowAuto) {
+    var h = '';
     if (allowAuto) h += '<option value="">— let Quinn classify (you confirm after) —</option>';
-    Object.keys(KIND_LABEL).forEach(function (k) {
-      h += '<option value="' + k + '"' + (selected === k ? ' selected' : '') + '>' + KIND_LABEL[k] + '</option>';
+    // the server's live kinds when they were read (a locked kind is left out), else the labels above
+    var kinds = serverKinds ? serverKinds.filter(function (k) { return k.readable !== false; }).map(function (k) { return k.kind; })
+      : Object.keys(KIND_LABEL);
+    if (selected && kinds.indexOf(selected) < 0) kinds.push(selected);
+    kinds.forEach(function (k) {
+      h += '<option value="' + esc(k) + '"' + (selected === k ? ' selected' : '') + '>' + esc(labelOf(k)) + '</option>';
     });
-    return h + '</select>';
+    return h;
   }
   function entitySelect(id, entities, selected) {
     var h = '<select id="' + id + '" data-qent="1" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">';
@@ -77,7 +132,7 @@
       (ask ? '❓ NEEDS YOUR CALL' : '📋 PROPOSAL') + '</span>' +
       '<span class="small">create a</span> ' +
       (ask ? kindSelect(cid + '_kind', args.kind, false)
-           : '<b>' + esc(KIND_LABEL[args.kind] || args.kind) + '</b>') +
+           : '<b>' + esc(labelOf(args.kind)) + '</b>') +
       '<span class="small">record →</span> ' +
       entitySelect(cid + '_ent', entities, args.entity_code || '') +
       '</div>';
@@ -140,6 +195,168 @@
     return { edits: edits, acks: acks };
   }
 
+  // ── W4-06: the 'Confirm property / vendor' form for an intake lead draft ─────────────
+  var IN_STYLE = 'background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px';
+  function intakeVal(args, k) {
+    var v = args[k];
+    if (v == null || typeof v === 'object') return '';
+    v = String(v);
+    return PLACEHOLDER_RE.test(v) ? '' : v;
+  }
+  function pickList(rows, kind) {
+    // a server list -> [{id, name}]: a property is named by its address, a vendor record by its label
+    return (Array.isArray(rows) ? rows : []).filter(function (r) { return r && r.id != null; }).map(function (r) {
+      var name = kind === 'vendor_id' ? (r.label || r.name) : (r.address || r.name);
+      return { id: String(r.id), name: typeof name === 'string' && name.trim() ? name.trim() : 'A record with no name' };
+    });
+  }
+  function targetSelect(cid, k, list, cur) {
+    var noun = k === 'vendor_id' ? 'vendor' : 'property';
+    var rows = pickList(list, k);
+    var h = '<select id="' + cid + '_' + k + '" data-qitarget="' + esc(k) + '" style="' + IN_STYLE + '">' +
+      '<option value="">— no ' + noun + ' —</option>';
+    var seen = false;
+    rows.forEach(function (r) {
+      if (r.id === cur) seen = true;
+      h += '<option value="' + esc(r.id) + '"' + (r.id === cur ? ' selected' : '') + '>' + esc(r.name) + '</option>';
+    });
+    // the draft's own pick stays an option when the list is not loaded (or does not hold it), so an untouched
+    // form never sends a change the person did not make
+    if (cur && !seen) h += '<option value="' + esc(cur) + '" selected>The ' + noun + ' Quinn matched</option>';
+    h += '</select>';
+    if (list === undefined) h += ' <span class="small dim">Loading your ' + noun + ' list…</span>';
+    else if (list === null) h += ' <span class="small dim">Your ' + noun + ' list could not be read; only the current pick is shown.</span>';
+    else if (!rows.length) h += ' <span class="small dim">No ' + noun + ' records you can see yet.</span>';
+    return h;
+  }
+  function plainInput(cid, k, v) {
+    var id = cid + '_' + k;
+    if (k === 'notes') {
+      return '<textarea id="' + id + '" data-qifield="notes" rows="4" style="' + IN_STYLE + '">' + esc(v) + '</textarea>';
+    }
+    if (k === 'kind') {
+      var h = '<select id="' + id + '" data-qifield="kind" style="' + IN_STYLE + '"><option value="">— pick one —</option>';
+      var list = COMPLIANCE_KINDS.slice();
+      if (v && list.indexOf(v) < 0) list.push(v);
+      list.forEach(function (x) { h += '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(kindWords(x)) + '</option>'; });
+      return h + '</select>';
+    }
+    var type = DATE_KEYS[k] ? 'date' : 'text';
+    return '<input id="' + id + '" type="' + type + '" data-qifield="' + esc(k) + '"' + (MONEY_KEYS[k] ? ' inputmode="decimal"' : '') +
+      ' value="' + esc(v) + '" style="' + IN_STYLE + '">';
+  }
+  // refreshTargets(formEl, {properties, vendors}): redraw only the property / vendor pickers of one intake form (the
+  // [data-qintake] element intakeCard drew) once the pick lists arrive, keeping each picker's current choice. A host
+  // that skips a full redraw because something was typed (the approval inbox) uses it, so the form never stays on
+  // "Loading your property list…" and nothing typed elsewhere is lost (W4-INT RB-1 / RC-6).
+  function refreshTargets(formEl, lists) {
+    if (!formEl || !lists || typeof formEl.querySelectorAll !== 'function') return;
+    var cid = formEl.id || '';
+    Array.prototype.forEach.call(formEl.querySelectorAll('[data-qitarget]'), function (sel) {
+      var k = sel.getAttribute('data-qitarget');
+      if (k !== 'property_id' && k !== 'vendor_id') return;
+      var wrap = sel.parentNode;
+      if (!wrap) return;
+      wrap.innerHTML = targetSelect(cid, k, k === 'vendor_id' ? lists.vendors : lists.properties, sel.value || '');
+    });
+  }
+  // d = the /api/ai/pending row; opts = {entities, properties, vendors} (a list undefined = still loading, null = it
+  // could not be read)
+  function intakeCard(d, opts) {
+    opts = opts || {};
+    var spec = isIntake(d) ? INTAKE[d.tool] : null;
+    if (!spec) return '';
+    var args = (d.args && typeof d.args === 'object') ? d.args : {};
+    var conf = (d.confidence && typeof d.confidence === 'object') ? d.confidence : {};
+    var problems = (conf.problems && typeof conf.problems === 'object' && !Array.isArray(conf.problems)) ? conf.problems : {};
+    var diff = (d.proposed_diff && typeof d.proposed_diff === 'object') ? d.proposed_diff : {};
+    var lead = ownStr(LEAD_NAME, diff.area_lead) || ownStr(LEAD_NAME, conf.area_lead) || 'its lead';
+    var cid = 'qi_' + String(d.id).replace(/[^A-Za-z0-9_-]/g, '');
+    var fieldKeys = {}; spec.targets.concat(spec.plain).forEach(function (k) { fieldKeys[k] = 1; });
+    fieldKeys.property = 1; fieldKeys.vendor = 1;
+    function flag(k) {
+      var p = problems[k] || (k === 'property_id' ? problems.property : (k === 'vendor_id' ? problems.vendor : null));
+      return (typeof p === 'string' && p) ? ' <span style="color:#f87171;font-weight:700">✖ ' + esc(p) + '</span>' : '';
+    }
+    var rows = '<div style="display:grid;grid-template-columns:130px 1fr;gap:6px 10px;align-items:center;margin:6px 0">';
+    spec.targets.forEach(function (k) {
+      rows += '<span class="small dim">' + esc(FIELD_LABEL[k]) + flag(k) + '</span><span>' +
+        targetSelect(cid, k, k === 'vendor_id' ? opts.vendors : opts.properties, typeof args[k] === 'string' ? args[k] : '') + '</span>';
+    });
+    rows += '<span class="small dim">Company</span><span>' + entitySelect(cid + '_ent', withEntity(opts.entities, args.entity_code), args.entity_code || '') + '</span>';
+    spec.plain.forEach(function (k) {
+      var p = problems[k];
+      rows += '<span class="small dim">' + esc(FIELD_LABEL[k] || kindWords(k)) + flag(k) + '</span><span>' + plainInput(cid, k, intakeVal(args, k)) +
+        // a field the server flagged is sent only when the person changes it or says they checked it as it is
+        (typeof p === 'string' && p ? ' <label class="small" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" data-qicheck="' + esc(k) + '"> I checked this as it is</label>' : '') +
+        '</span>';
+    });
+    rows += '</div>';
+    var general = Object.keys(problems).filter(function (k) { return !fieldKeys[k] && typeof problems[k] === 'string'; });
+    var generalHtml = general.length ? '<div class="small" style="color:#fbbf24;margin:4px 0">' + general.map(function (k) { return esc(problems[k]); }).join('<br>') + '</div>' : '';
+    var dv = (conf.document_values && typeof conf.document_values === 'object' && !Array.isArray(conf.document_values)) ? conf.document_values : {};
+    var dvKeys = Object.keys(dv).filter(function (k) { return dv[k] != null && typeof dv[k] !== 'object'; }).slice(0, 40);
+    var dvHtml = dvKeys.length ? '<div class="small dim" style="margin:4px 0">What the document says (check it yourself): ' +
+      dvKeys.map(function (k) { return esc(kindWords(k) + ': ' + dv[k]); }).join(' · ') + '</div>' : '';
+    var reasoning = d.gate_rationale
+      ? '<div style="margin:6px 0;padding:7px 10px;border-left:3px solid var(--purpleln,#5b4b8a);background:rgba(139,127,240,.07);border-radius:0 8px 8px 0">' +
+        '<div class="small" style="font-weight:800;color:var(--purple,#b9a7ff)">QUINN’S REASONING — verify independently, this is the AI’s claim, not a fact</div>' +
+        '<div class="small muted">' + esc(d.gate_rationale) + '</div></div>'
+      : '';
+    var head = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 8px">' +
+      '<span style="font-weight:800;font-size:12px;letter-spacing:.4px;color:#fbbf24">❓ CONFIRM PROPERTY / VENDOR</span>' +
+      '<span class="small">' + esc('Quinn filed a ' + spec.noun + ' draft for ' + lead + ' from a dropped document.') + '</span></div>';
+    var note = '<div class="small dim">Nothing is saved until you confirm here and then approve it.' +
+      (d.tool === 'propose_intake_payable' ? ' A bill from a document is always saved unpaid.' : '') + '</div>';
+    return '<div class="qcard" id="' + cid + '" data-qintake="' + esc(d.id) + '" style="border:1px solid var(--line,#2a2d3a);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:var(--surf,#12141c)">' +
+      head + generalHtml + rows + dvHtml + reasoning + note +
+      '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
+      '<button type="button" data-qact="affirm" data-qid="' + esc(d.id) + '" style="background:#fbbf24;border:none;color:#1a1502;font-weight:800;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Confirm property / vendor</button>' +
+      ' <button type="button" data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:#f87171;font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>' +
+      ' <span class="small" data-qmsg="' + esc(d.id) + '"></span></div></div>';
+  }
+  function withEntity(entities, code) {
+    var list = Array.isArray(entities) ? entities.slice() : [];
+    if (typeof code === 'string' && code && !list.some(function (e) { return e && e.code === code; })) list.push({ code: code, name: 'The company on the draft' });
+    return list;
+  }
+  // -> {edits} for POST /api/ai/pending/{id}/affirm: only what the person changed (or ticked as checked)
+  function collectIntake(cardEl, d) {
+    var spec = isIntake(d) ? INTAKE[d.tool] : null;
+    var edits = {};
+    if (!spec || !cardEl) return { edits: edits };
+    var args = (d.args && typeof d.args === 'object') ? d.args : {};
+    cardEl.querySelectorAll('[data-qitarget]').forEach(function (sel) {
+      var k = sel.getAttribute('data-qitarget');
+      if (spec.targets.indexOf(k) < 0) return;
+      var cur = typeof args[k] === 'string' ? args[k] : '';
+      if (sel.value !== cur) edits[k] = sel.value || null;
+    });
+    var ent = cardEl.querySelector('[data-qent]');
+    if (ent && (ent.value || '') !== (args.entity_code || '')) edits.entity_code = ent.value || null;
+    var checked = {};
+    cardEl.querySelectorAll('[data-qicheck]').forEach(function (cb) { if (cb.checked) checked[cb.getAttribute('data-qicheck')] = 1; });
+    cardEl.querySelectorAll('[data-qifield]').forEach(function (inp) {
+      var k = inp.getAttribute('data-qifield');
+      if (spec.plain.indexOf(k) < 0) return;
+      var typed = String(inp.value == null ? '' : inp.value).replace(/\r\n?/g, '\n');
+      var orig = intakeVal(args, k).replace(/\r\n?/g, '\n');
+      // the HTML parser drops one line break right after <textarea>: that difference is not the person's
+      var same = typed === orig || (orig.charAt(0) === '\n' && typed === orig.slice(1));
+      if (same && !checked[k]) return;
+      if (same) typed = orig;
+      if (k !== 'notes') typed = typed.trim();
+      if (typed === '') { edits[k] = null; return; }
+      if (MONEY_KEYS[k]) {
+        var n = Number(typed.replace(/[$,]/g, ''));
+        edits[k] = (/^\$?[\d,]+(\.\d+)?$/.test(typed) && isFinite(n)) ? n : typed;   // the server refuses what it cannot read
+        return;
+      }
+      edits[k] = typed;
+    });
+    return { edits: edits };
+  }
+
   function statusText(r, fallback) {
     if (!r) return fallback;
     if (r.status === 403) return (r.data && r.data.detail) || 'not allowed (owner/hire gate)';
@@ -187,8 +404,8 @@
         '<span class="small dim">entity</span>' + entitySelect('q_ent', state.entities, '') +
         '</div>' +
         '<div id="q_drop" style="border:2px dashed var(--purpleln,#5b4b8a);border-radius:10px;padding:16px;text-align:center;cursor:pointer;background:rgba(139,127,240,.05)">' +
-        '<div style="font-weight:700;font-size:13px">Drop a document here (or click) — W-9, bank statement, loan doc, contact sheet</div>' +
-        '<div class="small dim" style="margin-top:3px">Quinn reads it and proposes the record. Unsure = it asks, never fills.</div>' +
+        '<div style="font-weight:700;font-size:13px">Drop a document here (or click) — a COI, invoice, permit, tax statement, W-9, bank statement, loan doc or contact sheet</div>' +
+        '<div class="small dim" style="margin-top:3px">Quinn reads it and proposes the record (a COI becomes an insurance policy, an invoice an unpaid bill, a permit a compliance item). Unsure = it asks, never fills.</div>' +
         '<input type="file" id="q_file" style="display:none"></div>' +
         '<div class="small" id="q_dropmsg" style="min-height:15px;margin:6px 0"></div>' +
         '<div id="q_queue"></div>' +
@@ -219,15 +436,37 @@
       var open = state.drafts.filter(function (d) {
         return d.status === 'pending' || d.status === 'needs_input';
       });
+      var intakeOpen = (state.intake || []);
       var n = state.elsewhere || 0;
-      q.innerHTML = (open.length
-        ? open.map(function (d) { return card(d, state.entities); }).join('')
+      var lists = { entities: state.entities, properties: state.properties, vendors: state.vendors };
+      // W4-06: a lead draft from a dropped document waits here for its property / vendor; once confirmed it is the
+      // lead's own draft and is approved in the approval inbox, so it shows as one line pointing there
+      var intakeHtml = intakeOpen.map(function (d) {
+        if (d.status === 'needs_input') return intakeCard(d, lists);
+        var spec = INTAKE[d.tool];
+        var diff = (d.proposed_diff && typeof d.proposed_diff === 'object') ? d.proposed_diff : {};
+        var lead = ownStr(LEAD_NAME, diff.area_lead) || 'its lead';
+        return '<div class="small" data-qpointer="' + esc(d.id) + '" style="margin:4px 0">' +
+          esc('Quinn filed a ' + spec.noun + ' draft for ' + lead + ' - review it in the approval inbox.') +
+          ' <button class="xref" type="button" data-qopen="employees">Open Employees</button></div>';
+      }).join('');
+      q.innerHTML = ((open.length || intakeOpen.length)
+        ? open.map(function (d) { return card(d, state.entities); }).join('') + intakeHtml
         : '<div class="small dim">No open proposals. Drop a document above.</div>') +
         (n ? '<div class="small dim" data-qelsewhere="1" style="margin-top:6px">' + esc(n + (n === 1 ? ' other draft waits' : ' other drafts wait') +
           ' on the Employees screen.') + ' <button class="xref" type="button" data-qopen="employees">Open Employees</button></div>' : '');
       wireCards(q);
       var eb = q.querySelector('[data-qelsewhere] [data-qopen]');
       if (eb) eb.addEventListener('click', function () { flOpen('employees'); });
+      q.querySelectorAll('[data-qpointer] [data-qopen]').forEach(function (b) {
+        b.addEventListener('click', function () { flOpen('employees'); });
+      });
+    }
+
+    function intakeRow(id) {
+      var all = state.intake || [];
+      for (var i = 0; i < all.length; i++) if (String(all[i].id) === String(id)) return all[i];
+      return null;
     }
 
     function wireCards(q) {
@@ -244,6 +483,8 @@
         btn.addEventListener('click', function () {
           var id = btn.getAttribute('data-qid');
           var act = btn.getAttribute('data-qact');
+          var inEl = btn.closest('[data-qintake]');
+          if (inEl) { intakeAct(btn, inEl, id, act); return; }
           var cardEl = btn.closest('[data-qcard]');
           var got = collect(cardEl);
           btn.disabled = true;
@@ -253,7 +494,7 @@
               if (r && r.ok) {
                 var kind = (r.data && r.data.record && r.data.record.kind) || '';
                 cardEl.innerHTML = '<div class="small" style="color:var(--green,#34d399);font-weight:700">✓ Filed — record created and audit-logged. ' +
-                  (KIND_TILE[kind] ? '<button class="xref" type="button" data-qopen="' + esc(KIND_TILE[kind]) + '">Open ' + esc(KIND_LABEL[kind]) + '</button>' : '') + '</div>';
+                  (ownStr(KIND_TILE, kind) ? '<button class="xref" type="button" data-qopen="' + esc(KIND_TILE[kind]) + '">Open ' + esc(labelOf(kind)) + '</button>' : '') + '</div>';
                 var ob = cardEl.querySelector('[data-qopen]');
                 if (ob) ob.addEventListener('click', function () { flOpen(ob.getAttribute('data-qopen')); });
                 if (opts.onCommit) opts.onCommit(r.data);
@@ -276,6 +517,44 @@
             });
           }
         });
+      });
+    }
+
+    // W4-06: confirm (affirm) or reject an intake lead draft. Affirm sends only what the person changed; the server
+    // re-runs the lead's own checks as this person and answers in its own words.
+    function intakeAct(btn, inEl, id, act) {
+      var d = intakeRow(id);
+      if (!d) return;
+      if (act === 'reject' && !window.confirm('Reject this draft? Nothing is saved, and this cannot be undone.')) return;
+      btn.disabled = true;
+      msgFor(id, '<span class="dim">working…</span>');
+      var p = act === 'affirm' ? flQuinn.affirm(id, { edits: collectIntake(inEl, d).edits })
+        : (act === 'reject' ? flQuinn.reject(id) : null);
+      if (!p) { btn.disabled = false; return; }
+      Promise.resolve(p).then(function (r) {
+        if (r && r.ok) {
+          if (act === 'reject') { inEl.innerHTML = '<div class="small dim">✕ Rejected — nothing was saved.</div>'; return; }
+          loadQueue();
+        } else {
+          btn.disabled = false;
+          msgFor(id, '<span class="err">' + esc(statusText(r, act === 'affirm' ? 'confirm failed' : 'reject failed')) + '</span>');
+        }
+      }, function () { btn.disabled = false; msgFor(id, '<span class="err">' + esc(statusText(null, 'unreachable — check your session and retry')) + '</span>'); });
+    }
+
+    // The property and vendor pick lists, read once when an intake draft needs them (a failed read stays null and
+    // the form says so; the draft's own pick is still shown).
+    function loadLists() {
+      if (state.listsAsked || !window.flApi || typeof flApi.callX !== 'function') return;
+      state.listsAsked = true;
+      var get = function (path) {
+        return Promise.resolve(flApi.callX('GET', path)).then(function (r) {
+          return (r && r.ok && Array.isArray(r.data)) ? r.data : null;
+        }, function () { return null; });
+      };
+      Promise.all([get('/api/properties'), get('/api/admin-records?kind=vendor')]).then(function (out) {
+        state.properties = out[0]; state.vendors = out[1];
+        renderQueue();
       });
     }
 
@@ -310,10 +589,14 @@
         // screen's inbox, and the tile only says how many wait there.
         if (r && r.ok) {
           var rows = Array.isArray(r.data) ? r.data : [];
+          var waiting = function (d) { return d && (d.status === 'pending' || d.status === 'needs_input'); };
           state.drafts = rows.filter(function (d) { return d && d.tool === 'propose_admin_record'; });
+          // W4-06: Quinn's lead drafts from a dropped document get the confirm form (or a one-line pointer)
+          state.intake = rows.filter(function (d) { return waiting(d) && isIntake(d); });
           state.elsewhere = rows.filter(function (d) {
-            return d && d.tool !== 'propose_admin_record' && (d.status === 'pending' || d.status === 'needs_input');
+            return waiting(d) && d.tool !== 'propose_admin_record' && !isIntake(d);
           }).length;
+          if (state.intake.some(function (d) { return d.status === 'needs_input'; })) loadLists();
           renderQueue();
         }
       });
@@ -324,8 +607,29 @@
       var quinn = (r.data || []).filter(function (e) { return e.key === 'quinn'; })[0];
       state.hired = !!(quinn && quinn.hired);
       render();
-      if (state.hired) loadQueue();
+      if (state.hired) { loadQueue(); loadKinds(); }
     });
+
+    // W4-06: the server's live kind list (GET /api/admin-records/kinds) for the "file as" and ask-card pickers.
+    // A failed read keeps the labels above; a kind this sign-in cannot read (readable false) is not offered.
+    function loadKinds() {
+      if (serverKinds || !window.flApi || typeof flApi.callX !== 'function') return;
+      Promise.resolve(flApi.callX('GET', '/api/admin-records/kinds')).then(function (r) {
+        var rows = r && r.ok && r.data && Array.isArray(r.data.kinds) ? r.data.kinds : null;
+        if (!rows) return;
+        var list = rows.filter(function (k) { return k && typeof k.kind === 'string' && /^[a-z0-9_]{1,40}$/.test(k.kind); })
+          .map(function (k) { return { kind: k.kind, readable: k.readable !== false }; });
+        if (!list.length) return;
+        serverKinds = list;
+        // redraw only the drop box's picker, so nothing typed on a card is lost
+        var sel = host.querySelector('#q_kind');
+        if (sel) {
+          var keep = sel.value;
+          sel.innerHTML = kindOptions(keep, true);
+          sel.value = keep;
+        }
+      }, function () {});
+    }
 
     if (!state.entities.length && window.flEntities) {
       flEntities.list().then(function (rows) {
@@ -340,5 +644,8 @@
   // {edits, acks}; KIND_LABEL is a copy, so a caller cannot change Quinn's own words.
   var kindLabelCopy = {};
   Object.keys(KIND_LABEL).forEach(function (k) { kindLabelCopy[k] = KIND_LABEL[k]; });
-  window.FLQuinn = { mount: mount, card: card, collect: collect, KIND_LABEL: kindLabelCopy };
+  // W4-06: intakeCard(d, {entities, properties, vendors}) -> the 'Confirm property / vendor' form for an intake lead
+  // draft (every value escaped; '' for any other tool); collectIntake(cardEl, d) -> {edits} for its affirm.
+  window.FLQuinn = { mount: mount, card: card, collect: collect, KIND_LABEL: kindLabelCopy,
+    intakeCard: intakeCard, collectIntake: collectIntake, refreshTargets: refreshTargets, INTAKE_TOOLS: Object.keys(INTAKE) };
 })();

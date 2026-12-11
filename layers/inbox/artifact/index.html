@@ -687,17 +687,33 @@
     return filKnownName(item.target_type, item.target_id) || String(item.target_id||'').slice(0,12);
   }
 
-  /* ── what is already filed: one read for the listed messages ── */
+  /* ── what is already filed: read for every listed message, 50 refs a call (the API's MAX_REFS), so a text
+     further down the list is never shown as unfiled when it is filed (W4-INT RB-3) ── */
+  var FIL_BATCH=50;
   function filRefs(){
     var refs=[];
     (GMSGS||[]).forEach(function(m){ if(m && m.id) refs.push(String(m.id)); });
     (LEADS||[]).forEach(function(l){ if(l && l.id) refs.push(String(l.id)); });
-    return refs.slice(0, 50);
+    return refs;
+  }
+  function filItemsRead(refs){
+    if(!refs.length) return Promise.resolve(null);
+    var reads=[];
+    for(var i=0;i<refs.length;i+=FIL_BATCH) reads.push(filingApi.items({ external_refs: refs.slice(i, i+FIL_BATCH).join(',') }));
+    return Promise.all(reads).then(function(all){
+      var items=[];
+      for(var j=0;j<all.length;j++){
+        var r=all[j];
+        // the first answer that is not a plain list (not set up, refused, no answer) decides for the whole read
+        if(!(r && r.ok && r.data && r.data.ready!==false && Array.isArray(r.data.items))) return r;
+        items=items.concat(r.data.items);
+      }
+      return { ok:true, status:200, data:{ ready:true, items:items } };
+    });
   }
   function filRefresh(){
     if(!apiReady()) return Promise.resolve();
-    var refs=filRefs();
-    var itemsP = refs.length ? filingApi.items({ external_refs: refs.join(',') }) : Promise.resolve(null);
+    var itemsP = filItemsRead(filRefs());
     return Promise.all([itemsP, filingApi.pending()]).then(function(res){
       var r=res[0], q=res[1];
       if(r){
@@ -719,7 +735,9 @@
     Array.prototype.forEach.call(list.querySelectorAll('.msg[data-kind]'), function(row){
       var it=FIL.byKey[filKey(row.getAttribute('data-kind'), row.getAttribute('data-id'))];
       var from=row.querySelector('.from');
+      // a row filed to a record this person cannot see (target_hidden) still says Filed, without naming the kind
       if(it && it.target_type && from) from.insertAdjacentHTML('beforeend', ' <span class="srcpill2 filed">Filed: '+esc(filTypeLabel(it.target_type))+'</span>');
+      else if(it && it.target_hidden && from) from.insertAdjacentHTML('beforeend', ' <span class="srcpill2 filed">Filed</span>');
     });
   }
 
@@ -761,6 +779,10 @@
         (it.status!=='done' ? '<button type="button" class="fbtn2" data-fil="status" data-fil-status="done">Mark done</button>' : '')+
         (it.status!=='archived' ? '<button type="button" class="fbtn2" data-fil="status" data-fil-status="archived">Archive</button>' : '')+'</div>';
       if(FIL.moving || needsPick) html+=filPicker(FIL.moving ? 'Move here' : '');
+    } else if(it && it.target_hidden){
+      // filed to a record this person cannot see: the server refuses a file, move or unfile from them (404), so none is offered
+      html+='<div class="row"><span>Filed to a record you cannot see <span class="small dim">('+esc(it.status||'filed')+')</span></span></div>'+
+        '<div class="small dim">Someone with access to that record can move or unfile it.</div>';
     } else {
       html+=filPicker('File it');
       if(it && it.status && it.status!=='open') html+='<div class="small dim">Marked '+esc(it.status)+'.</div>';
@@ -834,6 +856,16 @@
     return created.then(function(r){
       if(!(r && r.ok && r.data && r.data.id)){ if(SEL===at) filMsg(false, filFailText(r, 'create')); return; }
       FIL.byKey[key]=r.data;
+      // the message turned out to be filed already (this screen had not read it): show where, never move it silently
+      if(!have && (r.data.target_type || r.data.target_hidden)){
+        if(SEL===at){
+          renderList(); filMount();
+          filMsg(false, r.data.target_type
+            ? 'This message was already filed to '+filTypeLabel(r.data.target_type)+'. Nothing was changed; use Move to file it somewhere else.'
+            : 'This message was already filed to a record you cannot see. Nothing was changed.');
+        }
+        return;
+      }
       return filingApi.routeItem(r.data.id, pick).then(function(r2){
         if(!(r2 && r2.ok)){ if(SEL===at) filMsg(false, filFailText(r2, 'route')); return; }
         FIL.byKey[key]=r2.data;

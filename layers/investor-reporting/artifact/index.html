@@ -63,31 +63,37 @@
     <div class="card">
       <div class="section-label">STAKES</div>
       <div id="ir-stakes" class="small">Loading…</div>
-      <div class="ir-grid">
-        <div class="ir-field"><span class="ir-lab">Investor *</span><select class="ir-in" id="stk_investor"></select></div>
-        <div class="ir-field"><span class="ir-lab">Company *</span><select class="ir-in" id="stk_company"></select></div>
-        <div class="ir-field"><span class="ir-lab">Percent owned</span><input class="ir-in" id="stk_pct" inputmode="decimal" placeholder="blank = not settled yet"></div>
-        <div class="ir-field"><span class="ir-lab">Committed ($)</span><input class="ir-in" id="stk_committed" inputmode="decimal" placeholder="blank = not known"></div>
-        <div class="ir-field"><span class="ir-lab">As of</span><input class="ir-in" id="stk_asof" type="date"></div>
+      <div class="ir-sub" id="stk-owner-note" style="display:none;margin-top:6px">Only the account owner records or changes stakes.</div>
+      <div id="ir-stake-form">
+        <div class="ir-grid">
+          <div class="ir-field"><span class="ir-lab">Investor *</span><select class="ir-in" id="stk_investor"></select></div>
+          <div class="ir-field"><span class="ir-lab">Company *</span><select class="ir-in" id="stk_company"></select></div>
+          <div class="ir-field"><span class="ir-lab">Percent owned</span><input class="ir-in" id="stk_pct" inputmode="decimal" placeholder="blank = not settled yet"></div>
+          <div class="ir-field"><span class="ir-lab">Committed ($)</span><input class="ir-in" id="stk_committed" inputmode="decimal" placeholder="blank = not known"></div>
+          <div class="ir-field"><span class="ir-lab">As of</span><input class="ir-in" id="stk_asof" type="date"></div>
+        </div>
+        <button type="button" class="ir-btn" id="stk-save">Save stake</button><button type="button" class="ir-btn ghost" id="stk-cancel" style="display:none">Cancel edit</button>
+        <div class="ir-msg" id="stk-msg" role="status"></div>
       </div>
-      <button type="button" class="ir-btn" id="stk-save">Save stake</button>
-      <div class="ir-msg" id="stk-msg" role="status"></div>
     </div>
 
     <div class="card">
       <div class="section-label">CAPITAL EVENTS</div>
       <div class="ir-sub" id="ev-label">This records money that already moved. It does not move money.</div>
       <div id="ir-events" class="small" style="margin-top:6px">Loading…</div>
-      <div class="ir-grid">
-        <div class="ir-field"><span class="ir-lab">Investor *</span><select class="ir-in" id="ev_investor"></select></div>
-        <div class="ir-field"><span class="ir-lab">Company *</span><select class="ir-in" id="ev_company"></select></div>
-        <div class="ir-field"><span class="ir-lab">What moved *</span><select class="ir-in" id="ev_kind"><option value="contribution">Contribution (money in)</option><option value="distribution">Distribution (money out)</option><option value="return_of_capital">Return of capital</option></select></div>
-        <div class="ir-field"><span class="ir-lab">Amount ($) *</span><input class="ir-in" id="ev_amount" inputmode="decimal"></div>
-        <div class="ir-field"><span class="ir-lab">Date it moved *</span><input class="ir-in" id="ev_date" type="date"></div>
-        <div class="ir-field full"><span class="ir-lab">Note</span><input class="ir-in" id="ev_memo" maxlength="1000"></div>
+      <div class="ir-sub" id="ev-owner-note" style="display:none;margin-top:6px">Only the account owner records or changes capital events.</div>
+      <div id="ir-event-form">
+        <div class="ir-grid">
+          <div class="ir-field"><span class="ir-lab">Investor *</span><select class="ir-in" id="ev_investor"></select></div>
+          <div class="ir-field"><span class="ir-lab">Company *</span><select class="ir-in" id="ev_company"></select></div>
+          <div class="ir-field"><span class="ir-lab">What moved *</span><select class="ir-in" id="ev_kind"><option value="contribution">Contribution (money in)</option><option value="distribution">Distribution (money out)</option><option value="return_of_capital">Return of capital</option></select></div>
+          <div class="ir-field"><span class="ir-lab">Amount ($) *</span><input class="ir-in" id="ev_amount" inputmode="decimal"></div>
+          <div class="ir-field"><span class="ir-lab">Date it moved *</span><input class="ir-in" id="ev_date" type="date"></div>
+          <div class="ir-field full"><span class="ir-lab">Note</span><input class="ir-in" id="ev_memo" maxlength="1000"></div>
+        </div>
+        <button type="button" class="ir-btn" id="ev-save">Record event</button><button type="button" class="ir-btn ghost" id="ev-cancel" style="display:none">Cancel edit</button>
+        <div class="ir-msg" id="ev-msg" role="status"></div>
       </div>
-      <button type="button" class="ir-btn" id="ev-save">Record event</button>
-      <div class="ir-msg" id="ev-msg" role="status"></div>
     </div>
 
     <div class="card">
@@ -110,7 +116,7 @@
   (function () {
     var IR = window.flInvestor;
     var esc = IR.esc;
-    var S = { investors: [], stakes: [], events: [], packets: [], entities: [], owner: false, editing: null, statement: null };
+    var S = { investors: [], stakes: [], events: [], packets: [], entities: [], owner: false, editing: null, editStake: null, editEvent: null, statement: null };
     function $(id) { return document.getElementById(id); }
     function authed() { return !!(window.flApi && window.flApi.authed && window.flApi.authed()); }
     function post(msg) { try { if (window.parent && window.parent !== window) window.parent.postMessage(msg, window.location.origin); } catch (e) {} }
@@ -150,11 +156,14 @@
       var cur = $('ir-company').value;
       $('ir-company').innerHTML = '<option value="">All companies</option>' + ents;
       $('ir-company').value = cur;
-      $('stk_company').innerHTML = '<option value="">Pick a company</option>' + ents;
-      $('ev_company').innerHTML = '<option value="">Pick a company</option>' + ents;
       var invs = S.investors.map(function (i) { return '<option value="' + esc(i.id) + '">' + esc(i.display_name) + '</option>'; }).join('');
-      $('stk_investor').innerHTML = '<option value="">Pick an investor</option>' + invs;
-      $('ev_investor').innerHTML = '<option value="">Pick an investor</option>' + invs;
+      /* a redraw keeps each picker's choice (a stake or event being edited keeps its investor and company) */
+      [['stk_company', 'Pick a company', ents], ['ev_company', 'Pick a company', ents],
+        ['stk_investor', 'Pick an investor', invs], ['ev_investor', 'Pick an investor', invs]].forEach(function (f) {
+        var keep = $(f[0]).value;
+        $(f[0]).innerHTML = '<option value="">' + f[1] + '</option>' + f[2];
+        if (keep) $(f[0]).value = keep;
+      });
     }
 
     function figure(label, v) { return '<div><span class="ir-sub">' + esc(label) + ':</span> ' + esc(IR.money(v)) + '</div>'; }
@@ -204,22 +213,33 @@
         : '<div data-empty="1">No investors recorded yet.</div>';
       $('ir-investor-form').style.display = S.owner ? '' : 'none';
     }
+    /* Stakes and capital events are written by the account owner only (the API answers 403 to anyone else), so a
+       member sees the lists read-only and one line saying who records them. The server stays the real gate. */
+    function rowActions(kind, id) {
+      if (!S.owner) return '';
+      return ' <button type="button" class="ir-act" data-act="edit-' + kind + '" data-id="' + esc(id) + '">Edit</button>' +
+        ' <button type="button" class="ir-act" data-act="del-' + kind + '" data-id="' + esc(id) + '">Delete</button>';
+    }
     function renderStakes() {
       $('ir-stakes').innerHTML = S.stakes.length
         ? S.stakes.map(function (s) {
-          return '<div class="ir-row">' + esc(investorName(s.investor_id)) + ' · ' + esc(companyName(s.entity_code)) + ' · ' +
+          return '<div class="ir-row" data-stake="' + esc(s.id) + '">' + esc(investorName(s.investor_id)) + ' · ' + esc(companyName(s.entity_code)) + ' · ' +
             esc(IR.pct(s.ownership_pct)) + ' · committed ' + esc(IR.money(s.committed_amount)) +
-            ' · as of ' + esc(s.as_of || 'not set') + '</div>';
+            ' · as of ' + esc(s.as_of || 'not set') + rowActions('stake', s.id) + '</div>';
         }).join('')
         : '<div data-empty="1">No stakes recorded yet.</div>';
+      $('ir-stake-form').style.display = S.owner ? '' : 'none';
+      $('stk-owner-note').style.display = S.owner ? 'none' : '';
     }
     function renderEvents() {
       $('ir-events').innerHTML = S.events.length
         ? S.events.map(function (e) {
-          return '<div class="ir-row">' + esc(e.event_date) + ' · ' + esc(IR.kindWords(e.kind)) + ' · ' + esc(investorName(e.investor_id)) +
-            ' · ' + esc(companyName(e.entity_code)) + ' · ' + esc(IR.money(e.amount)) + (e.memo ? ' · ' + esc(e.memo) : '') + '</div>';
+          return '<div class="ir-row" data-event="' + esc(e.id) + '">' + esc(e.event_date) + ' · ' + esc(IR.kindWords(e.kind)) + ' · ' + esc(investorName(e.investor_id)) +
+            ' · ' + esc(companyName(e.entity_code)) + ' · ' + esc(IR.money(e.amount)) + (e.memo ? ' · ' + esc(e.memo) : '') + rowActions('event', e.id) + '</div>';
         }).join('')
         : '<div data-empty="1">No capital events recorded yet.</div>';
+      $('ir-event-form').style.display = S.owner ? '' : 'none';
+      $('ev-owner-note').style.display = S.owner ? 'none' : '';
     }
     function renderPackets(res) {
       if (res && !res.ok) { $('ir-packets').innerHTML = '<div>' + esc(IR.problemText(res, 'the quarterly updates')) + '</div>'; return; }
@@ -298,28 +318,135 @@
       }
     }
     function num(v) { var s = String(v || '').trim().replace(/[$,\s%]/g, ''); return s === '' ? null : Number(s); }
+    function findById(list, id) {
+      for (var i = 0; i < list.length; i++) if (String(list[i].id) === String(id)) return list[i];
+      return null;
+    }
+    function stakeFor(inv, code) {
+      for (var i = 0; i < S.stakes.length; i++) {
+        if (String(S.stakes[i].investor_id) === String(inv) && S.stakes[i].entity_code === code) return S.stakes[i];
+      }
+      return null;
+    }
+    /* One stake per investor and company (patch 069's UNIQUE (investor_id, entity_code)): a stake's investor and
+       company are fixed, so editing fills the form with both pickers locked and saves with PATCH; to move a stake,
+       delete it and add it again. Picking a pair that already has a stake opens that stake for editing. */
+    /* keepTyped (picking a pair in the pickers): a field the owner already typed in keeps its value and the message
+       names what is on file, so a Save stores what was typed, never a silent reload of the stored figure. */
+    function setStakeEditing(st, keepTyped) {
+      S.editStake = st ? st.id : null;
+      $('stk_investor').disabled = !!st; $('stk_company').disabled = !!st;
+      $('stk-cancel').style.display = st ? '' : 'none';
+      if (!st) return;
+      $('stk_investor').value = String(st.investor_id); $('stk_company').value = st.entity_code;
+      var stored = {
+        stk_pct: st.ownership_pct === null || st.ownership_pct === undefined ? '' : String(st.ownership_pct),
+        stk_committed: st.committed_amount === null || st.committed_amount === undefined ? '' : String(st.committed_amount),
+        stk_asof: st.as_of || ''
+      };
+      var kept = [];
+      ['stk_pct', 'stk_committed', 'stk_asof'].forEach(function (k) {
+        var typed = String($(k).value || '').trim();
+        if (keepTyped && typed !== '') { if (typed !== stored[k]) kept.push(k); return; }
+        $(k).value = stored[k];
+      });
+      var text = 'Editing the stake of ' + investorName(st.investor_id) + ' in ' + companyName(st.entity_code) + '.';
+      if (kept.length) {
+        var words = { stk_pct: function (v) { return v === '' ? 'percent not settled' : v + '%'; },
+          stk_committed: function (v) { return v === '' ? 'committed not known' : 'committed ' + IR.money(v); },
+          stk_asof: function (v) { return v === '' ? 'no as-of date' : 'as of ' + v; } };
+        text += ' This stake is on file with ' + kept.map(function (k) { return words[k](stored[k]); }).join(', ') +
+          '; your entry will replace it when you save.';
+      }
+      msg('stk-msg', true, text);
+    }
+    function clearStakeForm() {
+      setStakeEditing(null);
+      ['stk_pct', 'stk_committed', 'stk_asof'].forEach(function (k) { $(k).value = ''; });
+    }
     function saveStake() {
       var inv = $('stk_investor').value, code = $('stk_company').value;
       if (!inv || !code) { msg('stk-msg', false, 'Pick the investor and the company.'); return Promise.resolve(); }
       var pct = num($('stk_pct').value), committed = num($('stk_committed').value);
-      if ((pct !== null && !(pct >= 0 && pct <= 100)) || (committed !== null && !(committed >= 0))) {
-        msg('stk-msg', false, 'Percent is 0 to 100 and committed is a positive dollar amount.'); return Promise.resolve();
+      if ((pct !== null && !(pct > 0 && pct <= 100)) || (committed !== null && !(committed >= 0))) {
+        msg('stk-msg', false, 'Percent is above 0 and at most 100 (blank = not settled yet), and committed is a positive dollar amount.'); return Promise.resolve();
       }
-      var body = { investor_id: inv, entity_code: code, ownership_pct: pct, committed_amount: committed, as_of: $('stk_asof').value || null };
-      return IR.stakes.create(body).then(function (res) {
+      var target = S.editStake ? findById(S.stakes, S.editStake) : stakeFor(inv, code);
+      if (S.editStake && (!target || String(target.investor_id) !== String(inv) || target.entity_code !== code)) {
+        msg('stk-msg', false, 'A stake stays with its investor and company. To move it, delete it and add it again.'); return Promise.resolve();
+      }
+      var fields = { ownership_pct: pct, committed_amount: committed, as_of: $('stk_asof').value || null };
+      var p;
+      if (target) p = IR.stakes.update(target.id, fields);
+      else p = IR.stakes.create({ investor_id: inv, entity_code: code, ownership_pct: pct, committed_amount: committed, as_of: fields.as_of });
+      return p.then(function (res) {
         if (!res.ok) { msg('stk-msg', false, IR.problemText(res, 'stakes')); return; }
+        clearStakeForm();
         msg('stk-msg', true, 'Saved.');
         return load();
       });
+    }
+    function deleteStake(id) {
+      var st = findById(S.stakes, id);
+      if (!st) return Promise.resolve();
+      var ask = 'Delete the stake of ' + investorName(st.investor_id) + ' in ' + companyName(st.entity_code) +
+        '? It comes off every quarterly statement. This cannot be undone here.';
+      if (!(window.confirm && window.confirm(ask))) return Promise.resolve();
+      return IR.stakes.del(st.id).then(function (res) {
+        if (!res.ok) { msg('stk-msg', false, IR.problemText(res, 'stakes')); return; }
+        if (String(S.editStake) === String(st.id)) clearStakeForm();
+        msg('stk-msg', true, 'Deleted.');
+        return load();
+      });
+    }
+    /* A capital event's investor and company are fixed too (the API's PATCH takes kind, amount, date and note). */
+    function setEventEditing(e) {
+      S.editEvent = e ? e.id : null;
+      $('ev_investor').disabled = !!e; $('ev_company').disabled = !!e;
+      $('ev-cancel').style.display = e ? '' : 'none';
+      $('ev-save').textContent = e ? 'Save event' : 'Record event';
+      if (!e) return;
+      $('ev_investor').value = String(e.investor_id); $('ev_company').value = e.entity_code;
+      $('ev_kind').value = e.kind; $('ev_amount').value = e.amount === null || e.amount === undefined ? '' : String(e.amount);
+      $('ev_date').value = e.event_date || ''; $('ev_memo').value = e.memo || '';
+      msg('ev-msg', true, 'Editing the ' + IR.kindWords(e.kind).toLowerCase() + ' of ' + investorName(e.investor_id) + ' on ' + (e.event_date || '') + '.');
+    }
+    function clearEventForm() {
+      setEventEditing(null);
+      ['ev_amount', 'ev_memo'].forEach(function (k) { $(k).value = ''; });
     }
     function saveEvent() {
       var built = IR.eventPayload({ investor_id: $('ev_investor').value, entity_code: $('ev_company').value, kind: $('ev_kind').value,
         amount: $('ev_amount').value, event_date: $('ev_date').value, memo: $('ev_memo').value }, new Date());
       if (!built.ok) { msg('ev-msg', false, built.error); return Promise.resolve(); }
-      return IR.capitalEvents.create(built.body).then(function (res) {
+      var p;
+      if (S.editEvent) {
+        var cur = findById(S.events, S.editEvent);
+        if (!cur || String(cur.investor_id) !== String(built.body.investor_id) || cur.entity_code !== built.body.entity_code) {
+          msg('ev-msg', false, 'A capital event stays with its investor and company. To move it, delete it and record it again.'); return Promise.resolve();
+        }
+        p = IR.capitalEvents.update(cur.id, { kind: built.body.kind, amount: built.body.amount, event_date: built.body.event_date, memo: built.body.memo });
+      } else {
+        p = IR.capitalEvents.create(built.body);
+      }
+      var editing = !!S.editEvent;
+      return p.then(function (res) {
         if (!res.ok) { msg('ev-msg', false, IR.problemText(res, 'capital events')); return; }
-        msg('ev-msg', true, 'Recorded. Nothing was paid or sent.');
-        ['ev_amount', 'ev_memo'].forEach(function (k) { $(k).value = ''; });
+        clearEventForm();
+        msg('ev-msg', true, (editing ? 'Saved.' : 'Recorded.') + ' Nothing was paid or sent.');
+        return load();
+      });
+    }
+    function deleteEvent(id) {
+      var e = findById(S.events, id);
+      if (!e) return Promise.resolve();
+      var ask = 'Delete the ' + IR.kindWords(e.kind).toLowerCase() + ' of ' + IR.money(e.amount) + ' for ' + investorName(e.investor_id) + ' on ' +
+        (e.event_date || '') + '? It comes off every quarterly statement. This deletes the record only; no money moves.';
+      if (!(window.confirm && window.confirm(ask))) return Promise.resolve();
+      return IR.capitalEvents.del(e.id).then(function (res) {
+        if (!res.ok) { msg('ev-msg', false, IR.problemText(res, 'capital events')); return; }
+        if (String(S.editEvent) === String(e.id)) clearEventForm();
+        msg('ev-msg', true, 'Deleted. Nothing was paid or sent.');
         return load();
       });
     }
@@ -336,7 +463,13 @@
       if (t.id === 'inv-save') { saveInvestor(); return; }
       if (t.id === 'inv-cancel') { S.editing = null; t.style.display = 'none'; return; }
       if (t.id === 'stk-save') { saveStake(); return; }
+      if (t.id === 'stk-cancel') { clearStakeForm(); $('stk-msg').innerHTML = ''; return; }
       if (t.id === 'ev-save') { saveEvent(); return; }
+      if (t.id === 'ev-cancel') { clearEventForm(); $('ev-msg').innerHTML = ''; return; }
+      if (act === 'edit-stake') { setStakeEditing(findById(S.stakes, t.getAttribute('data-id'))); return; }
+      if (act === 'del-stake') { deleteStake(t.getAttribute('data-id')); return; }
+      if (act === 'edit-event') { setEventEditing(findById(S.events, t.getAttribute('data-id'))); return; }
+      if (act === 'del-event') { deleteEvent(t.getAttribute('data-id')); return; }
       if (t.id === 'ir-ask') { askMargo(); return; }
       if (act === 'edit-investor') { editInvestor(t.getAttribute('data-id')); return; }
       if (act === 'signin') { post({ type: 'tcc:signin:request' }); return; }
@@ -344,6 +477,11 @@
     });
     document.addEventListener('change', function (ev) {
       var id = ev.target && ev.target.id;
+      if ((id === 'stk_investor' || id === 'stk_company') && S.owner && !S.editStake) {
+        var have = stakeFor($('stk_investor').value, $('stk_company').value);
+        if (have) setStakeEditing(have, true);
+        return;
+      }
       if (id !== 'ir-period' && id !== 'ir-company') return;
       loadStatement().then(function (res) {
         /* a sign-in, add-on, clearance or not-set-up answer replaces the screen, never a stuck "Loading" */

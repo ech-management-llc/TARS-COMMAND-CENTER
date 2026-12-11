@@ -10,7 +10,8 @@
      GET  /api/ai/pending                      the AI drafts (a Tenant-Owner sees the account's)
      POST /api/ai/pending/{id}/approve         {edits, acks}   THE commit path, a person's click
      POST /api/ai/pending/{id}/reject          {}
-     POST /api/ai/pending/{id}/affirm          {kind, entity_code, edits} | {target_type, target_id}
+     POST /api/ai/pending/{id}/affirm          {kind, entity_code, edits} | {target_type, target_id} | {edits} (W4-06)
+     GET  /api/properties, GET /api/admin-records?kind=vendor   the W4-06 confirm form's pick lists (only when needed)
      GET  /api/calendar/pending                appointment drafts (the Calendar tile's same rows)
      POST /api/calendar/pending/{id}/approve   no body
      POST /api/calendar/pending/{id}/reject    no body
@@ -66,22 +67,46 @@
     propose_admin_record_update: 'document-navigator', propose_admin_record_delete: 'document-navigator',
     propose_document_update: 'document-navigator', propose_plan_section: 'business-plan',
     propose_layer_request: 'add-layer',
-    propose_listing: 'website-it', propose_listing_update: 'website-it' };
+    propose_listing: 'website-it', propose_listing_update: 'website-it',
+    // Step 4.2: Scout (W4-01a), Margo (W4-02b, W4-09), the document drop's lead drafts (W4-06), inbox filing (W4-14).
+    // propose_check (W4-13) has no tile on purpose: check records have no screen until wave 5, so its card has no
+    // Open button rather than one that opens a tile that does not show checks.
+    propose_deal_create: 'deal-finder', propose_deal_stage: 'deal-finder', propose_deal_decision: 'deal-finder',
+    propose_deal_promote: 'deal-finder',
+    propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts', propose_tax_record: 'taxes',
+    propose_intake_payable: 'vendors-payables', propose_intake_insurance: 'insurance',
+    propose_intake_compliance: 'compliance',
+    propose_lp_update: 'investor-reporting', propose_inbox_route: 'inbox' };
   // An admin record change opens the tile of the record's own kind when the draft names it (proposed_diff.target.kind).
   var TOOL_ADMIN_CHANGE = { propose_admin_record_update: 'y', propose_admin_record_delete: 'y' };
   // Tools whose server never takes a company change at approval (W4-02a, W4-03, W4-05b): the edit form shows the
   // company as fixed instead of offering an edit the server would ignore or refuse.
   var ENTITY_FIXED = { propose_payable: 'y', propose_payable_status: 'y', propose_reserve: 'y', propose_insurance_policy: 'y',
     propose_work_order: 'y', propose_work_order_update: 'y', propose_compliance_item: 'y', propose_reno_project: 'y',
-    propose_receipt_payable: 'y', propose_listing: 'y', propose_listing_update: 'y' };
+    propose_receipt_payable: 'y', propose_listing: 'y', propose_listing_update: 'y',
+    // step 4.2: W4-02b (financial_books refuses a company change), W4-06 (the lead's own gates), W4-09 (_edits takes
+    // narrative and headline only)
+    propose_transaction_category: 'y', propose_portfolio_fact: 'y', propose_tax_record: 'y',
+    propose_intake_payable: 'y', propose_intake_insurance: 'y', propose_intake_compliance: 'y', propose_lp_update: 'y' };
   // Other stored fields a tool's server never takes a change to at approval, drawn as fixed: Reed's late fee keeps only
   // amount and reason (portfolio _FEE_EDITABLE, the rest would be dropped without a word), Margo's status change locks
   // from_status (financial._merge), and a plan section change takes only its value (admin _plan_preauthorize).
   var FIXED_KEYS = { propose_late_fee: ['grace_days', 'oldest_unpaid_due_on'], propose_payable_status: ['from_status'],
-    propose_plan_section: ['section'] };
+    propose_plan_section: ['section'],
+    // step 4.2: a category change locks the category it moves from; a tax record stays a tax record
+    // (approve_denied_422_kind_pinned); an investor update keeps its quarter; a bill from a document stays unpaid
+    // (intake preauthorize refuses status and paid_date edits).
+    propose_transaction_category: ['from_category'], propose_tax_record: ['kind'], propose_lp_update: ['period'],
+    propose_intake_payable: ['status', 'paid_date'] };
   // Tools whose server takes no edit at all at approval (legal EDITABLE[applicant] is empty; admin record delete applies
   // edits through an empty list): the card offers no Edit, only Approve or Turn down.
-  var NO_EDIT = { propose_applicant_status: 'y', propose_admin_record_delete: 'y' };
+  // Step 4.2: a promote takes only the deal id (deals._merge_edits with no editable keys), and an inbox filing is
+  // approved as proposed (approve_denied_422_no_edits).
+  var NO_EDIT = { propose_applicant_status: 'y', propose_admin_record_delete: 'y', propose_deal_promote: 'y',
+    propose_inbox_route: 'y' };
+  // W4-06: the document drop's lead drafts wait as needs_input until a person confirms the property / vendor; the
+  // form for that is shared/quinn.js FLQuinn.intakeCard, drawn here too so the inbox can confirm them.
+  var INTAKE_TOOL = { propose_intake_payable: 'y', propose_intake_insurance: 'y', propose_intake_compliance: 'y' };
   var TILE_NAME = { 'personal-information': 'Personal Information', 'accounts-banking': 'Accounts & Banking',
     'loans-lenders': 'Loans & Lenders', 'vendors-professionals': 'Vendors & Professionals',
     'document-navigator': 'Document Navigator', calendar: 'Calendar',
@@ -90,7 +115,9 @@
     compliance: 'Compliance', 'build-renovate': 'Build & Renovate', 'punch-list': 'Punch List',
     recurring: 'Recurring', 'goals-growth': 'Goals & Growth', system: 'System', legal: 'Legal',
     'tenant-screening': 'Tenant Screening', entities: 'Entities', 'business-plan': 'Business Plan',
-    'add-layer': 'Add a layer', 'website-it': 'Website & IT', employees: 'Employees' };
+    'add-layer': 'Add a layer', 'website-it': 'Website & IT', employees: 'Employees',
+    'deal-finder': 'Deal Finder', financials: 'Financial Dashboard', 'portfolio-facts': 'Portfolio Facts',
+    taxes: 'Taxes', 'investor-reporting': 'Investor Reporting', inbox: 'Inbox' };
   var CAL_SOURCE_PERSON = { calendar: 'a person on the Calendar screen' };
   var TOOL_ADMIN = 'propose_admin_record', TOOL_LINK = 'propose_document_link';
   // The server takes a memory note as written or not at all (ai_fact_committer refuses any edit at approval with 422),
@@ -114,7 +141,8 @@
   }
   function kindLabel(kind) {
     var q = root.FLQuinn && root.FLQuinn.KIND_LABEL;
-    return (q && q[kind]) || KIND_LABEL[kind] || words(kind) || 'admin';
+    // this inbox's own words first (a People record stays 'People'), then Quinn's, then the kind's own name
+    return own(KIND_LABEL, kind) || (q && own(q, kind)) || words(kind) || 'admin';
   }
   function callX(method, path, body) {
     var a = root.flApi;
@@ -446,7 +474,8 @@
     return list;
   }
   function tileName(t) { return TILE_NAME[t] || words(t); }
-  function cardBody(item, entities) {
+  function intakeReady() { return !!(root.FLQuinn && typeof root.FLQuinn.intakeCard === 'function' && typeof root.FLQuinn.collectIntake === 'function'); }
+  function cardBody(item, entities, lists) {
     var id = item.id;
     if (item.source === 'calendar') {
       var p = item.args || {};
@@ -465,6 +494,20 @@
         '<div class="small dim">Open Document Navigator to approve this one.</div>' +
         '<div class="ap-btns">' + openBtn('document-navigator', 'Open Document Navigator') + btn('reject', id, 'Turn down') + '</div>';
     }
+    if (item.status === 'needs_input' && own(INTAKE_TOOL, item.tool)) {
+      if (intakeReady()) {
+        var form = '';
+        try {
+          form = root.FLQuinn.intakeCard(item.raw, { entities: withDraftEntity(item, entities),
+            properties: lists ? lists.properties : undefined, vendors: lists ? lists.vendors : undefined });
+        } catch (e) { form = ''; }
+        if (form) return '<div class="ap-intake" data-apintake="' + esc(id) + '">' + form + '</div>';
+      }
+      return fieldList(item) + reasoning(item) +
+        '<div class="small ap-warn">Confirm the property' + (item.tool === 'propose_intake_payable' ? ' and vendor' : '') +
+        ' in Quinn\'s drop box on Document Navigator before this can be approved.</div>' +
+        '<div class="ap-btns">' + openBtn('document-navigator', 'Open Document Navigator') + btn('reject', id, 'Turn down') + '</div>';
+    }
     if (item.status === 'needs_input') {
       return fieldList(item) + reasoning(item) +
         '<div class="small ap-warn">This one needs more from you.</div>' +
@@ -475,10 +518,10 @@
     return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') +
       '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
   }
-  function cardHtml(item, entities) {
+  function cardHtml(item, entities, lists) {
     var head = '<div class="ap-who small">' + esc(whoLine(item)) + (item.status === 'needs_input' ? ' <span class="ap-flag">needs your call</span>' : '') + '</div>' +
       '<div class="ap-title">' + esc(item.title) + '</div>';
-    return '<div class="ap-card" data-apcard="' + esc(item.source + ':' + item.id) + '">' + head + cardBody(item, entities) + '</div>';
+    return '<div class="ap-card" data-apcard="' + esc(item.source + ':' + item.id) + '">' + head + cardBody(item, entities, lists) + '</div>';
   }
 
   function inFrame() { try { return !!(root.parent && root.parent !== root); } catch (e) { return false; } }
@@ -490,7 +533,8 @@
 
   function mount(host, opts) {
     opts = opts || {};
-    var state = { filter: NAMES[opts.employee] ? opts.employee : null, result: null, msg: '', msgCls: '', entities: opts.entities || [], dirty: false };
+    var state = { filter: NAMES[opts.employee] ? opts.employee : null, result: null, msg: '', msgCls: '', entities: opts.entities || [], dirty: false,
+      lists: null, listsAsked: false };
     if (!host) return { reload: function () { return Promise.resolve(null); }, setFilter: function () {} };
     // Anything typed or ticked on a card marks the inbox as edited, so a late redraw never wipes it.
     function markDirty() { state.dirty = true; }
@@ -532,7 +576,7 @@
           body = '<div class="small muted">' + esc(state.filter ? 'Nothing from ' + NAMES[state.filter] + ' is waiting for your OK.' : 'Nothing is waiting for your OK.') + '</div>';
         } else body = '';
       } else {
-        body = items.map(function (it) { return cardHtml(it, state.entities); }).join('');
+        body = items.map(function (it) { return cardHtml(it, state.entities, state.lists); }).join('');
       }
       state.dirty = false;
       host.innerHTML = top + notes + filt + body +
@@ -622,6 +666,28 @@
           p.then(function (res) { return after(res, act, b); });
         });
       });
+      // W4-06: the 'Confirm property / vendor' form (shared/quinn.js intakeCard): confirm sends only what the person
+      // changed; the server re-runs the lead's own checks as this person.
+      host.querySelectorAll('[data-apintake]').forEach(function (wrap) {
+        wrap.querySelectorAll('[data-qact]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var item = itemFor(b); if (!item) return;
+            var act = b.getAttribute('data-qact');
+            if (act === 'reject' && !confirmReject(item)) return;
+            if (act !== 'reject' && act !== 'affirm') return;
+            b.disabled = true;
+            var p;
+            if (act === 'affirm') {
+              var form = wrap.querySelector('[data-qintake]') || wrap;
+              var got = {};
+              try { got = root.FLQuinn.collectIntake(form, item.raw) || {}; } catch (e) { got = {}; }
+              say('Confirming…', 'muted');
+              p = affirm(item, { edits: isObj(got.edits) ? got.edits : {} });
+            } else { say('Turning it down…', 'muted'); p = reject(item); }
+            p.then(function (res) { return after(res, act, b); });
+          });
+        });
+      });
       // Quinn's own card (shared/quinn.js): its approve / reject / affirm buttons and check-offs
       host.querySelectorAll('[data-apquinn]').forEach(function (wrap) {
         wrap.querySelectorAll('[data-qack]').forEach(function (cb) {
@@ -649,10 +715,34 @@
       });
     }
 
+    // W4-06: the property and vendor pick lists for the confirm form, read only when an intake draft waits for one.
+    // A failed read stays null and the form says so, keeping the draft's own pick; it is asked again on the next
+    // reload (an approve, a turn-down, a refresh), never in a loop. When the lists arrive after something was typed
+    // or ticked, only the intake forms' pickers are redrawn (W4-INT RB-1 / RC-6), so nothing typed is wiped and the
+    // form never stays on "Loading your property list…".
+    function loadLists(r) {
+      if (state.listsAsked || !r || !Array.isArray(r.items)) return;
+      if (!r.items.some(function (it) { return it.status === 'needs_input' && own(INTAKE_TOOL, it.tool); })) return;
+      state.listsAsked = true;
+      var get = function (path) {
+        return callX('GET', path).then(function (x) { return (x && x.ok && Array.isArray(x.data)) ? x.data : null; });
+      };
+      Promise.all([get('/api/properties'), get('/api/admin-records?kind=vendor')]).then(function (out) {
+        state.lists = { properties: out[0], vendors: out[1] };
+        if (out[0] === null || out[1] === null) state.listsAsked = false;
+        if (!state.dirty) { render(); return; }
+        if (root.FLQuinn && typeof root.FLQuinn.refreshTargets === 'function') {
+          Array.prototype.forEach.call(host.querySelectorAll('[data-apintake] [data-qintake]'), function (f) {
+            root.FLQuinn.refreshTargets(f, state.lists);
+          });
+        }
+      });
+    }
     function reload() {
       return load().then(function (r) {
         state.result = r;
         render();
+        loadLists(r);
         if (typeof opts.onLoad === 'function') { try { opts.onLoad(r); } catch (e) {} }
         return r;
       }, function () {

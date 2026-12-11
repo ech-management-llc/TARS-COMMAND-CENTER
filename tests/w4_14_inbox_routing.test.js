@@ -315,6 +315,55 @@ const PROPS = { ok: true, status: 200, data: [{ id: PROP, address: '412 Oakmont 
     ok(/texts are filed by the account owner only/.test(t.text('fil-msg')), 'a refused text says only the owner can file it');
   }
 
+  // ── 7b. W4-INT fixes: hidden targets, every listed ref read, no silent move ──
+  section('7b. a filing to a record you cannot see; long lists; an unread filing (W4-INT RC-5, RB-3)');
+  {
+    // RC-5: the API hides the record (target_hidden) but the message is filed
+    const world = { 'GET /api/inbox/items': { ok: true, status: 200, data: { ready: true, items: [item({ status: 'filed', target_type: null, target_id: null, target_hidden: true })] } },
+      'GET /api/ai/pending': { ok: true, status: 200, data: [] } };
+    const t = await makeTile({ google: Object.assign({}, CONNECTED, { inbox: { ok: true, status: 200, data: { messages: [mail('m1', 'x')] } } }), api: scripted(world) });
+    ok(/Filed/.test(rows(t)[0].textContent) && !/Filed:/.test(rows(t)[0].textContent), 'a hidden-target row shows a Filed pill that names no kind');
+    rows(t)[0].click(); await settle();
+    ok(/Filed to a record you cannot see/.test(t.text('file-panel')), 'the panel says it is filed to a record you cannot see');
+    ok(btn(t, '[data-fil="go"]') === null && btn(t, '[data-fil="move"]') === null && btn(t, '[data-fil="unfile"]') === null,
+      'and offers no File it, Move or Unfile (the server would answer 404)');
+    ok(!/Marked filed/.test(t.text('file-panel')), 'no "Marked filed." under a File it picker');
+  }
+  {
+    // RB-3: 60 texts -> two reads (50 + 10); a filed text far down the list shows its pill
+    const leads = [];
+    for (let i = 1; i <= 60; i++) leads.push({ id: 'L-' + i, owner_user_id: 'o-1', from_phone: PHONE, body: 'text ' + i, status: 'new', created_at: '2026-12-01T15:00:00Z' });
+    const world = {
+      'GET /api/sms/leads': { ok: true, status: 200, data: leads }, 'GET /api/ai/pending': { ok: true, status: 200, data: [] },
+      'GET /api/inbox/items': (b, p) => {
+        const refs = decodeURIComponent(p.split('external_refs=')[1] || '').split(',');
+        return { ok: true, status: 200, data: { ready: true, items: refs.indexOf('L-55') >= 0
+          ? [item({ source: 'sms', external_ref: 'L-55', status: 'filed', target_type: 'property', target_id: PROP })] : [] } };
+      },
+    };
+    const t = await makeTile({ api: scripted(world) });
+    const reads = t.calls.filter((c) => c.path.indexOf('/api/inbox/items?') === 0)
+      .map((c) => decodeURIComponent(c.path.split('external_refs=')[1]).split(',').length);
+    eq(reads, [50, 10], 'every listed ref is read, 50 a call');
+    const r55 = t.doc.querySelector('#msglist .msg[data-id="L-55"]');
+    ok(r55 && /Filed: Property/.test(r55.textContent), 'the 55th text shows its Filed pill');
+  }
+  {
+    // RB-3: the board did not know the message was filed; the create answer says it is -> show it, never route
+    const world = {
+      'GET /api/inbox/items': NONE_FILED, 'GET /api/ai/pending': { ok: true, status: 200, data: [] }, 'GET /api/properties': PROPS,
+      'POST /api/inbox/items': { ok: true, status: 200, data: item({ status: 'filed', target_type: 'deal', target_id: 'd1' }) },
+      ['PUT /api/inbox/items/' + ITEM + '/route']: (b) => ({ ok: true, status: 200, data: item({ status: 'filed', target_type: b.target_type, target_id: b.target_id }) }),
+    };
+    const t = await makeTile({ google: Object.assign({}, CONNECTED, { inbox: { ok: true, status: 200, data: { messages: [mail('m1', 'x')] } } }), api: scripted(world) });
+    rows(t)[0].click(); await settle();
+    await pick(t, 'property', PROP);
+    btn(t, '[data-fil="go"]').click(); await settle();
+    eq(t.calls.filter((c) => c.method === 'PUT').length, 0, 'an already-filed message is never routed from File it');
+    ok(/already filed to Deal/.test(t.text('fil-msg')) && /Nothing was changed/.test(t.text('fil-msg')), 'the screen says where it is already filed');
+    ok(/Filed to: Deal/.test(t.text('file-panel')) && btn(t, '[data-fil="move"]') !== null, 'the panel now shows the filing with Move');
+  }
+
   // ── 8. nothing is sent ─────────────────────────────────────────────
   section('8. nothing on the filing panel sends');
   {
