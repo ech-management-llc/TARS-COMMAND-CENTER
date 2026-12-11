@@ -46,6 +46,8 @@
 .att:first-of-type{border-top:0}
 .att .nm{font-weight:700;word-break:break-all}
 .ok{color:var(--green)} .err{color:var(--red,#f87171)}
+.srcpill2.filed{color:#c4b5fd;border-color:#5b4b8a}
+.quinn-sug{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}
 @media(max-width:760px){ .split{flex-direction:column} .msgs{width:100%} }
 </style>
 </head>
@@ -575,6 +577,329 @@
     bootEmpty();   // first paint: empty and honest while the reads are out
     return Promise.all([loadDrafts(), loadMail(), loadLeads()]);
   }
+</script>
+<script>
+  // W4-14. FILE TO A RECORD — file a mail message or a text to an existing record inside Foundation Layer
+  // (company, property, deal, work order, admin record or lease), and decide Quinn's suggestions to do so.
+  //   · filing   — POST /api/inbox/items {source, external_ref}, then PUT /api/inbox/items/{id}/route
+  //                {target_type, target_id}; DELETE .../route takes it off; PATCH /api/inbox/items/{id} marks it
+  //                done or archived. The record list comes from each record's own scoped list read.
+  //   · Quinn    — her propose_inbox_route drafts (GET /api/ai/pending): confirm the record (affirm), approve,
+  //                or turn down. Nothing is filed until a person approves.
+  // Filing is a note in Foundation Layer only: nothing here emails, texts or replies to anyone. This script is
+  // kept apart from the W2-32 script above and reaches it only through that script's own functions
+  // (selectMail / selectText / renderList / bootInbox), which it wraps.
+  var FIL = { ready:true, denied:false, byKey:{}, quinn:[], moving:false, recs:{}, loaded:false };
+  var FIL_TYPES = [['entity','Company'],['property','Property'],['deal','Deal'],['work_order','Work order'],
+    ['admin_record','Admin record'],['lease','Lease']];
+  var FIL_COPY = {
+    notSetUp: 'Filing needs a database update that has not been applied yet.',
+    tier: 'Filing mail is limited to cleared principals — ask an owner.',
+    record: 'That record is not one you can see.',
+    note: 'Filing keeps a note in Foundation Layer only — nobody is emailed or texted.'
+  };
+  var FIL_TOOL = 'propose_inbox_route';
+  function filEnc(s){ return encodeURIComponent(String(s==null?'':s)); }
+  var filingApi = {
+    items: function(params){
+      var q=[]; Object.keys(params||{}).forEach(function(k){ if(params[k]!=null && params[k]!=='') q.push(k+'='+filEnc(params[k])); });
+      return flApi.callX('GET', '/api/inbox/items'+(q.length?('?'+q.join('&')):''));
+    },
+    createItem: function(body){ return flApi.callX('POST', '/api/inbox/items', body); },
+    routeItem: function(id, body){ return flApi.callX('PUT', '/api/inbox/items/'+filEnc(id)+'/route', body); },
+    unrouteItem: function(id){ return flApi.callX('DELETE', '/api/inbox/items/'+filEnc(id)+'/route'); },
+    patchItem: function(id, body){ return flApi.callX('PATCH', '/api/inbox/items/'+filEnc(id), body); },
+    records: function(path){ return flApi.callX('GET', path); },
+    pending: function(){ return flApi.callX('GET', '/api/ai/pending'); },
+    affirm: function(id, body){ return flApi.callX('POST', '/api/ai/pending/'+filEnc(id)+'/affirm', body); },
+    approve: function(id){ return flApi.callX('POST', '/api/ai/pending/'+filEnc(id)+'/approve', { edits:null, acks:[] }); },
+    reject: function(id){ return flApi.callX('POST', '/api/ai/pending/'+filEnc(id)+'/reject'); }
+  };
+
+  /* ── pure helpers (tests/w4_14_inbox_routing.test.js) ── */
+  function filSource(kind){ return kind==='text' ? 'sms' : 'gmail'; }
+  function filKey(kind, id){ return filSource(kind)+':'+id; }
+  function filTypeLabel(t){ for(var i=0;i<FIL_TYPES.length;i++){ if(FIL_TYPES[i][0]===t) return FIL_TYPES[i][1]; } return 'Record'; }
+  // The scoped list read for one kind of record (admin records need their folder first: kind).
+  function filRecordsPath(type, kind){
+    if(type==='entity') return '/api/entities';
+    if(type==='property') return '/api/properties';
+    if(type==='deal') return '/api/deals';
+    if(type==='work_order') return '/api/work-orders';
+    if(type==='lease') return '/api/leases';
+    if(type==='admin_record') return kind ? '/api/admin-records?kind='+filEnc(kind) : '/api/admin-records/kinds';
+    return null;
+  }
+  // [{id, label}] for a picker, from the list read's answer. The id is what the filing route takes.
+  function filOptions(type, data){
+    var rows=Array.isArray(data) ? data : [];
+    return rows.map(function(r){
+      r=r||{};
+      if(type==='entity') return { id:r.code, label:(r.name||r.code||'')+(r.code?(' ('+r.code+')'):'') };
+      if(type==='property') return { id:r.id, label:r.address||'Property' };
+      if(type==='deal') return { id:r.id, label:r.address||((r.analysis||{}).label)||'Deal' };
+      if(type==='work_order'){ var iss=(r.details||{}).issue || String(r.notes||'').split('\n')[0];
+        return { id:r.id, label:(iss||'Work order').slice(0,80)+(r.status?(' ('+r.status+')'):'') }; }
+      if(type==='admin_record') return { id:r.id, label:r.label||'Record' };
+      if(type==='lease') return { id:r.id, label:'Lease'+(r.starts_on?(' from '+r.starts_on):'')+(r.status?(' ('+r.status+')'):'') };
+      return { id:r.id, label:String(r.id||'') };
+    }).filter(function(o){ return o.id!=null && o.id!==''; });
+  }
+  // Plain words for a failed filing step. step: 'create' | 'route' | 'unroute' | 'status' | 'records' | 'decide'
+  function filFailText(r, step){
+    var st=r&&r.status;
+    if(st===503) return FIL_COPY.notSetUp;
+    if(st===403 && step==='decide') return 'Only the person who asked Quinn, or the account owner, can decide this — and the mailbox is limited to cleared principals.';
+    if(st===403 && step==='route') return 'You can see that record but not change it (view only), so you cannot file to it.';
+    if(st===403) return FIL_COPY.tier;
+    if(st===404 && step==='create') return 'That message is not one you can file (texts are filed by the account owner only).';
+    if(st===404) return FIL_COPY.record;
+    if(st===409 && step==='decide') return 'Someone already decided this, or it still needs a record — reload to see where it stands.';
+    if(st===409) return 'That filing changed while you were working on it — reload and try again.';
+    if(st===422) return 'Pick a kind of record and the record first.';
+    if(st===0) return 'You are signed out or offline. Nothing was filed.';
+    return 'Could not do that'+(st?(' ('+st+')'):'')+'. Nothing changed.';
+  }
+  // Quinn's open filing suggestions for one message.
+  function filQuinnFor(rows, source, ref){
+    return (Array.isArray(rows)?rows:[]).filter(function(p){
+      var a=(p&&p.args)||{};
+      return p && p.tool===FIL_TOOL && (p.status==='pending' || p.status==='needs_input') &&
+        a.source===source && String(a.external_ref)===String(ref);
+    });
+  }
+  function filCardRecord(p){
+    var a=(p&&p.args)||{};
+    if(a.target_id && !a.new_work_order){        // the record that will be written, by its own name
+      var known=filKnownName(a.target_type, a.target_id);
+      if(known) return known;
+    }
+    var f=((p&&p.card)||{}).fields||[];
+    for(var i=0;i<f.length;i++){ if(f[i] && f[i][0]==='Record') return String(f[i][1]); }
+    return (p&&p.args&&p.args.target_descriptor) || 'a record';
+  }
+  function filKnownName(type, id){
+    var list=FIL.recs[type]||[];
+    for(var i=0;i<list.length;i++){ if(String(list[i].id)===String(id)) return list[i].label; }
+    return '';
+  }
+  function filRecordName(item){
+    return filKnownName(item.target_type, item.target_id) || String(item.target_id||'').slice(0,12);
+  }
+
+  /* ── what is already filed: one read for the listed messages ── */
+  function filRefs(){
+    var refs=[];
+    (GMSGS||[]).forEach(function(m){ if(m && m.id) refs.push(String(m.id)); });
+    (LEADS||[]).forEach(function(l){ if(l && l.id) refs.push(String(l.id)); });
+    return refs.slice(0, 50);
+  }
+  function filRefresh(){
+    if(!apiReady()) return Promise.resolve();
+    var refs=filRefs();
+    var itemsP = refs.length ? filingApi.items({ external_refs: refs.join(',') }) : Promise.resolve(null);
+    return Promise.all([itemsP, filingApi.pending()]).then(function(res){
+      var r=res[0], q=res[1];
+      if(r){
+        if(r.ok && r.data && r.data.ready===false){ FIL.ready=false; FIL.byKey={}; }
+        else if(r.ok && r.data && Array.isArray(r.data.items)){
+          FIL.ready=true; FIL.byKey={};
+          r.data.items.forEach(function(it){ FIL.byKey[it.source+':'+it.external_ref]=it; });
+        } else if(r.status===503){ FIL.ready=false; }
+        FIL.denied = !!(r && r.status===403);
+      }
+      FIL.quinn = (q && q.ok && Array.isArray(q.data)) ? q.data : [];
+      FIL.loaded=true;
+      renderList();
+      if(SEL) filMount();
+    }).catch(function(){});
+  }
+  function filPills(){
+    var list=document.getElementById('msglist'); if(!list) return;
+    Array.prototype.forEach.call(list.querySelectorAll('.msg[data-kind]'), function(row){
+      var it=FIL.byKey[filKey(row.getAttribute('data-kind'), row.getAttribute('data-id'))];
+      var from=row.querySelector('.from');
+      if(it && it.target_type && from) from.insertAdjacentHTML('beforeend', ' <span class="srcpill2 filed">Filed: '+esc(filTypeLabel(it.target_type))+'</span>');
+    });
+  }
+
+  /* ── the FILE TO A RECORD panel ── */
+  function filPicker(goLabel){
+    var opts='<option value="">Pick a kind of record</option>'+FIL_TYPES.map(function(t){ return '<option value="'+esc(t[0])+'">'+esc(t[1])+'</option>'; }).join('');
+    return '<div class="row"><select id="fil-type" aria-label="Kind of record">'+opts+'</select>'+
+      '<select id="fil-kind" aria-label="Admin record folder" style="display:none"><option value="">Pick a folder</option></select>'+
+      '<select id="fil-rec" aria-label="Record" disabled><option value="">Pick the record</option></select>'+
+      (goLabel ? '<button type="button" class="fbtn2 pri" data-fil="go">'+esc(goLabel)+'</button>' : '')+'</div>';
+  }
+  function filQuinnHtml(list){
+    return list.map(function(p){
+      var who='Quinn suggests filing this to '+filCardRecord(p)+(p.args&&p.args.target_type?(' ('+filTypeLabel(p.args.target_type)+')'):'')+'.';
+      var newWo = !!(p.args && p.args.new_work_order);
+      var btns = p.status==='needs_input'
+        ? (newWo ? '<button type="button" class="fbtn2" data-fil-q="affirm-new" data-fil-id="'+esc(p.id)+'">Confirm new work order</button><span class="small dim"> or </span>' : '')+
+          '<button type="button" class="fbtn2" data-fil-q="affirm" data-fil-id="'+esc(p.id)+'">Confirm record</button><span class="small dim"> Pick the record above first.</span>'
+        : '<button type="button" class="fbtn2 pri" data-fil-q="approve" data-fil-id="'+esc(p.id)+'">Approve</button>'+
+          '<button type="button" class="fbtn2" data-fil-q="reject" data-fil-id="'+esc(p.id)+'">Turn down</button>';
+      return '<div class="quinn-sug" data-fil-sug="'+esc(p.id)+'"><div class="small"><b>'+esc(who)+'</b></div><div class="row">'+btns+'</div></div>';
+    }).join('');
+  }
+  function filPanelInner(){
+    if(!SEL) return '';
+    var head='<div class="section-label" style="margin:0">FILE TO A RECORD</div>';
+    var note='<div class="small dim" style="margin-top:6px">'+esc(FIL_COPY.note)+'</div>';
+    if(!FIL.ready) return head+'<div class="small err" id="fil-msg">'+esc(FIL_COPY.notSetUp)+'</div>'+note;
+    if(FIL.denied) return head+'<div class="small err" id="fil-msg">'+esc(FIL_COPY.tier)+'</div>'+note;
+    var it=FIL.byKey[filKey(SEL.kind, SEL.id)];
+    var sugs=filQuinnFor(FIL.quinn, filSource(SEL.kind), SEL.id);
+    var needsPick=sugs.some(function(p){ return p.status==='needs_input'; });
+    var html=head;
+    if(it && it.target_type){
+      html+='<div class="row"><span>Filed to: <b>'+esc(filTypeLabel(it.target_type))+'</b> · '+esc(filRecordName(it))+
+        ' <span class="small dim">('+esc(it.status||'filed')+')</span></span></div>'+
+        '<div class="row"><button type="button" class="fbtn2" data-fil="move">Move</button>'+
+        '<button type="button" class="fbtn2" data-fil="unfile">Unfile</button>'+
+        (it.status!=='done' ? '<button type="button" class="fbtn2" data-fil="status" data-fil-status="done">Mark done</button>' : '')+
+        (it.status!=='archived' ? '<button type="button" class="fbtn2" data-fil="status" data-fil-status="archived">Archive</button>' : '')+'</div>';
+      if(FIL.moving || needsPick) html+=filPicker(FIL.moving ? 'Move here' : '');
+    } else {
+      html+=filPicker('File it');
+      if(it && it.status && it.status!=='open') html+='<div class="small dim">Marked '+esc(it.status)+'.</div>';
+    }
+    if(sugs.length) html+='<div class="section-label" style="margin:8px 0 0">QUINN\'S SUGGESTION</div>'+filQuinnHtml(sugs);
+    return html+'<div class="small" id="fil-msg"></div>'+note;
+  }
+  function filMount(){
+    if(!apiReady() || !SEL) return;
+    var flow=document.getElementById('flow'); if(!flow) return;
+    var host=document.getElementById('file-panel');
+    if(host) host.innerHTML=filPanelInner();
+    else flow.insertAdjacentHTML('beforeend', '<div class="act" id="file-panel">'+filPanelInner()+'</div>');
+  }
+  function filMsg(ok, text){ var m=document.getElementById('fil-msg'); if(m) m.innerHTML='<span class="'+(ok?'ok':'err')+'">'+esc(text)+'</span>'; }
+
+  /* ── the record picker ── */
+  function filFill(selId, options, placeholder){
+    var s=document.getElementById(selId); if(!s) return;
+    s.innerHTML='<option value="">'+esc(placeholder)+'</option>'+options.map(function(o){ return '<option value="'+esc(o.id)+'">'+esc(o.label)+'</option>'; }).join('');
+    s.disabled=!options.length;
+  }
+  function filTypeChanged(){
+    var type=(document.getElementById('fil-type')||{}).value, at=SEL;
+    var kindSel=document.getElementById('fil-kind');
+    filFill('fil-rec', [], 'Pick the record');
+    if(kindSel) kindSel.style.display = type==='admin_record' ? '' : 'none';
+    if(!type) return Promise.resolve();
+    return filingApi.records(filRecordsPath(type)).then(function(r){
+      if(SEL!==at) return;
+      if(!(r && r.ok)){ filMsg(false, filFailText(r, 'records')); return; }
+      if(type==='admin_record'){
+        var kinds=((r.data&&r.data.kinds)||[]).filter(function(k){ return k && k.readable!==false; });
+        filFill('fil-kind', kinds.map(function(k){ return { id:k.kind, label:String(k.kind).replace(/_/g,' ') }; }), 'Pick a folder');
+        return;
+      }
+      var opts=filOptions(type, r.data); FIL.recs[type]=opts;
+      filFill('fil-rec', opts, opts.length ? 'Pick the record' : 'No records you can see');
+    });
+  }
+  function filKindChanged(){
+    var kind=(document.getElementById('fil-kind')||{}).value, at=SEL;
+    filFill('fil-rec', [], 'Pick the record');
+    if(!kind) return Promise.resolve();
+    return filingApi.records(filRecordsPath('admin_record', kind)).then(function(r){
+      if(SEL!==at) return;
+      if(!(r && r.ok)){ filMsg(false, filFailText(r, 'records')); return; }
+      var opts=filOptions('admin_record', r.data); FIL.recs.admin_record=opts;
+      filFill('fil-rec', opts, opts.length ? 'Pick the record' : 'No records you can see');
+    });
+  }
+  function filPicked(){
+    var t=document.getElementById('fil-type'), r=document.getElementById('fil-rec');
+    var type=t?t.value:'', id=r?r.value:'';
+    return (type && id) ? { target_type:type, target_id:id } : null;
+  }
+
+  /* ── the actions ── */
+  function filDone(at, okText){
+    FIL.moving=false;
+    if(SEL!==at) return;
+    renderList(); filMount(); filMsg(true, okText);
+  }
+  function filFile(){
+    var pick=filPicked(), at=SEL;
+    if(!pick){ filMsg(false, filFailText({status:422})); return Promise.resolve(); }
+    var key=filKey(at.kind, at.id), have=FIL.byKey[key];
+    var created = have ? Promise.resolve({ ok:true, data:have })
+      : filingApi.createItem({ source:filSource(at.kind), external_ref:String(at.id) });
+    filMsg(true, 'Filing…');
+    return created.then(function(r){
+      if(!(r && r.ok && r.data && r.data.id)){ if(SEL===at) filMsg(false, filFailText(r, 'create')); return; }
+      FIL.byKey[key]=r.data;
+      return filingApi.routeItem(r.data.id, pick).then(function(r2){
+        if(!(r2 && r2.ok)){ if(SEL===at) filMsg(false, filFailText(r2, 'route')); return; }
+        FIL.byKey[key]=r2.data;
+        filDone(at, 'Filed to '+filTypeLabel(pick.target_type)+'. It is a note in Foundation Layer only — nobody was emailed or texted.');
+      });
+    });
+  }
+  function filUnfile(){
+    var at=SEL, it=FIL.byKey[filKey(at.kind, at.id)]; if(!it) return Promise.resolve();
+    return filingApi.unrouteItem(it.id).then(function(r){
+      if(!(r && r.ok)){ if(SEL===at) filMsg(false, filFailText(r, 'unroute')); return; }
+      FIL.byKey[filKey(at.kind, at.id)]=r.data;
+      filDone(at, 'Unfiled. The message is back to open.');
+    });
+  }
+  function filStatus(status){
+    var at=SEL, it=FIL.byKey[filKey(at.kind, at.id)]; if(!it) return Promise.resolve();
+    return filingApi.patchItem(it.id, { status:status }).then(function(r){
+      if(!(r && r.ok)){ if(SEL===at) filMsg(false, filFailText(r, 'status')); return; }
+      FIL.byKey[filKey(at.kind, at.id)]=r.data;
+      filDone(at, status==='done' ? 'Marked done.' : 'Archived.');
+    });
+  }
+  function filDecide(what, id){
+    var at=SEL, call;
+    if(what==='affirm'){
+      var pick=filPicked();
+      if(!pick){ filMsg(false, filFailText({status:422})); return Promise.resolve(); }
+      call=filingApi.affirm(id, pick);
+    } else if(what==='affirm-new'){
+      call=filingApi.affirm(id, { target_type:'work_order' });   // keep Quinn's new work order plan
+    } else if(what==='approve') call=filingApi.approve(id);
+    else call=filingApi.reject(id);
+    return call.then(function(r){
+      if(!(r && r.ok)){ if(SEL===at) filMsg(false, filFailText(r, 'decide')); return; }
+      var said = what==='affirm' ? 'Record confirmed. Approve it when it looks right.'
+        : what==='affirm-new' ? 'New work order confirmed. Approve it when it looks right.'
+        : what==='approve' ? 'Approved — filed. Nobody was emailed or texted.' : 'Turned down. Nothing was filed.';
+      return filRefresh().then(function(){ if(SEL===at) filMsg(true, said); });
+    });
+  }
+  document.getElementById('flow').addEventListener('click', function(e){
+    var t=e.target; if(!t || !t.closest) return;
+    var b=t.closest('[data-fil]');
+    if(b){
+      var w=b.getAttribute('data-fil');
+      if(w==='go') return filFile();
+      if(w==='unfile') return filUnfile();
+      if(w==='status') return filStatus(b.getAttribute('data-fil-status'));
+      if(w==='move'){ FIL.moving=true; filMount(); return; }
+    }
+    var q=t.closest('[data-fil-q]');
+    if(q) return filDecide(q.getAttribute('data-fil-q'), q.getAttribute('data-fil-id'));
+  });
+  document.getElementById('flow').addEventListener('change', function(e){
+    var t=e.target; if(!t) return;
+    if(t.id==='fil-type') return filTypeChanged();
+    if(t.id==='fil-kind') return filKindChanged();
+  });
+
+  /* ── hooks into the W2-32 script: after it draws the list or a message, add the filing parts ── */
+  var filBaseRenderList=renderList, filBaseSelectMail=selectMail, filBaseSelectText=selectText, filBaseBoot=bootInbox;
+  renderList=function(){ filBaseRenderList(); filPills(); };
+  selectMail=function(id){ FIL.moving=false; var r=filBaseSelectMail(id); filMount(); return r; };
+  selectText=function(id){ FIL.moving=false; var r=filBaseSelectText(id); filMount(); return r; };
+  bootInbox=function(){ return Promise.resolve(filBaseBoot()).then(function(){ return filRefresh(); }); };
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261205b"></script>
 <script>FLSettings.mount({tileId:'inbox'});</script>
