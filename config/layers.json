@@ -1388,7 +1388,7 @@
       "id": "employees",
       "title": "Employees",
       "icon": "👔",
-      "desc": "hire · skip · manage your AI staff",
+      "desc": "hire · skip · manage your AI staff and your people",
       "group": "admin",
       "tier": "L1",
       "enabled": true,

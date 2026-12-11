@@ -74,7 +74,13 @@ section('A2. sources');
     ok(s.machine && /^From /.test(s.label), k + ': plain words (' + s.label + ')');
     ok(LAYERS.has(s.layer), k + ': opens a real tile (' + s.layer + ')');
   });
-  eq(Object.keys(CL.SOURCES).sort(), KINDS.slice().sort(), 'every server source kind, and nothing else');
+  // W4-10: the 1031 clocks have plain words but no screen to open yet (null layer, never a made-up tile id)
+  const NO_TILE = ['exchange_1031_identify', 'exchange_1031_close'];
+  NO_TILE.forEach((k) => {
+    eq(CL.sourceInfo(k), { machine: true, label: 'From a 1031 exchange', layer: null }, k + ': plain words, no tile to open');
+  });
+  eq(Object.keys(CL.SOURCES).sort(), KINDS.concat(NO_TILE).sort(), 'every server source kind, and nothing else');
+  eq(CL.sourceInfo('constructor'), { machine: true, label: 'Kept from another record', layer: null }, 'a kind named like an inherited property is still just another record');
   eq(CL.sourceInfo(null), { machine: false, label: 'Added by hand', layer: null }, 'no source = a person\'s own row');
   eq(CL.sourceInfo('something_new'), { machine: true, label: 'Kept from another record', layer: null }, 'an unknown source is still kept from another record');
   ok(CL.isMachineOwned({ source_kind: '' }) && !CL.isMachineOwned({ source_kind: null }) && !CL.isMachineOwned({}), "'' is machine-owned, as the server's IS NOT NULL reads it");

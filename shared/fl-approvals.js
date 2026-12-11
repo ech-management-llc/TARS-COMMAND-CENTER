@@ -43,13 +43,54 @@
   var NO_NAME = 'your AI team';
   var AI_WAITING = { pending: 1, needs_input: 1 };
   var KIND_LABEL = { personal_info: 'Personal Information', bank_account: 'Accounts & Banking',
-    loan: 'Loans & Lenders', vendor: 'Vendors & Professionals' };
+    loan: 'Loans & Lenders', vendor: 'Vendors & Professionals', employee: 'People' };
+  // A People record (W4-12, kind 'employee') is drawn on the Employees tile, in its People section.
   var KIND_TILE = { personal_info: 'personal-information', bank_account: 'accounts-banking',
-    loan: 'loans-lenders', vendor: 'vendors-professionals' };
-  var TOOL_TILE = { propose_document_link: 'document-navigator' };
+    loan: 'loans-lenders', vendor: 'vendors-professionals', employee: 'employees' };
+  // Each proposal tool -> the tile that holds what it changes (the card's Open button). Wave 4 step 4.1 (W4-INT):
+  // Reed (W4-01b), Margo (W4-02a), Jordan (W4-03), TARS (W4-04a), Dean (W4-04b), Quinn (W4-05a), Iris (W4-05b).
+  var TOOL_TILE = { propose_document_link: 'document-navigator',
+    propose_property_change: 'property-file', propose_lease_change: 'rent-roll',
+    propose_ledger_entry: 'rent-roll', propose_late_fee: 'rent-roll',
+    propose_payable: 'vendors-payables', propose_payable_status: 'vendors-payables',
+    propose_reserve: 'reserves-capex', propose_insurance_policy: 'insurance',
+    propose_work_order: 'maintenance', propose_work_order_update: 'maintenance',
+    propose_compliance_item: 'compliance', propose_reno_project: 'build-renovate',
+    propose_receipt_payable: 'maintenance',
+    propose_deadline: 'calendar', propose_deadline_update: 'calendar',
+    propose_punch_task: 'punch-list', propose_punch_task_update: 'punch-list',
+    propose_recurring: 'recurring', propose_recurring_update: 'recurring',
+    propose_goal: 'goals-growth', propose_goal_update: 'goals-growth', propose_area_toggle: 'system',
+    propose_legal_matter: 'legal', propose_legal_matter_update: 'legal',
+    propose_applicant_status: 'tenant-screening', propose_entity_update: 'entities',
+    propose_admin_record_update: 'document-navigator', propose_admin_record_delete: 'document-navigator',
+    propose_document_update: 'document-navigator', propose_plan_section: 'business-plan',
+    propose_layer_request: 'add-layer',
+    propose_listing: 'website-it', propose_listing_update: 'website-it' };
+  // An admin record change opens the tile of the record's own kind when the draft names it (proposed_diff.target.kind).
+  var TOOL_ADMIN_CHANGE = { propose_admin_record_update: 'y', propose_admin_record_delete: 'y' };
+  // Tools whose server never takes a company change at approval (W4-02a, W4-03, W4-05b): the edit form shows the
+  // company as fixed instead of offering an edit the server would ignore or refuse.
+  var ENTITY_FIXED = { propose_payable: 'y', propose_payable_status: 'y', propose_reserve: 'y', propose_insurance_policy: 'y',
+    propose_work_order: 'y', propose_work_order_update: 'y', propose_compliance_item: 'y', propose_reno_project: 'y',
+    propose_receipt_payable: 'y', propose_listing: 'y', propose_listing_update: 'y' };
+  // Other stored fields a tool's server never takes a change to at approval, drawn as fixed: Reed's late fee keeps only
+  // amount and reason (portfolio _FEE_EDITABLE, the rest would be dropped without a word), Margo's status change locks
+  // from_status (financial._merge), and a plan section change takes only its value (admin _plan_preauthorize).
+  var FIXED_KEYS = { propose_late_fee: ['grace_days', 'oldest_unpaid_due_on'], propose_payable_status: ['from_status'],
+    propose_plan_section: ['section'] };
+  // Tools whose server takes no edit at all at approval (legal EDITABLE[applicant] is empty; admin record delete applies
+  // edits through an empty list): the card offers no Edit, only Approve or Turn down.
+  var NO_EDIT = { propose_applicant_status: 'y', propose_admin_record_delete: 'y' };
   var TILE_NAME = { 'personal-information': 'Personal Information', 'accounts-banking': 'Accounts & Banking',
     'loans-lenders': 'Loans & Lenders', 'vendors-professionals': 'Vendors & Professionals',
-    'document-navigator': 'Document Navigator', calendar: 'Calendar' };
+    'document-navigator': 'Document Navigator', calendar: 'Calendar',
+    'property-file': 'Property File', 'rent-roll': 'Rent Roll', 'vendors-payables': 'Vendors & Payables',
+    'reserves-capex': 'Reserves & CapEx', insurance: 'Insurance', maintenance: 'Maintenance',
+    compliance: 'Compliance', 'build-renovate': 'Build & Renovate', 'punch-list': 'Punch List',
+    recurring: 'Recurring', 'goals-growth': 'Goals & Growth', system: 'System', legal: 'Legal',
+    'tenant-screening': 'Tenant Screening', entities: 'Entities', 'business-plan': 'Business Plan',
+    'add-layer': 'Add a layer', 'website-it': 'Website & IT', employees: 'Employees' };
   var CAL_SOURCE_PERSON = { calendar: 'a person on the Calendar screen' };
   var TOOL_ADMIN = 'propose_admin_record', TOOL_LINK = 'propose_document_link';
   // The server takes a memory note as written or not at all (ai_fact_committer refuses any edit at approval with 422),
@@ -62,6 +103,10 @@
     });
   }
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  // a map's own string value for a key a server row names, never something inherited ('constructor', '__proto__')
+  function own(map, k) {
+    return (typeof k === 'string' && Object.prototype.hasOwnProperty.call(map, k) && typeof map[k] === 'string') ? map[k] : null;
+  }
   function strList(x) { return Array.isArray(x) ? x.filter(function (v) { return typeof v === 'string'; }) : []; }
   function words(s) {
     var w = String(s || '').replace(/^propose_/, '').replace(/[_-]+/g, ' ').trim();
@@ -114,6 +159,8 @@
     if (typeof row.summary === 'string' && row.summary.trim()) return row.summary.trim();
     if (row.tool === TOOL_ADMIN) return 'File a ' + kindLabel(args.kind) + ' record';
     if (row.tool === TOOL_LINK) return 'Link a document';
+    // the committer's own card title (W4-03): plain text, drawn escaped like every other title
+    if (isObj(row.card) && typeof row.card.title === 'string' && row.card.title.trim()) return row.card.title.trim();
     return 'Proposed change: ' + (words(row.tool) || 'unnamed');
   }
   function normalizeAi(row, empById) {
@@ -124,8 +171,10 @@
     var via = Object.prototype.hasOwnProperty.call(row, 'via') && row.via !== undefined
       ? row.via === 'tars' : key !== 'tars';
     var score = (typeof conf.overall === 'number' && isFinite(conf.overall)) ? conf.overall : null;
+    var diffTarget = isObj(row.proposed_diff) && isObj(row.proposed_diff.target) ? row.proposed_diff.target : {};
     var tile = (typeof row.tile === 'string' && row.tile) ? row.tile
-      : (row.tool === TOOL_ADMIN ? (KIND_TILE[args.kind] || 'document-navigator') : (TOOL_TILE[row.tool] || null));
+      : (row.tool === TOOL_ADMIN ? (own(KIND_TILE, args.kind) || 'document-navigator')
+        : ((own(TOOL_ADMIN_CHANGE, row.tool) && own(KIND_TILE, diffTarget.kind)) || own(TOOL_TILE, row.tool)));
     return {
       source: 'ai', id: row.id, status: row.status,
       employee_key: key, employee_name: key ? NAMES[key] : NO_NAME, via_tars: !!via,
@@ -305,8 +354,12 @@
 
   // ── drawing ────────────────────────────────────────────────────────────────
   function quinnReady() { return !!(root.FLQuinn && typeof root.FLQuinn.card === 'function' && typeof root.FLQuinn.collect === 'function'); }
-  function editable(k, v) {
+  function editable(k, v, tool) {
     if (k.charAt(0) === '_' || /_id$/.test(k)) return false;
+    if (k === 'entity_code' && own(ENTITY_FIXED, tool)) return false;
+    if (own(NO_EDIT, tool)) return false;
+    var fixed = typeof tool === 'string' && Object.prototype.hasOwnProperty.call(FIXED_KEYS, tool) ? FIXED_KEYS[tool] : null;
+    if (fixed && fixed.indexOf(k) >= 0) return false;
     return typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v));
   }
   function multiLine(s) { return /[\r\n]/.test(s) || s.length > 160; }
@@ -340,12 +393,12 @@
   }
   function editForm(item) {
     var keys = Object.keys(item.args);
-    if (!keys.some(function (k) { return editable(k, item.args[k]); })) {
+    if (!keys.some(function (k) { return editable(k, item.args[k], item.tool); })) {
       return '<div class="ap-edit" data-apedit="' + esc(item.id) + '" hidden><div class="small dim">Nothing on this one can be changed here.</div></div>';
     }
     return '<div class="ap-edit" data-apedit="' + esc(item.id) + '" hidden>' + keys.map(function (k) {
       var v = item.args[k];
-      if (!editable(k, v)) {
+      if (!editable(k, v, item.tool)) {
         if (v == null || typeof v === 'object') return '';
         return '<div class="ap-f"><span class="ap-k">' + esc(words(k)) + '</span><span class="ap-v">' + esc(v) + ' <span class="small dim">(cannot be changed here)</span></span></div>';
       }
@@ -418,7 +471,7 @@
         '<div class="ap-btns">' + (item.tile ? openBtn(item.tile, 'Open ' + tileName(item.tile)) : '') + btn('reject', id, 'Turn down') + '</div>';
     }
     var locked = item.sensitive_fields.length ? ' disabled' : '';
-    var canEdit = item.tool !== TOOL_LINK && item.tool !== TOOL_FACT;
+    var canEdit = item.tool !== TOOL_LINK && item.tool !== TOOL_FACT && !own(NO_EDIT, item.tool);
     return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') +
       '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
   }
@@ -493,7 +546,11 @@
         return reload().then(function (r) {
           var counts = r ? r.counts : null;
           if (typeof opts.onChange === 'function') { try { opts.onChange(counts); } catch (e) {} }
-          post({ type: 'tcc:approvals-changed', total: counts ? counts.total : 0 });
+          var msg = { type: 'tcc:approvals-changed', total: counts ? counts.total : 0 };
+          // An approved TARS area toggle answers with the account's new board_setup: hand it to the board, which adopts
+          // it at once, so a setup click before its own re-read answers cannot write the old areas back (W4-04a C-2).
+          if (verb === 'approve' && res.data && isObj(res.data.board_setup)) msg.board_setup = res.data.board_setup;
+          post(msg);
           return res;
         });
       }
@@ -512,7 +569,7 @@
       var edits = {}, n = 0;
       box.querySelectorAll('[data-apfield]').forEach(function (inp) {
         var k = inp.getAttribute('data-apfield'), t = inp.getAttribute('data-aptype');
-        if (!Object.prototype.hasOwnProperty.call(item.args, k) || !editable(k, item.args[k])) return;
+        if (!Object.prototype.hasOwnProperty.call(item.args, k) || !editable(k, item.args[k], item.tool)) return;
         var v;
         if (t === 'boolean') v = !!inp.checked;
         else if (t === 'number') { v = Number(inp.value); if (inp.value === '' || !isFinite(v)) v = inp.value; }

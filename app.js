@@ -471,6 +471,18 @@ function loadBoardSetup(){
     return r;
   }).catch(() => null);
 }
+// The account's board_setup as an approval just wrote it (the Employees drill-in hands on the approve answer's copy,
+// W4-04a C-2): adopted at once, so a setup click made before the re-read answers builds on it, not on the old areas.
+// Anything that is not a plain object is ignored; a read already in flight is dropped (the one asked for next lands).
+function adoptBoardSetup(v){
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !boardSignedIn()) return false;
+  ++boardSeq;
+  const before = JSON.stringify(boardNow());
+  BOARD = normalizeBoard(v); boardSource = 'server';
+  try { if (window.FLState && FLState.setLocal) FLState.setLocal(BOARD_LS, BOARD); } catch(e){}
+  if (JSON.stringify(BOARD) !== before && STATE.registry) refreshBoard();
+  return true;
+}
 // Change the board's setup state. Refused, with nothing changed, while the browser is offline. Otherwise the board
 // repaints at once and the account's copy is written; resolves to what happened, for the screen to say:
 //   { ok:true }                              saved to the account
@@ -3334,8 +3346,11 @@ function wireGlobalControls(){
     }
     // a tile's sign-in card asks for the sign-in form (same origin only — a tile of this site)
     if (d && d.type === 'tcc:signin:request') requestSignIn();
-    // the Employees drill-in (W3-08) decided a draft: the badge and the roster are read again
-    if (d && d.type === 'tcc:approvals-changed'){ loadApprovals(); loadEmployees(); }
+    // the Employees drill-in (W3-08) decided a draft: the badge and the roster are read again, and so is the account's
+    // board_setup (W4-04a: an approved TARS area toggle changed it on the server; this window's copy would otherwise be
+    // stale, and the next setup click here would write the old areas back over the approval). When the message carries
+    // the approve answer's board_setup it is adopted at once, so a click before the re-read answers keeps it too.
+    if (d && d.type === 'tcc:approvals-changed'){ loadApprovals(); loadEmployees(); adoptBoardSetup(d.board_setup); loadBoardSetup(); }
     // cross-tile nav: a drill-in iframe asks the shell to open another tile
     // (front-end cross-reference only — artifacts post {type:'tcc:open-layer', layer:'<id>'})
     if (d && d.type === 'tcc:open-layer' && typeof d.layer === 'string') openLayer(d.layer);
