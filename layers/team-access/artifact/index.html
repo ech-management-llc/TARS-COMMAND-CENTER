@@ -58,6 +58,7 @@
         <button type="button" class="btn sm" id="ta-refresh">Refresh</button>
       </div>
       <div class="ta-msg" id="ta-roster-note" role="status" style="padding:0 12px"></div>
+      <div class="ta-msg" id="ta-invite-msg" role="status" style="padding:0 12px"></div>
       <table>
         <thead><tr><th scope="col">PERSON</th><th scope="col">ROLE</th><th scope="col">STATUS</th><th scope="col">COMPANIES THEY CAN SEE</th><th scope="col">CLEARED FOR</th><th scope="col"></th></tr></thead>
         <tbody id="ta-roster"><tr><td colspan="6" class="muted small">Loading the roster…</td></tr></tbody>
@@ -80,7 +81,7 @@
         <div class="ta-field full"><label class="ta-lab" for="ta-add-code">A company not listed above — type its code</label>
           <input class="ta-in short" id="ta-add-code" autocomplete="off" placeholder="e.g. a code you were given"></div>
       </div>
-      <div class="ta-sub">No invitation email is sent yet. After you add a new person, this page shows a link to send them: they open it and use <b>Forgot password?</b> with this address to set a password. Someone who already has an account keeps signing in as before. An owner of this account cannot be added here; use <b>Manage</b> on their row instead.</div>
+      <div class="ta-sub">An invitation email goes out only once the owner has turned email on; until then none is sent. After you add a new person, this page says whether an email went out and, if not, shows a link to send them: they open it and use <b>Forgot password?</b> with this address to set a password. Someone who already has an account keeps signing in as before. An owner of this account cannot be added here; use <b>Manage</b> on their row instead.</div>
       <div class="ta-row"><button type="button" class="btn primary" id="ta-add">Add person</button></div>
       <div class="ta-msg" id="ta-add-msg" role="status"></div>
     </div>
@@ -208,8 +209,35 @@
     if(!name) return flTeam.invite(email, codes, level);
     return flApi.callX('POST', '/api/team/invite', { email: email, entity_codes: codes || [], level: level || 'view', full_name: name });
   }
-  // the Command Center's own address, for the owner to send a new person (no invitation email yet — W5-08)
+  // the Command Center's own address, for the owner to send a new person when no invitation email went out
   function signInLink(){ try { return new URL('../../../', location.href).href; } catch(e){ return ''; } }
+
+  // ── the invitation email (W5-08) ──
+  // POST /api/team/invite answers invite_email {sent, state, redirected, message}; POST /api/team/{id}/invite-email
+  // (re)sends it. The reason is said from THIS list of plain words, never from the server's text (no server text
+  // reaches markup). A state this page does not know is said as "no reason given".
+  var MAIL_ON = false;   // GET /api/connections/status mail_sender.sending_on — the resend button shows only then
+  var MAIL_REASON = {
+    off: 'email is not turned on yet',
+    feature_off: 'invitation emails are not turned on yet',
+    no_key: 'email is not set up yet',
+    no_from: 'email is not set up yet',
+    no_db: 'email needs a database update first',
+    duplicate: 'an invitation email already went out in the last hour',
+    broker_off: 'outside sending is switched off',
+    failed: 'the email did not go through',
+    no_link: 'the sign-in link could not be made',
+    not_new_account: 'they already had an account'
+  };
+  function mailReason(st){ return Object.prototype.hasOwnProperty.call(MAIL_REASON, st) ? MAIL_REASON[st] : 'no reason given'; }
+  function inviteEmailOf(d){ var ie = d && d.invite_email; return (ie && typeof ie === 'object') ? ie : null; }
+  // the sentence for a sent email, or null when none went out
+  function sentLine(ie, email){
+    if(!ie || ie.sent !== true) return null;
+    return '<span class="ta-ok">An invitation email went to '+esc(email)+'.</span>'+(ie.redirected === true ? ' <span class="muted">(test copy redirected)</span>' : '');
+  }
+  function mailStatus(){ return flApi.callX('GET', '/api/connections/status'); }
+  function teamInviteEmail(id){ return flApi.callX('POST', '/api/team/' + encodeURIComponent(id) + '/invite-email'); }
 
   // ── state ──
   var ME = '', ROSTER = [], ACCESS = Object.create(null), NAMES = Object.create(null), MINE = [], SELECTED = null, BUSY = false;
@@ -400,6 +428,12 @@
     showLive();
     renderRoster();
     var names = (window.flEntities && flEntities.listX) ? flEntities.listX() : Promise.resolve({ok:false,status:0,data:null});
+    // whether email can be sent at all (W5-08): read-only, best effort — no answer means no resend button
+    mailStatus().then(function(m){
+      var ms = m && m.ok && m.data && typeof m.data === 'object' ? m.data.mail_sender : null;
+      var on = !!(ms && typeof ms === 'object' && ms.sending_on === true);
+      if(on !== MAIL_ON){ MAIL_ON = on; renderRoster(); }
+    }, function(){});
     return names.then(function(r){
       var ok = r.ok && Array.isArray(r.data);
       MINE_ST = ok ? 200 : (r.status || 0);
@@ -497,18 +531,39 @@
       var person = (p.full_name ? '<b>'+esc(p.full_name)+'</b><br>' : '') + '<span class="small">'+esc(p.email||'—')+'</span>' + (you ? ' <span class="tag b-green">you</span>' : '');
       return '<tr'+(SELECTED!==null && String(SELECTED)===String(p.id)?' class="ta-sel"':'')+'><td>'+person+'</td><td>'+esc(roleWord(p.role))+'</td>'+
         '<td><span class="tag '+s.cls+'">'+esc(s.txt)+'</span></td><td>'+companiesCell(ACCESS[p.id])+'</td><td>'+capsCell(ACCESS[p.id], p)+'</td>'+
-        '<td><button type="button" class="btn sm" data-manage="'+esc(p.id)+'"'+manageState(p)+'>Manage</button></td></tr>';
+        '<td><button type="button" class="btn sm" data-manage="'+esc(p.id)+'"'+manageState(p)+'>Manage</button>'+
+        (MAIL_ON && p.role === 'user' && !isDisabled(p) ? ' <button type="button" class="btn sm" data-invite-email="'+esc(p.id)+'"'+(BUSY?' disabled':'')+'>Send invitation email</button>' : '')+
+        '</td></tr>';
     }).join('');
     $('ta-roster').innerHTML = rows || '<tr><td colspan="6" class="muted small">Nobody is on the roster yet.</td></tr>';
     var note = $('ta-roster-note'); if(note) note.innerHTML = ROSTER_NOTE ? '<span class="ta-warn">'+ROSTER_NOTE+'</span>' : '';
   }
   $('ta-roster').addEventListener('click', function(ev){
+    var ie = ev.target.closest('[data-invite-email]');
+    if(ie){ sendInviteEmail(ie); return; }
     var b = ev.target.closest('[data-manage]'); if(!b) return;
     var next = b.getAttribute('data-manage');
     if(SELECTED === null || String(SELECTED) !== String(next)) LAST_MSG = '';   // a different person: no stale line
     SELECTED = next; renderRoster(); renderManage();
     var m = $('ta-manage'); if(m && m.scrollIntoView) m.scrollIntoView({behavior:'smooth', block:'start'});
   });
+  // Send invitation email (W5-08): one person, through the shared helper. The server sends at most one per person per
+  // hour; the answer is said in this page's own words.
+  function sendInviteEmail(btn){
+    if(btn.disabled) return;
+    var id = btn.getAttribute('data-invite-email'), p = personById(id), box = $('ta-invite-msg');
+    if(!p || !box) return;
+    var who = p.full_name || p.email || '';
+    btn.disabled = true; box.innerHTML = '<span class="muted">Sending an invitation email to '+esc(who)+'…</span>';
+    teamInviteEmail(id).then(function(r){
+      btn.disabled = false;
+      if(sessionGone(r)){ box.innerHTML = '<span class="ta-err">'+fail(r,'write')+'</span>'; BUSY = false; boot(); return; }
+      if(!r.ok){ box.innerHTML = '<span class="ta-err">'+fail(r,'write')+'</span>'; return; }
+      var ie = inviteEmailOf(r.data);
+      box.innerHTML = sentLine(ie, p.email || who) ||
+        ('No invitation email was sent to '+esc(who)+' ('+esc(mailReason(ie ? ie.state : ''))+').');
+    }, function(){ btn.disabled = false; box.innerHTML = '<span class="ta-err">'+fail(null,'write')+'</span>'; });
+  }
   // Refresh re-reads the ROSTER first (round 2: it re-read only each already-known person's access, so a person
   // added, removed or re-enabled elsewhere never appeared). Disabled while a change is in flight.
   $('ta-refresh').addEventListener('click', function(){ if(!BUSY) boot(); });
@@ -794,7 +849,10 @@
       var res = Array.isArray(d.results) ? d.results.filter(function(g){ return g && typeof g === 'object'; }) : null;
       var changedAny = res ? res.some(function(g){ return g.result !== 'unchanged'; }) : null;
       var line;
-      if(acc==='created') line = '<span class="ta-ok">✓ Account created for '+e+'.</span> No invitation email is sent yet — send them the link below: they open it and use <b>Forgot password?</b> with this address to set a password.';
+      var ie = inviteEmailOf(d), mailed = sentLine(ie, email);
+      if(acc==='created') line = '<span class="ta-ok">✓ Account created for '+e+'.</span> '+(mailed ||
+        ('No invitation email is sent yet — send them the link below: they open it and use <b>Forgot password?</b> with this address to set a password.'+
+         (ie ? ' <span class="muted">(No email went out: '+esc(mailReason(ie.state))+'.)</span>' : '')));
       else if(acc==='reactivated') line = '<span class="ta-ok">✓ '+e+'\'s account is active again.</span>'+(maybeNoPassword ? pwHint : ' They sign in as before.');
       else if(acc==='existing') line = '<span class="ta-ok">✓ '+e+' already had an account</span> — '+(changedAny === false ? 'nothing changed.' : 'access updated.')+(maybeNoPassword ? pwHint : ' They sign in as before.');
       else line = '<span class="ta-ok">✓ Added '+e+'.</span> <span class="ta-warn">(this server build does not report whether the account was created or already existed)</span>'+(maybeNoPassword ? pwHint : '');
@@ -806,7 +864,7 @@
         else if(acc && acc !== 'created') line += ' <span class="muted">Their name was not changed (they already had an account) — use <b>Manage</b> on their row to rename them.</span>';
         else line += ' <span class="ta-warn">The name was not saved by this server — use <b>Manage</b> on their row to set it.</span>';
       }
-      var link = (acc === 'created' || maybeNoPassword) ? signInLink() : '';
+      var link = ((acc === 'created' && !mailed) || (acc !== 'created' && maybeNoPassword)) ? signInLink() : '';
       if(link) line += '<div class="ta-row"><input class="ta-in ta-link" id="ta-add-link" readonly value="'+esc(link)+'" aria-label="Link to send"> <button type="button" class="btn sm" id="ta-add-copy">Copy link</button></div>';
       msg.innerHTML = line; wroteAnswered(line, r);
       $('ta-add-name').value=''; $('ta-add-email').value=''; $('ta-add-code').value=''; $('ta-add-codes').querySelectorAll('input[type=checkbox]').forEach(function(c){ c.checked=false; });
