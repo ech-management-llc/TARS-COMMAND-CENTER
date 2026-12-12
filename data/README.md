@@ -1,46 +1,31 @@
-# `data/` — market snapshot drop-zone
+# `data/` — frozen market fallbacks (and the board's stub files)
 
-`app.js` (the Market Signals tiles on the **FINANCIALS** tab) fetches these JSON
-files from this folder at page load. The files are **market data snapshots**
-(Reventure / US Census / DealCheck) that currently live in the PRIVATE MEGA_BRAIN
-vault. The **vault → repo push pipeline that mirrors them here does not exist yet**
-— it is a TARS-side follow-up (out of scope for the v0.6.3 build).
+## The two market snapshots are frozen fallbacks
 
-Until that pipeline ships, these files are absent and each tile shows
-`awaiting first snapshot push` (graceful absence — no error, no fake data).
+`REVENTURE_LATEST.json` and `CENSUS_VACANCY_LATEST.json` were pushed here **by hand on
+2026-06-05** (a one-time mirror of a 2026-05-17 scrape). **Nothing refreshes them**: there is no
+push pipeline, no scheduled Action and no fetch script for these files, and none is planned.
+They stay frozen at that date.
 
-## Files the page reads
+## Live figures come from the Foundation Layer API
 
-| File | Tile | Notes |
-|------|------|-------|
-| `REVENTURE_LATEST.json`      | Reventure — Market      | cap rate + vacancy by county |
-| `CENSUS_VACANCY_LATEST.json` | Census — Rental Vacancy | gross rental vacancy, ACS 5-yr |
-| `DEALCHECK_PORTFOLIO.json`   | DealCheck — Portfolio   | the account's portfolio properties |
+The market cards read live figures from the FL API host feed: `GET /api/market/indicators`
+(and the other `/api/market` routes). On the host, one market pipeline fetches FRED rates and
+Census ACS vacancy into the database, with its own self-checks and stale flags; the API's
+scheduled-jobs runner is what runs that fetch, and it is switched off until the owner turns it
+on.
 
-## Behavior
+The board falls back to the two files above only when the API answered and has no figure for a
+series, and every such figure is labelled as a **snapshot** on the card (see
+`shared/fl-home-market.js`), so a frozen number is never shown as a live one.
 
-- **Missing file** → tile renders `awaiting first snapshot push`.
-- **Stale snapshot** (timestamp older than 48h) → tile shows a `STALE >48h` badge.
-- **Public repo (TD-008):** these snapshots are market data only. NO secrets, NO
-  PII, NO ECH entity financials may be committed here.
+## Public repo rule (TD-008)
 
-## Minimal schema the tiles read
+This repo is public. Anything committed here is market data only: NO secrets, NO PII, NO ECH
+entity financials.
 
-The renderer is defensive (graceful if fields are missing). It reads an
-array (`counties` / `markets` / `properties`) for the headline count and a
-timestamp for the stale check. The push pipeline should mirror the vault snapshot
-shapes; a minimal example:
+## The other files
 
-```json
-{
-  "scraped_at": "2026-06-05T12:00:00Z",
-  "counties": [
-    { "county": "Henderson", "state": "TX", "cap_rate": 0.072, "vacancy": 0.061 }
-  ]
-}
-```
-
-Recognized timestamp keys (first present wins): `scraped_at`, `generated_at`,
-`timestamp`, `last_updated`. Recognized count arrays: `counties`, `markets`
-(Reventure/Census) or `properties` (DealCheck). Finalize exact shapes when the
-push pipeline is built.
+The `STUB_*.json` files are stub data and default tile settings read by other tiles; this note
+does not cover them. `DEALCHECK_PORTFOLIO.json` is not committed (`app.js` reads it only when
+`window.FL_SNAPSHOTS_DEALCHECK` is set).
