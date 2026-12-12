@@ -129,7 +129,7 @@ const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
       no_key: 'email is not set up yet',
       no_from: 'email is not set up yet',
       no_db: 'email needs a database update first',
-      duplicate: 'an invitation email already went out in the last hour',
+      duplicate: 'an invitation email already went out, or may have, in the last hour',
       broker_off: 'outside sending is switched off',
       failed: 'the email did not go through',
       no_link: 'the sign-in link could not be made',
@@ -212,7 +212,7 @@ const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
     d.doc.querySelector('[data-invite-email]').click();
     await flush();
     const b2 = d.doc.getElementById('ta-invite-msg');
-    ok(text(b2) === 'No invitation email was sent to Sam Rivers (an invitation email already went out in the last hour).', 'duplicate: ' + text(b2));
+    ok(text(b2) === 'No invitation email was sent to Sam Rivers (an invitation email already went out, or may have, in the last hour).', 'duplicate: ' + text(b2));
     ok(!b2.querySelector('b'), 'the server message is not rendered');
 
     const r = mount({ status: on, resend: { ok: false, status: 409, data: { detail: 'that account is disabled — re-invite it first' } } });

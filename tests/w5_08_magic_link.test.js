@@ -10,7 +10,8 @@
      1  the flag is set nowhere in the repo; off: requestMagicLink sends nothing, mountMagicLink adds nothing,
         a magic-link answer in the address is stripped and NOT stored
      2  on: ONE POST to /auth/v1/otp with {email, create_user:false} and redirect_to = the board's own origin;
-        200 -> ok, 429 -> rate_limited, a network failure -> network, an empty address sends nothing
+        200 -> ok, 400/422 (no such account) -> the same ok, 429 -> rate_limited, 5xx -> failed,
+        a network failure -> network, an empty address sends nothing
      3  consume: the tokens are stored (token, refresh, exp, email), the ended note cleared, the hash stripped
      4  consume with a verified authenticator factor: nothing stored before the verify; the stored token is the
         verify answer's; a cancelled code stores nothing
@@ -165,8 +166,15 @@ function gateDoc() {
 
     const limited = makeWindow(() => [429, { msg: 'slow down' }], { flag: true });
     check('429 -> rate_limited', (await limited.w.flAuth.requestMagicLink('pat@rivergate.test')).error === 'rate_limited');
-    const other = makeWindow(() => [422, { msg: 'Signups not allowed for otp' }], { flag: true });
-    check('another refusal -> the neutral failed', (await other.w.flAuth.requestMagicLink('nobody@rivergate.test')).error === 'failed');
+    // create_user:false: GoTrue says 422 (or 400) for an address with no account. It must read like a 200,
+    // or the two screen messages would tell a stranger which addresses have accounts.
+    const unknown = makeWindow(() => [422, { msg: 'Signups not allowed for otp' }], { flag: true });
+    const u = await unknown.w.flAuth.requestMagicLink('nobody@rivergate.test');
+    check('422 (no such account) -> the same ok as a 200 (no enumeration)', u.ok === true && !u.error, JSON.stringify(u));
+    const bad = makeWindow(() => [400, { msg: 'Signups not allowed for otp' }], { flag: true });
+    check('400 (no such account) -> the same ok as a 200', (await bad.w.flAuth.requestMagicLink('nobody@rivergate.test')).ok === true);
+    const other = makeWindow(() => [500, { msg: 'boom' }], { flag: true });
+    check('a 5xx -> the failed answer', (await other.w.flAuth.requestMagicLink('pat@rivergate.test')).error === 'failed');
     const down = makeWindow(() => 'reject', { flag: true });
     check('network failure -> network', (await down.w.flAuth.requestMagicLink('pat@rivergate.test')).error === 'network');
     const empty = makeWindow(() => [200, {}], { flag: true });

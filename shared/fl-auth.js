@@ -219,8 +219,10 @@
   }
 
   // Ask GoTrue to email a one-time sign-in link for an EXISTING account (create_user:false: it never makes one).
-  // GoTrue answers alike whether or not the address has an account, so the caller's message stays neutral (no
-  // enumeration). redirect_to is the board itself, the allow-listed origin. Flag off: no request at all.
+  // With create_user:false GoTrue answers 200 for an address with an account and a 4xx (422 'Signups not allowed
+  // for otp', or 400) for one without. Both become {ok:true}, so the screen shows the same neutral 'if an account
+  // exists' message either way (no enumeration). Only 429, a 5xx or a network failure read differently. redirect_to
+  // is the board itself, the allow-listed origin. Flag off: no request at all.
   async function requestMagicLink(emailAddr) {
     if (!magicLinkEnabled()) return { error: 'not_enabled' };
     if (!configured()) return { error: 'not_configured' };
@@ -235,7 +237,8 @@
       });
       if (res.ok) return { ok: true };
       if (res.status === 429) return { error: 'rate_limited' };
-      // any other answer (an unknown address included, where GoTrue says so) is the same neutral failure
+      // an unknown address (400/422) reads exactly like a known one: the neutral 'if an account exists' answer
+      if (res.status === 400 || res.status === 422) return { ok: true };
       return { error: 'failed' };
     } catch (e) {
       return { error: 'network' };
