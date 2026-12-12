@@ -367,7 +367,7 @@ function quinnRow(over) {
     t.AP.mount(host, {}); await settle();
     ok((text(host).match(/This one needs more from you/g) || []).length === 2, 'needs-input cards say they need more');
     ok(host.querySelector('[data-apact="approve"]') === null, 'and offer no Approve');
-    eq(Array.from(host.querySelectorAll('[data-apopen]')).map((b) => b.textContent), ['Open Rent roll', 'Open Document Navigator'], 'each offers its tile');
+    eq(Array.from(host.querySelectorAll('[data-apopen]')).map((b) => b.textContent), ['Open Rent Roll', 'Open Document Navigator'], 'each offers its tile');
     host.querySelectorAll('[data-apopen]')[1].click();
     eq(t.posts.pop(), { msg: { type: 'tcc:open-layer', layer: 'document-navigator' }, origin: 'https://board.test' }, 'Open posts tcc:open-layer to the board origin');
     s.ai = [aiRow({ status: 'needs_input', tool: 'propose_vendor_note' })];

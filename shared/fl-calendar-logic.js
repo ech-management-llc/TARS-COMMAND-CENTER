@@ -48,7 +48,10 @@
     punch: { label: 'From Punch List', layer: 'punch-list' },
     entity_annual_report: { label: 'From the company\'s filing details', layer: 'entities' },
     admin_record_loan: { label: 'From a loan record', layer: 'loans-lenders' },
-    admin_record_coi: { label: 'From a vendor\'s insurance certificate', layer: 'vendors-professionals' }
+    admin_record_coi: { label: 'From a vendor\'s insurance certificate', layer: 'vendors-professionals' },
+    // W4-10: a 1031 exchange's 45-day and 180-day dates. The board has no 1031 screen yet, so there is no tile to open.
+    exchange_1031_identify: { label: 'From a 1031 exchange', layer: null },
+    exchange_1031_close: { label: 'From a 1031 exchange', layer: null }
   };
   var OTHER_SOURCE = { label: 'Kept from another record', layer: null };
 
@@ -104,7 +107,8 @@
   function isMachineOwned(row) { return !!row && row.source_kind != null; }
   function sourceInfo(kind) {
     if (kind == null) return { machine: false, label: 'Added by hand', layer: null };
-    var s = SOURCES[String(kind).trim().toLowerCase()] || OTHER_SOURCE;
+    var k = String(kind).trim().toLowerCase();
+    var s = Object.prototype.hasOwnProperty.call(SOURCES, k) ? SOURCES[k] : OTHER_SOURCE;
     return { machine: true, label: s.label, layer: s.layer };
   }
   function isDone(row) { return !!(row && row.completed_at); }

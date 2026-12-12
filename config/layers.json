@@ -1063,7 +1063,9 @@
       "enabled": true,
       "entitled": true,
       "data": {
-        "type": "static"
+        "type": "fl_summary",
+        "route": "/api/inbox/items?status=open&limit=200",
+        "summary": "inbox"
       },
       "status_rules": "neutral",
       "drilldown": "./layers/inbox/artifact/index.html",
@@ -1388,7 +1390,7 @@
       "id": "employees",
       "title": "Employees",
       "icon": "👔",
-      "desc": "hire · skip · manage your AI staff",
+      "desc": "hire · skip · manage your AI staff and your people",
       "group": "admin",
       "tier": "L1",
       "enabled": true,

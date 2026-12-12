@@ -180,7 +180,8 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     // still plain cards, and why (reported): Deal Finder / Analyzer / Screener — tests/w2_04_market_screens.test.js counts
     // every non-static Market tile as a market-data tile; the others have no route of their own yet.
     const plain = REGISTRY.layers.filter((l) => l.data && l.data.type === 'static' && l.status_rules !== 'soon' && l.kind !== 'add').map((l) => l.id).sort();
-    eq(plain, ['deal-analyzer', 'deal-finder', 'deal-screener', 'employees', 'inbox', 'investor-reporting', 'learn-coach',
+    // W4-INT: the Inbox card reads the messages still to file (GET /api/inbox/items?status=open), tests/w4_int_final_board.test.js
+    eq(plain, ['deal-analyzer', 'deal-finder', 'deal-screener', 'employees', 'investor-reporting', 'learn-coach',
       'lender-packet', 'plans-billing', 'resources', 'sell-exit', 'sensitive-documents', 'sign'],
       'the cards still without a live line are exactly the reported ones');
   }
@@ -458,6 +459,36 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     codes = ['RIVERGATE_HOLD'];   // the owner took one company away; the access kind stays 'has'
     b.win.recheckAccess(); await settle(30); await new Promise((r) => setTimeout(r, 60)); await settle(30);
     eq(punch(), n0 + 1, 'a company taken away: the card answers are read again');
+  }
+
+  section('14. W4-INT: the Inbox card counts messages still to file (status open = not filed), honestly before patch 074 and when refused');
+  {
+    const inboxL = REGISTRY.layers.find((l) => l.id === 'inbox');
+    const route = inboxL && inboxL.data && inboxL.data.route;
+    eq(inboxL && inboxL.data, { type: 'fl_summary', route: '/api/inbox/items?status=open&limit=200', summary: 'inbox' },
+      'the Inbox card reads the open (not yet filed) messages (one page of the API\'s 200 cap)');
+    const b0 = await makeBoard({});
+    const F = b0.win.TCC.cardFigures;
+    const open = (n) => Array.from({ length: n }, (_, i) => ({ id: 'i' + i, status: 'open', source: 'gmail' }));
+    eq(F.inbox({ ready: true, items: open(2).concat([{ status: 'filed' }]) }, inboxL).text, '2 messages to file',
+      'only open rows are counted');
+    eq(F.inbox({ ready: true, items: open(1) }, inboxL).text, '1 message to file', 'one');
+    eq(F.inbox({ ready: true, items: [] }, inboxL).text, 'No messages to file', 'none');
+    eq(F.inbox({ ready: true, items: open(200) }, inboxL).text, '200 or more messages to file', 'a full page is not a count');
+    eq(F.inbox({ ready: false, items: [] }, inboxL).text, 'Needs a database update that has not been applied yet',
+      'ready:false (patch 074 not applied) is never "0"');
+    ok(F.inbox([], inboxL) === null && F.inbox({ items: [] }, inboxL) === null && F.inbox({ ready: true }, inboxL) === null,
+      'the wrong shape is null (-> "couldn\'t read", never a number)');
+    const answer = (v) => answerFrom(Object.assign({}, DATA, { [route]: v }));
+    let b = await makeBoard(Object.assign({ api: answer({ ready: true, items: open(3) }) }, OWNER));
+    eq(cardLine(b, 'inbox'), '3 messages to file', 'the drawn card');
+    ok(b.calls.every((c) => c.indexOf('GET ') === 0), 'nothing but reads');
+    b = await makeBoard(Object.assign({ api: answer({ ready: false, items: [] }) }, OWNER));
+    eq(cardLine(b, 'inbox'), 'Needs a database update that has not been applied yet', 'before patch 074 the card says so');
+    b = await makeBoard(Object.assign({ api: answer({ __status: 403, data: { detail: 'Mailbox access needs the financials_sensitive tier' } }) }, OWNER));
+    eq(cardLine(b, 'inbox'), 'Not shared with your account', 'no mailbox clearance: not shared, no figure');
+    b = await makeBoard(Object.assign({ api: answer({ __status: 404, data: { detail: 'Not Found' } }) }, OWNER));
+    eq(cardLine(b, 'inbox'), 'Not available on the server yet', 'an API without the inbox router: not on the server yet');
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
