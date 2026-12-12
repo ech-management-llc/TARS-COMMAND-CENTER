@@ -10,6 +10,8 @@
    3. Every new step 5A board page and script is precached by sw.js and loaded by a script tag of its page.
    4. ONE market pipeline: no board-side market workflow or fetch script.
    5. A-9 (2026-12-11): no board file names the removed GitHub token route or its switch.
+   6. Step 5E: the W5-06b board half is wired (Maintenance Send to vendor, the vendor's sms_consent), and no wave 5
+      buy or send screen reads the GET /api/me role (the server refuses; /api/me never decides who may create or buy).
    (CACHE_NAME and the ?v= tokens are the integrator's single stamp at the end of the wave; not pinned here.) */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 
@@ -104,6 +106,20 @@ section('5. A-9: the removed GitHub token route is not named');
   });
   walk('');
   eq(hits, [], 'no board file names the GitHub broker switch, its route or the token broker');
+}
+
+section('6. step 5E: W5-06b board half, and GET /api/me never decides a create or buy button');
+{
+  const maint = read('layers/maintenance/artifact/maintenance.js');
+  ok(/\/dispatch\/preview'/.test(maint) && /'\/dispatch', body\)/.test(maint), 'maintenance.js reads the dispatch preview and posts the human Send');
+  ok(/id="wo-ed-dispatch"/.test(read('layers/maintenance/artifact/index.html')), 'the Maintenance drawer has the Send-to-vendor card');
+  ok(/key:\s*'sms_consent'[^}]*type:\s*'yes'/.test(read('layers/vendors-professionals/artifact/index.html')), 'the vendor form records sms_consent as a yes (boolean true)');
+  const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/[^\n]*/g, '$1');
+  // the buy and send buttons wave 5 added: none of them is shown or hidden by the /api/me role
+  ['shared/fl-text-tars.js', 'layers/maintenance/artifact/maintenance.js', 'shared/fl-records-tile.js', 'shared/fl-api-billing.js',
+    'layers/payroll/artifact/payroll.js', 'layers/deal-finder/artifact/candidates.js', 'shared/fl-bank-panel.js']
+    .forEach((rel) => ok(!/flMe\b|\/api\/me\b/.test(code(rel)), rel + ' reads no /api/me role'));
+  ok(/flMe|\/api\/me/.test('flMe.read()'), 'derive-zero: the /api/me pattern matches a real call');
 }
 
 console.log((failed ? 'FAILED ' : 'ok ') + passed + ' passed, ' + failed + ' failed');

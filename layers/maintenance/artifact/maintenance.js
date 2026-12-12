@@ -20,7 +20,14 @@
    • the job's photos and documents (GET /api/documents?target=work_order:<id>), with attach =
      upload + link to the work order. A reader who sees the job only through its property gets
      the honest "not shown to you" sentence (TD-195, assumed no).
-   Vendor dispatch (text/email) is NOT built here: it is a later, switched-off step (W5-06).
+   • Send to vendor (W5-06b), in the drawer when the saved job has a vendor: GET
+     /api/work-orders/{id}/dispatch/preview shows the message, each channel's availability, its
+     MASKED destination and reason, and whether Send can work. A person picks a channel, may add a
+     note (300 characters at most), confirms, and only then POST /api/work-orders/{id}/dispatch
+     {channel, note, resend} goes out. There is no recipient box: the server reads the phone or email
+     from the vendor record (a text also needs the vendor's sms_consent). It is SWITCHED OFF on the
+     server (wo_dispatch_enabled, plus the text and email switches); the screen prints the server's
+     own reason and never claims a send it was not told about.
    ════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -34,6 +41,7 @@
     knobs: null, editId: null, editDrawn: null,
     listState: 'loading',          // 'loading' | 'ok' | 'error': rows and counts are drawn only when 'ok'
     bills: null, billsNote: '', billFormOpen: false, docs: null,
+    disp: null,                    // the Send-to-vendor section: {state, preview, note, confirm, busy, msg, again}
     now: null                      // tests pin "now"; the page uses the clock
   };
 
@@ -322,7 +330,7 @@
     if (!f.reasons.length) return '';
     return '<div class="small" style="margin-top:10px">' + f.reasons.map(function (r) {
       return '<span class="tag ' + (/approval/.test(r) ? 'b-yellow' : 'b-red') + '">' + esc(r) + '</span>';
-    }).join(' ') + (f.needsOk ? '<div class="small muted" style="margin-top:4px">Over your approval line: give your OK before the vendor starts. Nothing is sent to the vendor from this screen.</div>' : '') + '</div>';
+    }).join(' ') + (f.needsOk ? '<div class="small muted" style="margin-top:4px">Over your approval line: give your OK before the vendor starts. Nothing is sent to the vendor unless you press Send under "Send to vendor".</div>' : '') + '</div>';
   }
 
   // form key -> drawer box id
@@ -358,7 +366,22 @@
     var btn = $('wo-edit-save'); if (btn) btn.disabled = true;
     setHtml('wo-edit-msg', 'Saving…');
     var id = w.id;
-    return api('PATCH', '/api/work-orders/' + encodeURIComponent(id), b.patch).then(function (r) {
+    // details is one column the server also writes (the send history and its guards): re-read the job
+    // first and send back only this edit's keys on top of what it holds now (RB-1). If the read fails,
+    // the save goes on as before.
+    var ready = !('details' in b.patch) ? Promise.resolve(b.patch)
+      : api('GET', '/api/work-orders/' + encodeURIComponent(id)).then(function (g) {
+        var fresh = g && g.ok && g.data && typeof g.data === 'object' && !Array.isArray(g.data) &&
+          String(g.data.id) === String(id) ? g.data : null;
+        if (!fresh) return b.patch;
+        var p = {};
+        Object.keys(b.patch).forEach(function (k) { p[k] = b.patch[k]; });
+        p.details = L.rebaseDetails(w.details, b.patch.details, fresh.details);
+        return p;
+      }, function () { return b.patch; });
+    return ready.then(function (patch) {
+      return api('PATCH', '/api/work-orders/' + encodeURIComponent(id), patch);
+    }).then(function (r) {
       if (btn) btn.disabled = false;
       if (!r || !r.ok || !r.data) { setHtml('wo-edit-msg', msgHtml('err', errFor(r, 'saved', id))); return; }
       replaceRow(r.data);
@@ -366,6 +389,7 @@
       if (String(S.editId) === String(id)) {
         renderEditForm(); renderPapers(); renderBills();
         setHtml('wo-edit-msg', msgHtml('ok', '✓ Saved.'));
+        if ('vendor_id' in b.patch) loadDispatch();      // a new vendor: what would be sent changes
       }
     });
   }
@@ -453,6 +477,251 @@
       S.billFormOpen = false;
       renderBills();
       setHtml('wo-bill-msg', msgHtml('ok', '✓ Bill saved as not paid yet.') + ' Nothing was paid.');
+    });
+  }
+
+  // ── send to vendor (W5-06b) ─────────────────────────────────────────────────────────────────
+  // Every word about a send comes from the server's answer. The destination is only ever the
+  // masked form the server sends back; there is no box to type a phone or an email into.
+  var CHANNELS = ['sms', 'email'];
+  var CHANNEL_WORDS = { sms: 'Text', email: 'Email' };
+  var NOTE_MAX = 300;
+  function cap(s) { s = String(s == null ? '' : s); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+  function stop(s) { s = cap(s); return s && !/[.!?]$/.test(s) ? s + '.' : s; }
+  function detailOf(r) {
+    var d = r && r.data;
+    if (d && typeof d.detail === 'string') return d.detail;
+    if (d && d.detail && typeof d.detail === 'object' && typeof d.detail.message === 'string') return d.detail.message;
+    if (d && Array.isArray(d.detail)) {
+      return d.detail.map(function (x) { return x && x.msg ? String(x.msg).replace(/^Value error, /, '') : ''; })
+        .filter(Boolean).join('; ');
+    }
+    return '';
+  }
+  // A route the server does not have answers FastAPI's bare 404 'Not Found' (or a 405): this server
+  // is older than the send button, which is not the same as "this job is gone".
+  function notOnServer(r) {
+    return !!r && (r.status === 405 || (r.status === 404 && (!detailOf(r) || detailOf(r) === 'Not Found')));
+  }
+
+  function loadDispatch() {
+    var w = find(S.editId);
+    var keep = S.disp && String(S.disp.id) === String(S.editId) ? S.disp : null;
+    var vid = w && w.vendor_id != null ? String(w.vendor_id) : null;
+    // the last send's words and its Send again belong to the vendor they were about: a new vendor starts clean (RC-2)
+    var same = !!keep && keep.vendor === vid;
+    S.disp = { id: S.editId, vendor: vid, state: w && w.vendor_id ? 'loading' : 'no_vendor', preview: null, status: 0, detail: '',
+      note: keep ? keep.note : '', confirm: null, busy: false, msg: same ? keep.msg : '', again: same ? keep.again : null };
+    renderDispatch();
+    if (!w || !w.vendor_id) return Promise.resolve();
+    var id = String(w.id);
+    return api('GET', '/api/work-orders/' + encodeURIComponent(id) + '/dispatch/preview').then(function (r) {
+      if (!S.disp || String(S.editId) !== id || String(S.disp.id) !== id) return;
+      S.disp.status = r ? r.status : 0;
+      S.disp.detail = detailOf(r);
+      if (r && r.ok && r.data && typeof r.data === 'object') { S.disp.state = 'ok'; S.disp.preview = r.data; }
+      else S.disp.state = notOnServer(r) ? 'not_on_server' : 'error';
+      renderDispatch();
+    });
+  }
+
+  function previewError(D) {
+    if (D.state === 'not_on_server') return 'Sending a job to its vendor is not on this server yet. Nothing can be sent from here.';
+    if (D.status === 401) return 'Your session expired. Sign in again to send this job to its vendor.';
+    if (D.status === 403) return stop(D.detail || 'Your account cannot send this job to its vendor');
+    if (D.status === 404) return stop(D.detail || 'This job is not in your reach any more');
+    if (D.status === 503) return stop(D.detail || 'Sending to vendors needs a database update that has not been made yet');
+    if (D.status === 0) return 'The service did not answer, so what would be sent could not be shown. Try again in a moment.';
+    return stop(D.detail || 'What would be sent could not be loaded (code ' + D.status + ')') + ' Reload to retry.';
+  }
+
+  function channelLine(c, st) {
+    st = st || {};
+    var name = CHANNEL_WORDS[c] || c;
+    // "no address on file" only when that is the reason: a phone on file without the vendor's
+    // agreement to texts is not a missing address (RC-3); the reason beside it says what is missing
+    var noAddr = !st.reason || /\bno (phone|email|address)\b[^.]*\bon file\b/i.test(String(st.reason));
+    var to = st.to ? '<b>' + esc(st.to) + '</b>' : (noAddr ? '<span class="muted">no address on file</span>' : '');
+    return '<div class="wo-li" data-disp-channel="' + esc(c) + '"><span style="min-width:44px">' + esc(name) + '</span>' +
+      '<span class="grow">' + to + '</span>' +
+      (st.available ? '<span class="tag b-green">Can send</span>'
+        : '<span class="tag b-yellow">Cannot send</span><span class="muted">' + esc(stop(st.reason || 'not available')) + '</span>') + '</div>';
+  }
+
+  function historyHtml(w) {
+    var list = ((w && w.details && Array.isArray(w.details.dispatches)) ? w.details.dispatches : [])
+      .filter(function (d) { return d && typeof d === 'object'; });
+    if (!list.length) return '';
+    return '<div class="small muted" style="margin-top:8px">Sent before: ' + list.slice(-3).reverse().map(function (d) {
+      return esc((CHANNEL_WORDS[d.channel] || 'Message') + ' ' + (d.at ? String(d.at).slice(0, 16).replace('T', ' ') : '') +
+        (d.to_masked ? ' to ' + d.to_masked : '') + (d.redirected ? ' (to the test number)' : ''));
+    }).join(' · ') + '</div>';
+  }
+
+  function renderDispatch() {
+    var el = $('wo-ed-dispatch'); if (!el) return;
+    var w = find(S.editId), D = S.disp;
+    var h = '<div class="section-label">SEND TO VENDOR</div>';
+    if (!w || !D) { el.innerHTML = h; return; }
+    if (D.state === 'no_vendor' || !w.vendor_id) {
+      h += '<div class="small muted">No vendor is saved on this job. Pick one above and save, then you can send the job to that vendor here.</div>';
+      el.innerHTML = h; return;
+    }
+    if (D.state === 'loading') h += '<div class="small muted">Loading what would be sent…</div>';
+    else if (D.state !== 'ok') h += '<div class="small muted">' + esc(previewError(D)) + '</div>';
+    else {
+      var P = D.preview || {}, chans = P.channels || {};
+      h += '<div class="small muted">Uses the vendor saved on this job' + (P.vendor && P.vendor.name ? ' (<b>' + esc(P.vendor.name) + '</b>)' : '') +
+        '. The phone or email comes from the vendor record; it is shown here masked.</div>';
+      h += '<div class="wo-lab" style="margin-top:8px">The message</div>' +
+        '<div class="small" style="white-space:pre-wrap;border:1px solid var(--line);border-radius:6px;padding:8px 10px">' + esc(P.message || '') + '</div>';
+      h += '<div style="margin-top:8px">' + CHANNELS.map(function (c) { return channelLine(c, chans[c]); }).join('') + '</div>';
+      if (P.can_send !== true) {
+        var why = stop(P.reason || 'Sending is not possible right now');
+        var off = P.switches && P.switches.wo_dispatch_enabled === false;
+        h += '<div class="small" style="margin-top:8px"><span class="tag b-yellow">' + esc(off ? 'Switched off' : 'Cannot send') + '</span> ' + esc(why) +
+          (off ? ' Nothing is sent from here until the owner turns it on.' : '') + '</div>' +
+          '<button type="button" class="wo-save" id="wo-disp-blocked" disabled title="' + esc(why) + '">Send to vendor</button>';
+      } else if (D.confirm) {
+        var cs = chans[D.confirm.channel] || {};
+        h += '<div class="small" style="margin-top:10px"><b>' + esc((D.confirm.resend ? 'Send again' : 'Send') + ' this job by ' +
+          (CHANNEL_WORDS[D.confirm.channel] || D.confirm.channel).toLowerCase() + ' to ' + (cs.to || 'the vendor on file') + '?') + '</b>' +
+          (D.note ? '<div class="muted">With your note: ' + esc(D.note) + '</div>' : '') + '</div>' +
+          '<button type="button" class="wo-save" data-disp-yes="1"' + (D.busy ? ' disabled' : '') + '>' + (D.busy ? 'Sending…' : 'Yes, send it') + '</button> ' +
+          '<button type="button" class="wo-ghost" data-disp-cancel="1"' + (D.busy ? ' disabled' : '') + '>Cancel</button>';
+      } else {
+        h += '<div class="wo-field full" style="margin-top:8px"><span class="wo-lab">Note to add (optional, up to ' + NOTE_MAX + ' characters)</span>' +
+          '<textarea class="wo-in" id="wo-disp-note" rows="2" maxlength="' + NOTE_MAX + '">' + esc(D.note) + '</textarea></div>' +
+          CHANNELS.filter(function (c) { return chans[c] && chans[c].available === true; }).map(function (c) {
+            return '<button type="button" class="wo-save" data-disp-send="' + esc(c) + '">Send by ' + esc((CHANNEL_WORDS[c] || c).toLowerCase()) + '</button> ';
+          }).join('') +
+          (D.again ? '<button type="button" class="wo-ghost" data-disp-again="' + esc(D.again) + '">Send again</button>' : '') +
+          '<div class="small muted" style="margin-top:6px">You confirm before anything goes out.</div>';
+      }
+    }
+    h += historyHtml(w);
+    h += '<div class="wo-msg" id="wo-disp-msg">' + (D.msg || '') + '</div>';
+    el.innerHTML = h;
+  }
+
+  function readNote() {
+    var el = $('wo-disp-note');
+    if (el && S.disp) S.disp.note = String(el.value == null ? '' : el.value);
+  }
+
+  function askSend(channel, resend) {
+    var D = S.disp; if (!D || D.state !== 'ok' || D.busy) return;
+    readNote();
+    var note = D.note.trim();
+    if (note.length > NOTE_MAX) {
+      D.msg = msgHtml('err', 'The note is ' + note.length + ' characters; ' + NOTE_MAX + ' at most. Nothing was sent.');
+      renderDispatch(); return;
+    }
+    D.confirm = { channel: channel, resend: !!resend };
+    D.msg = '';
+    renderDispatch();
+  }
+
+  // the job the server sent back after a send (its status may have moved to Waiting on vendor):
+  // the list and the drawer follow it, and what was typed in the drawer and not saved stays (as setStatus)
+  function adoptRow(row) {
+    if (!row || !row.id || !find(row.id)) return;
+    var open = String(S.editId) === String(row.id);
+    var typed = open ? typedEdits() : null;
+    replaceRow(row);
+    renderAll();
+    if (!open) return;
+    renderEditForm();
+    Object.keys(typed).forEach(function (k) {
+      if (k === 'status') return;
+      var el = $(EDIT_BOXES[k]); if (el) el.value = typed[k];
+    });
+    renderPapers('vendor_id' in typed ? (typed.vendor_id || null) : undefined);
+  }
+
+  // Which 409s Send again (resend:true) can get past. Only the server's own "on purpose" refusals:
+  // sent in the last 10 minutes, an unclear last try, a text already gone under the last number
+  // ("use Send again"), and an email already sent (the server moves the job past that email's key).
+  // Only the route's own double-press answer ("already being sent; nothing new was sent") is in
+  // flight. Any other "being sent" wording (the mailer's "being sent right now, so it was not sent
+  // again") is a stale held key: the server marks the channel unclear, so Send again gets past it
+  // (NEW-1). Anything else (opted out, texting not set up, a phone no longer registered) is refused
+  // again on every resend. A machine flag from the server wins.
+  function resendKind(r, detail) {
+    var d = r && r.data && r.data.detail;
+    if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.resendable === 'boolean') return d.resendable ? 'again' : 'no';
+    var t = String(detail || '');
+    if (/already being sent; nothing new was sent/i.test(t)) return 'in_flight';
+    if (/being sent|last 10 minutes|may have gone through|use send again|already sent/i.test(t)) return 'again';
+    return 'no';
+  }
+
+  function sendResult(r, channel) {
+    var st = r ? r.status : 0, detail = detailOf(r);
+    if (r && r.ok && st === 202) {
+      var d = r.data || {};
+      var text = d.status === 'redirected' ? 'Sent to the test number instead.' : 'Sent to ' + (d.to || 'the vendor') + '.';
+      if (d.recorded === false) text += ' The job\'s history could not be saved, so check before sending again.';
+      return { msg: msgHtml('ok', '✓ ' + text), again: null, sent: true };
+    }
+    if (st === 409) {
+      var kind = resendKind(r, detail);
+      if (kind === 'again') {
+        return { msg: msgHtml('err', stop(detail || 'This was already sent')) + ' Use Send again only if it still needs to go.', again: channel };
+      }
+      // a refusal Send again cannot get past (the vendor opted out, texting is not set up, ...): no button (RC-1)
+      return { msg: msgHtml('err', stop(detail || 'Refused (code 409)') + (kind === 'in_flight' ? '' : ' Nothing was sent.')), again: null };
+    }
+    if (st === 502) {
+      if (/may or may not/i.test(detail)) return { msg: msgHtml('err', stop(detail)), again: channel };
+      return { msg: msgHtml('err', 'Not sent. ' + stop(detail || 'the message could not be sent')), again: null };
+    }
+    if (st === 422 || st === 429 || st === 503) return { msg: msgHtml('err', stop(detail || 'Refused (code ' + st + ')') + ' Nothing was sent.'), again: null };
+    if (notOnServer(r)) return { msg: msgHtml('err', 'Sending a job to its vendor is not on this server yet. Nothing was sent.'), again: null };
+    if (st === 401) return { msg: msgHtml('err', 'Your session expired, so nothing was sent. Sign in again, then retry.'), again: null };
+    if (st === 403 || st === 404) return { msg: msgHtml('err', stop(detail || (st === 403 ? 'Your account cannot send this job' : 'This job is not in your reach any more')) + ' Nothing was sent.'), again: null };
+    if (st === 0) return { msg: msgHtml('err', 'The service did not answer, so it is not known whether the message went out. Check the job\'s history before sending again.'), again: null };
+    return { msg: msgHtml('err', stop(detail || 'The server refused it (code ' + st + ')') + ' Nothing was recorded as sent.'), again: null };
+  }
+
+  function doSend() {
+    var D = S.disp, w = find(S.editId);
+    if (!D || !D.confirm || D.busy || !w) return Promise.resolve();
+    var id = String(w.id), channel = D.confirm.channel;
+    var note = D.note.trim();
+    var body = { channel: channel, note: note ? note.slice(0, NOTE_MAX) : null, resend: !!D.confirm.resend };
+    D.busy = true; D.msg = 'Sending…'; renderDispatch();
+    return api('POST', '/api/work-orders/' + encodeURIComponent(id) + '/dispatch', body).then(function (r) {
+      var out = sendResult(r, channel);
+      var row = out.sent && r.data && r.data.work_order && String(r.data.work_order.id) === id ? r.data.work_order : null;
+      if (!S.disp || String(S.editId) !== id) {
+        // the drawer moved on, but the listed job must still follow what the server recorded, or a
+        // later Save would send an old copy of its details back (RB-1)
+        if (row) adoptRow(row); else return refreshRow(id);
+        return;
+      }
+      S.disp.busy = false; S.disp.confirm = null;
+      S.disp.msg = out.msg; S.disp.again = out.again;
+      if (out.sent) {
+        S.disp.note = '';
+        if (row) { adoptRow(row); return loadDispatch(); }
+        return refreshRow(id).then(loadDispatch);
+      }
+      renderDispatch();
+      // a refusal or an unclear answer may still have moved the job's send record (its counter, an
+      // unclear mark): read the job again so the drawer and a later Save hold what the server holds
+      return refreshRow(id);
+    });
+  }
+
+  // Read one job again from the server and adopt it (keeping what was typed in the drawer).
+  function refreshRow(id) {
+    return api('GET', '/api/work-orders/' + encodeURIComponent(id)).then(function (g) {
+      var fresh = g && g.ok && g.data && typeof g.data === 'object' && !Array.isArray(g.data) &&
+        String(g.data.id) === String(id) ? g.data : null;
+      if (!fresh) return;
+      adoptRow(fresh);
+      if (String(S.editId) === String(id) && S.disp) renderDispatch();
     });
   }
 
@@ -546,13 +815,13 @@
 
   function openDrawer(id) {
     if (!find(id)) return;
-    S.editId = String(id); S.bills = null; S.billFormOpen = false; S.docs = null;
+    S.editId = String(id); S.bills = null; S.billFormOpen = false; S.docs = null; S.disp = null;
     var d = $('wo-drawer'); if (d) d.hidden = false;
     renderEditForm(); renderPapers();
-    return Promise.all([loadBills(), loadDocs()]);
+    return Promise.all([loadBills(), loadDocs(), loadDispatch()]);
   }
   function closeDrawer() {
-    S.editId = null;
+    S.editId = null; S.disp = null;
     var d = $('wo-drawer'); if (d) d.hidden = true;
   }
 
@@ -569,6 +838,10 @@
     if (t.closest('#wo-edit-save')) { ev.preventDefault(); saveEdit(); return; }
     if (t.closest('#wo-bill-save')) { ev.preventDefault(); createBill(); return; }
     if (t.closest('[data-bill-another]')) { ev.preventDefault(); S.billFormOpen = true; renderBills(); return; }
+    if ((b = t.closest('[data-disp-send]'))) { ev.preventDefault(); askSend(b.getAttribute('data-disp-send'), false); return; }
+    if ((b = t.closest('[data-disp-again]'))) { ev.preventDefault(); askSend(b.getAttribute('data-disp-again'), true); return; }
+    if (t.closest('[data-disp-yes]')) { ev.preventDefault(); doSend(); return; }
+    if (t.closest('[data-disp-cancel]')) { ev.preventDefault(); if (S.disp && !S.disp.busy) { S.disp.confirm = null; S.disp.msg = msgHtml('', 'Not sent.'); renderDispatch(); } return; }
   });
 
   document.addEventListener('change', function (ev) {
@@ -576,6 +849,7 @@
     if (s.matches('.wo-statussel')) { setStatus(s.getAttribute('data-status-id'), s.value); return; }
     if (s.matches('#ed_vendor')) { renderPapers(s.value || null); return; }
     if (s.matches('#wo-doc-file')) { uploadDocs(s.files); return; }
+    if (s.matches('#wo-disp-note')) { readNote(); return; }
   });
 
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && S.editId) closeDrawer(); });
@@ -635,6 +909,6 @@
     state: S,
     ready: start(),
     openDrawer: openDrawer, closeDrawer: closeDrawer, saveEdit: saveEdit, createBill: createBill,
-    uploadDocs: uploadDocs
+    uploadDocs: uploadDocs, loadDispatch: loadDispatch, sendToVendor: doSend
   };
 })();

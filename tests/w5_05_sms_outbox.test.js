@@ -236,14 +236,14 @@ async function boot(answers, opts) {
   ok(!/\bfetch\s*\(/.test(SRC), 'the card calls no fetch() of its own');
   ok(!/\b(localStorage|sessionStorage)\s*[.\[]/.test(SRC), 'no browser-saved state');
 
-  section('6. Enable is the owner\'s (server role)');
+  section('6. GET /api/me never decides who may buy (W5-INT step 5E)');
   t = await boot({}, { status: 'inactive', role: 'user' });
-  ok(!t.q('#tt-enable'), 'a member (server role user) gets no Enable button');
-  ok(/Only the account owner can turn on Text-TARS\./.test(t.text('#tt-enable-msg')), 'and a plain sentence');
+  ok(!!t.q('#tt-enable'), 'a member sees the same Enable button: the server refuses a purchase, /api/me does not hide it');
   t = await boot({}, { status: 'inactive', role: 'owner' });
-  ok(!!t.q('#tt-enable'), 'the owner keeps the Enable button');
+  ok(!!t.q('#tt-enable'), 'the owner sees the Enable button');
   t = await boot({}, { status: 'inactive' });
-  ok(!!t.q('#tt-enable'), 'no server answer: the button stays (it asks nothing while switched off)');
+  ok(!!t.q('#tt-enable'), 'no role answer: the button is the same (it asks nothing while switched off)');
+  ok(!/flMe|\/api\/me/.test(SRC.replace(/\/\/[^\n]*/g, '')), 'the Text-TARS card\'s code reads no /api/me role');
   eq(t.sent('GET', '/api/sms/outbox/status').length, 0, 'an inactive add-on asks the outbox nothing');
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

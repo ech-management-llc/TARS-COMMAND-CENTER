@@ -149,20 +149,9 @@
       + '</ul></div>'
       + '<button type="button" class="echip on" id="tt-enable">Enable Text-TARS</button>'
       + '<div class="su-dim" id="tt-enable-msg"></div>';
-    // W5-INT: buying is the account owner's (the server refuses anyone else). The SERVER's role answer
-    // (flMe.read -> GET /api/me) decides; never a role saved in the browser. Only a definite non-owner
-    // answer hides the button; an unreadable answer keeps it (the click asks nothing while switched off).
-    if (window.flMe && typeof window.flMe.read === 'function') {
-      Promise.resolve().then(function () { return window.flMe.read(); }).then(function (r) {
-        var role = r && r.ok && r.data ? r.data.role : null;
-        if (typeof role === 'string' && role && role !== 'owner') {
-          var b = body.querySelector('#tt-enable');
-          if (b && b.parentNode) b.parentNode.removeChild(b);
-          var m = body.querySelector('#tt-enable-msg');
-          if (m) m.textContent = 'Only the account owner can turn on Text-TARS.';
-        }
-      }, function () {});
-    }
+    // W5-INT (step 5E): who may buy is decided by the SERVER when the purchase is asked for (subscribe refuses
+    // anyone but the account owner), never by GET /api/me and never by a role saved in the browser. The button
+    // is the same for everyone; while paying online is switched off the click asks the server nothing.
     body.querySelector('#tt-enable').onclick = async function () {
       var msg = body.querySelector('#tt-enable-msg'); msg.textContent = 'Starting checkout…';
       if (window.FL_BILLING_LIVE !== true) {
@@ -174,8 +163,8 @@
       var res = await window.flBilling.subscribe();
       var go = checkoutTarget(res, window);
       if (go) { window.location.href = go; return; }
-      msg.textContent = 'Paying for Text-TARS online is not turned on yet. Nothing was charged. '
-        + 'Ask Foundation Layer to turn it on for your account.';
+      msg.textContent = 'Checkout did not start: paying for Text-TARS online is not turned on yet for this account, '
+        + 'or only the account owner can start it. Nothing was charged.';
     };
   }
 

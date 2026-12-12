@@ -108,3 +108,16 @@ the in-app **↻ REFRESH** which re-pulls the live sources.
 
 GitHub Pages serves `main`. Work happens on feature branches; the flip to `main` is the owner's
 call after review. **Do not auto-merge to `main`.**
+
+### Board-side switches (all OFF; only the owner turns them on)
+
+Two features are gated by a page flag the board never sets, not by a server switch:
+
+- `window.FL_BILLING_LIVE === true` — online card checkout on Plans & Billing (the server's
+  `billing_checkout_enabled` must also be on).
+- `window.FL_MAGIC_LINK_ENABLED === true` — the "email me a sign-in link" button on the sign-in
+  screen (W5-08, `shared/fl-auth.js`). This flag is the gate by design: Supabase Auth sends that
+  email itself, so no server switch could stop it. The real off on the server side is the
+  Supabase project's Auth email / magic-link (email OTP) setting. Owner step: before setting the
+  flag, check that setting in the Supabase dashboard; while the flag stays unset, no button is
+  drawn and no sign-in-link request is made. A link never creates an account.

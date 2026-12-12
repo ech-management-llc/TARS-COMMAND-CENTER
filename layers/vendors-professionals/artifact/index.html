@@ -8,13 +8,13 @@
 </head>
 <body>
 <div class="art-wrap"><div id="rec-root"></div></div>
-<script src="../../../shared/fl-auth.js?v=20261212c"></script>
-<script src="../../../shared/fl-api.js?v=20261212c"></script>
-<script src="../../../shared/fl-state.js?v=20261212c"></script>
-<script src="../../../shared/fl-access.js?v=20261212c"></script>
-<script src="../../../shared/fl-linked-docs.js?v=20261212c"></script>
-<script src="../../../shared/fl-labels.js?v=20261212c"></script>
-<script src="../../../shared/fl-records-tile.js?v=20261212c"></script>
+<script src="../../../shared/fl-auth.js?v=20261212d"></script>
+<script src="../../../shared/fl-api.js?v=20261212d"></script>
+<script src="../../../shared/fl-state.js?v=20261212d"></script>
+<script src="../../../shared/fl-access.js?v=20261212d"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20261212d"></script>
+<script src="../../../shared/fl-labels.js?v=20261212d"></script>
+<script src="../../../shared/fl-records-tile.js?v=20261212d"></script>
 <script>
 try {
   FLRecordsTile.mount({
@@ -31,6 +31,9 @@ try {
       { key: 'contact', label: 'Contact name', type: 'text' },
       { key: 'email', label: 'Email', type: 'text' },
       { key: 'phone', label: 'Phone', type: 'text' },
+      // W5-06b: work-order texts go only to a vendor whose record holds sms_consent = true (the boolean); the server checks it
+      { key: 'sms_consent', label: 'Agreed to work-order texts', type: 'yes', yes: 'Yes — agreed to get work-order texts',
+        hint: 'Only record this once the vendor has agreed. Without it, jobs are never texted to this vendor.' },
       { key: 'w9', label: 'W-9', type: 'select', options: ['On file', 'Requested', 'Missing'] },
       { key: 'coi', label: 'Insurance (COI)', type: 'select', options: ['On file', 'Expired', 'Missing'] },
       // the key FL's calendar reads for the insurance-expiry reminder (W2-36 loan_deadline: coi_expires)
@@ -39,7 +42,7 @@ try {
   });
 } catch (e) {}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
 <script>try{ FLSettings.mount({tileId:'vendors-professionals'}); }catch(e){}</script>
 </body>
 </html>
