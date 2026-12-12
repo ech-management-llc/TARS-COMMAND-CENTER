@@ -780,6 +780,8 @@ function loadBanks(){
 }
 // A bank connection is the account's, not a company's (one Item spans every account at the bank): nothing here names an
 // entity — the server ignores one — and the accounts it brings in are reviewed one by one before they count.
+// Where a new connection's accounts are reviewed and attributed (W5-02b).
+const ACCOUNTS_REVIEW_HREF='../layers/accounts-banking/artifact/index.html';
 function startPlaid(){
   if(!isAuthed()){setMsg('plaid_msg','err','Please sign in first.');return;}
   if(typeof Plaid==='undefined'){setMsg('plaid_msg','err','The bank connection library didn’t load. Record the account by hand below, or reload and try again.');return;}
@@ -804,7 +806,8 @@ function startPlaid(){
         window.flApi.call('POST','/plaid/exchange',body).then(function(ex){
           if(!ex||ex.status!=='linked'){setMsg('plaid_msg','err','The bank connection didn’t finish. Nothing was stored — try again, or record the account by hand below.');return;}
           const n=(typeof ex.needs_review==='number')?ex.needs_review:(ex.accounts_provisioned||0);
-          setMsg('plaid_msg','ok','✓ Bank connected (sandbox) — '+esc(waitingCopy(n))+'. None of them counts toward your numbers until you review it.');
+          // W5-02b: the review happens on the Accounts tile's Bank connections panel (shared/fl-bank-panel.js).
+          setMsg('plaid_msg','ok','✓ Bank connected (sandbox) — '+esc(waitingCopy(n))+'. None of them counts toward your numbers until you review it. <a id="plaid_review" href="'+ACCOUNTS_REVIEW_HREF+'">Review them on Accounts</a>');
         });
       },
       onExit:function(err){if(err)setMsg('plaid_msg','err','The bank window closed before finishing. Nothing was stored.');else $('plaid_msg').innerHTML='';}
@@ -990,7 +993,7 @@ function connectorRows(parts){
     let waiting=0,accts=0;
     items.forEach(function(it){(Array.isArray(it&&it.accounts)?it.accounts:[]).forEach(function(a){accts++;if(a&&a.attribution==='needs_review')waiting++;});});
     rows.push(n
-      ?{ic:'🏦',name:'Bank accounts',pill:'CONNECTED',cls:'live',detail:n+' bank connection'+(n===1?'':'s')+' (sandbox) · '+accts+' account'+(accts===1?'':'s')+' · '+(waiting?waitingCopy(waiting):'every account reviewed')+bankStateCopy(items)}
+      ?{ic:'🏦',name:'Bank accounts',pill:'CONNECTED',cls:'live',detail:n+' bank connection'+(n===1?'':'s')+' (sandbox) · '+accts+' account'+(accts===1?'':'s')+' · '+(waiting?waitingCopy(waiting)+' (review them on the Accounts tile)':'every account reviewed')+bankStateCopy(items)}
       :{ic:'🏦',name:'Bank accounts',pill:'NOT CONNECTED',cls:'soon',detail:'No bank connected yet — use Connect with Plaid on step 5 (sandbox, test data only).'});
   } else if(b.status===403){
     rows.push({ic:'🏦',name:'Bank accounts',pill:'OWNER ONLY',cls:'',detail:'Only the account owner can see bank connections.'});
