@@ -73,7 +73,9 @@
   // Paying online (Subscribe, Manage billing) is KEEP-GATED: the buttons exist only when ALL hold —
   //   window.FL_BILLING_LIVE === true (set nowhere in this repo; the owner sets it),
   //   the server's checkout_enabled (billing_checkout_enabled, off by default),
-  //   the feature is offered by the server.
+  //   the feature is offered by the server,
+  //   and, for any add-on except Text-TARS, the server's layer_billing_enabled (read from
+  //   GET /api/billing/catalog's layer_checkout_enabled; unread or missing counts as off).
   // The server's owner-only 403 is the only who-may-buy gate; this page words it. The page moves only
   // to the exact https://checkout.stripe.com or https://billing.stripe.com origin.
   var OLD_GRANT_KEY = 'tcc_entitlements';
@@ -109,9 +111,14 @@
   function byId(id){ for (var i=0;i<LAYERS.length;i++){ if (LAYERS[i].id === id) return LAYERS[i]; } return null; }
   function note(text){ var n = $('buynote'); if (n) n.textContent = text; }
   function billingLive(){ return window.FL_BILLING_LIVE === true && !!(PLAN && PLAN.checkoutEnabled === true); }
+  // the server refuses checkout of an add-on other than Text-TARS while layer_billing_enabled is off
+  function layerSwitchOk(f){
+    var p = P();
+    return !!p && (!p.needsLayerSwitch(f) || !!(PLAN && PLAN.layerCheckoutEnabled === true));
+  }
   function canSubscribe(f){
     var row = featureRow(f);
-    return billingLive() && !!row && row.offered === true && row.status !== 'active';
+    return billingLive() && !!row && row.offered === true && row.status !== 'active' && layerSwitchOk(f);
   }
   function canManage(){
     if (!billingLive() || !PLAN || PLAN.portalEnabled !== true) return false;
@@ -213,12 +220,15 @@
 
   function renderPayment(){
     var live = billingLive();
+    var layersLive = live && !!(PLAN && PLAN.layerCheckoutEnabled === true);
     var banner = $('pay-banner');
-    if (banner) banner.innerHTML = live
+    if (banner) banner.innerHTML = layersLive
       ? '<b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is on</b>: Subscribe opens Stripe\'s own checkout page, and only the account owner can pay. You can still send a request instead.'
+      : live
+      ? '<b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is on for Text-TARS only</b> (set it up in Connections). Paying online for a layer is not turned on yet, so nothing on this page charges a card for one. To add a layer, send a request below and ECH sets it up for your account.'
       : '<b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is not turned on yet</b>, so nothing on this page charges a card. To add a layer, send a request below and ECH sets it up for your account.';
-    $('o-pay').textContent = live ? 'On' : 'Not on yet';
-    $('o-pay-t').textContent = live ? 'paid through Stripe' : 'nothing is charged here';
+    $('o-pay').textContent = layersLive ? 'On' : live ? 'Text-TARS only' : 'Not on yet';
+    $('o-pay-t').textContent = layersLive ? 'paid through Stripe' : live ? 'layers: not on yet' : 'nothing is charged here';
     var inv = $('invoices'), m = $('manage');
     if (canManage()){
       inv.textContent = 'Invoices, your card and cancelling are on the billing page.';
@@ -305,6 +315,13 @@
       if (r && r.status === 404) return Promise.resolve(p.entitlements()).then(function(e){ return p.normalize(r, e, { layers: LAYERS }); });
       return p.normalize(r, null, { layers: LAYERS });
     }).then(function(n){
+      // the layer switch is read only when paying online could be on at all (no extra call on the off path)
+      if (!n || window.FL_BILLING_LIVE !== true || n.checkoutEnabled !== true) return n;
+      return Promise.resolve(p.layerCheckout()).then(function(lc){
+        n.layerCheckoutEnabled = !!(lc && lc.ok && lc.data && lc.data.layer_checkout_enabled === true);
+        return n;
+      }, function(){ n.layerCheckoutEnabled = false; return n; });
+    }).then(function(n){
       PLAN = n; planProblem = n && n.source === 'none' ? (n.problem || n.note || '') : '';
       render(LAYERS);
       return n;
@@ -318,7 +335,9 @@
     return m ? m[1] : '';
   }
   var RETURN_WORDS = {
-    success: 'Payment received; it can take a minute to turn on.',
+    // a ?billing=success link proves nothing (anyone can make one): never claim a payment here;
+    // the add-on rows below are the server's word on what is on
+    success: 'Back from checkout. If the payment went through, the add-on turns on within a minute.',
     cancel: 'Checkout canceled. Nothing was charged.',
     portal: 'Back from the billing page. A change there can take a minute to show here.'
   };

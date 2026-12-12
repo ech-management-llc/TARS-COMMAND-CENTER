@@ -13,8 +13,9 @@
      entitlements()     GET  /api/entitlements
      checkout(feature)  POST /api/billing/checkout {feature}
      portal()           POST /api/billing/portal
-     switches()         GET  /api/connections/status -> data {billing_checkout_enabled,
-                        layer_billing_enabled} (booleans; false when not reported)
+     layerCheckout()    GET  /api/billing/catalog -> data {layer_checkout_enabled} (the server's
+                        layer_billing_enabled: checkout of any add-on except text_tars also needs
+                        it; false when not reported or not read, so a missing answer fails closed)
    and pure helpers (tested without a browser):
      normalize(planAnswer, entAnswer, registry) -> {
         source: 'server' | 'entitlements' | 'none',
@@ -24,6 +25,8 @@
         checkoutEnabled, portalEnabled,           the server's billing_checkout_enabled (one switch
                                                   for both; the portal answers 409 until something
                                                   was bought)
+        layerCheckoutEnabled,                     false here; the screen sets it from layerCheckout()
+                                                  (the plan answer does not carry layer_billing_enabled)
         provisioned,                              false while database update 076 is missing
         note,                                     plain words for that, or ''
         problem, status,                          plain words + HTTP status when nothing was read
@@ -38,6 +41,8 @@
      safeTarget(url, origin)    the url only when it is an absolute https link whose parsed origin is
                                 exactly `origin` (no user/password part); otherwise null
      problem(answer, kind)      plain words for a failed read / checkout / portal call
+     needsLayerSwitch(feature)  true for every feature except text_tars (W5-03b: the server refuses
+                                checkout of those while layer_billing_enabled is off)
      LAYER_FEATURE, CHECKOUT_ORIGIN, PORTAL_ORIGIN, statusWords(status)
 
    THE BOARD ONLY DISPLAYS. A layer shown here as on is still checked by the server on every read
@@ -50,6 +55,8 @@
   var CHECKOUT_ORIGIN = 'https://checkout.stripe.com';
   var PORTAL_ORIGIN = 'https://billing.stripe.com';
   // Used only when neither the registry entry (layer.feature) nor the server (layer_ids) names the feature.
+  // The one add-on the server sells under billing_checkout_enabled alone (billing.FEATURE, W5-03b).
+  var SWITCH_FREE_FEATURE = 'text_tars';
   var LAYER_FEATURE = { 'investor-reporting': 'investor_reporting', 'tenant-portal': 'tenant_portal' };
   var STATUSES = { active: 1, past_due: 1, canceled: 1, inactive: 1 };
   var FEATURE_RE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -152,7 +159,7 @@
 
   function normalize(planAns, entAns, registry) {
     var out = { source: 'none', plan: null, features: {}, order: [], checkoutEnabled: false,
-      portalEnabled: false, provisioned: true, mode: null, note: '', problem: '', status: 0,
+      portalEnabled: false, layerCheckoutEnabled: false, provisioned: true, mode: null, note: '', problem: '', status: 0,
       layerFeature: {} };
     var st = planAns && typeof planAns.status === 'number' ? planAns.status : 0;
     out.status = st;
@@ -223,14 +230,14 @@
       return callX('POST', '/api/billing/checkout', { feature: feature });
     },
     portal: function () { return callX('POST', '/api/billing/portal'); },
-    switches: function () {
-      return callX('GET', '/api/connections/status').then(function (r) {
-        var sw = r && r.ok && r.data && r.data.switches;
-        function on(n) { return !!(sw && sw[n] && sw[n].on === true); }
+    layerCheckout: function () {
+      return callX('GET', '/api/billing/catalog').then(function (r) {
+        var d = r && r.ok && r.data && typeof r.data === 'object' ? r.data : null;
         return { ok: !!(r && r.ok), status: r ? r.status : 0,
-          data: { billing_checkout_enabled: on('billing_checkout_enabled'), layer_billing_enabled: on('layer_billing_enabled') } };
+          data: { layer_checkout_enabled: !!(d && d.layer_checkout_enabled === true) } };
       });
     },
+    needsLayerSwitch: function (feature) { return feature !== SWITCH_FREE_FEATURE; },
     normalize: normalize,
     featureFor: featureFor,
     isActive: isActive,

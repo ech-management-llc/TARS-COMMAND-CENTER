@@ -18,14 +18,16 @@
      B2 no price is shown: the registry's price 15 never renders; 'ECH sets the price when you ask'
      B3 add-ons on the account with status words and seats; Text-TARS links to Connections (own origin only)
      B4 off path (FL_BILLING_LIVE unset or not exactly true, checkout_enabled false, feature not offered): no
-        Subscribe / Manage button, no checkout or portal call; Request files one POST /api/feedback
+        Subscribe / Manage button, no checkout or portal call; Request files one POST /api/feedback. Also checkout on
+        but the server's layer_billing_enabled off, unreported or unread (catalog): no Subscribe on a layer (C-1)
      B5 on path: one POST /api/billing/checkout {feature:'investor_reporting'}; the page goes only to
         checkout.stripe.com; lookalikes, javascript: and null leave it in place with honest words
      B6 403, 409 (already active / no company), 422, 503, 0 and 502 from checkout are each worded
      B7 Manage billing goes only to billing.stripe.com
      B8 plan read failures (403, 409, 503 database update, 0) are worded
      B9 hostile server strings are escaped
-     B10 #return-success / #return=success / #return-cancel / #return-portal are worded; success re-reads and tells
+     B10 #return-success / #return=success / #return-cancel / #return-portal are worded (success as a condition,
+         never 'Payment received': a link proves nothing, S-1); success re-reads and tells
          the board (tcc:entitlements-changed, targetOrigin === location.origin); an old browser grant still posts
          tcc:purchase */
 'use strict';
@@ -179,12 +181,18 @@ async function partA() {
     ok(/Stripe could not open/.test(w(502, '', 'checkout')), '502 checkout');
 
     const calls = [];
-    const P2 = helper((m, p, b) => { calls.push([m, p, b]); return Promise.resolve({ ok: true, status: 200, data: { switches: { billing_checkout_enabled: { on: true }, layer_billing_enabled: { on: false } } } }); });
+    const P2 = helper((m, p, b) => { calls.push([m, p, b]); return Promise.resolve({ ok: true, status: 200, data: { items: [], checkout_enabled: true, layer_checkout_enabled: true } }); });
     await P2.read(); await P2.entitlements(); await P2.checkout('investor_reporting'); await P2.portal();
-    const sw = await P2.switches();
-    eq(calls.map((c) => c[0] + ' ' + c[1]), ['GET /api/billing/plan', 'GET /api/entitlements', 'POST /api/billing/checkout', 'POST /api/billing/portal', 'GET /api/connections/status'], 'the five calls');
+    const lc = await P2.layerCheckout();
+    eq(calls.map((c) => c[0] + ' ' + c[1]), ['GET /api/billing/plan', 'GET /api/entitlements', 'POST /api/billing/checkout', 'POST /api/billing/portal', 'GET /api/billing/catalog'], 'the five calls');
     eq(calls[2][2], { feature: 'investor_reporting' }, 'checkout sends {feature}');
-    eq(sw.data, { billing_checkout_enabled: true, layer_billing_enabled: false }, 'switches reads the two billing switches');
+    eq(lc.data, { layer_checkout_enabled: true }, 'layerCheckout reads the catalog\'s layer_checkout_enabled');
+    for (const ans of [{ ok: true, status: 200, data: { layer_checkout_enabled: false } }, { ok: true, status: 200, data: { layer_checkout_enabled: 'true' } },
+      { ok: true, status: 200, data: {} }, { ok: true, status: 200, data: null }, { ok: false, status: 404, data: null }, { ok: false, status: 0, data: null }]) {
+      eq((await helper(() => Promise.resolve(ans)).layerCheckout()).data.layer_checkout_enabled, false, JSON.stringify(ans) + ': the layer switch reads off');
+    }
+    ok(P2.needsLayerSwitch('investor_reporting') && P2.needsLayerSwitch('tenant_portal') && !P2.needsLayerSwitch('text_tars'), 'every add-on but Text-TARS needs the layer switch');
+    eq(P2.normalize(STD('inactive', { checkout_enabled: true }), null, REGISTRY).layerCheckoutEnabled, false, 'normalize starts the layer switch off');
     const r = await P2.checkout('<bad>');
     eq(r.status, 0, 'a bad feature name is not sent');
     eq(calls.length, 5, 'and nothing was asked');
@@ -250,9 +258,12 @@ async function screen(opts) {
     paths: () => calls.map((c) => c.m + ' ' + c.p) };
 }
 async function press(s, el) { const r = el.onclick(); await r; await settle(20); return r; }
+// GET /api/billing/catalog answers layer billing ON unless a case gives its own answer (the off cases of B4 do).
+const LAYER_ON = { ok: true, status: 200, data: { items: [], checkout_enabled: true, layer_checkout_enabled: true, mode: 'test', source: 'server' } };
 const responder = (planAns, more) => (m, p, b) => {
   if (p === '/api/billing/plan') return typeof planAns === 'function' ? planAns() : planAns;
   if (more && more[m + ' ' + p]) { const v = more[m + ' ' + p]; return typeof v === 'function' ? v(b) : v; }
+  if (m + ' ' + p === 'GET /api/billing/catalog') return LAYER_ON;
   return { ok: false, status: 404, data: null };
 };
 const LIVE_PLAN = (irStatus) => STD(irStatus || 'inactive', { checkout_enabled: true });
@@ -324,6 +335,24 @@ async function partB() {
       if (o.tag !== 'not offered') eq(s.txt('o-pay'), 'Not on yet', o.tag + ': online payment is not on');
       const req = s.q('[data-req="investor-reporting"]');
       if (req) { await press(s, req); eq(s.submits.length, 1, o.tag + ': Request files one feedback'); }
+      ok(!s.paths().some((p) => /checkout|portal/.test(p)), o.tag + ': no checkout or portal call');
+      if (o.tag !== 'not offered' && o.tag !== 'entitlements fallback') ok(!s.paths().some((p) => /catalog/.test(p)), o.tag + ': the layer switch is not even read');
+    }
+    // C-1: checkout is on (Text-TARS can be sold) but the server's layer_billing_enabled is off, or cannot be read
+    const layerOffs = [
+      { tag: 'layer billing off', cat: { ok: true, status: 200, data: { items: [], checkout_enabled: true, layer_checkout_enabled: false } } },
+      { tag: 'layer switch not reported', cat: { ok: true, status: 200, data: { items: [], checkout_enabled: true } } },
+      { tag: 'catalog 404', cat: { ok: false, status: 404, data: null } },
+      { tag: 'catalog unreachable', cat: { ok: false, status: 0, data: null } },
+    ];
+    for (const o of layerOffs) {
+      const s = await screen({ live: true, respond: responder(LIVE_PLAN(), { 'GET /api/billing/catalog': o.cat }) });
+      ok(s.paths().indexOf('GET /api/billing/catalog') >= 0, o.tag + ': the layer switch was asked for');
+      eq(s.qa('[data-buy]').length, 0, o.tag + ': no Subscribe on Investor Reporting');
+      ok(!!s.q('[data-req="investor-reporting"]'), o.tag + ': Request stays');
+      ok(!/Online payment is on:/.test(s.txt('pay-banner')), o.tag + ': the banner does not claim layers can be paid online');
+      ok(/Text-TARS only/.test(s.txt('pay-banner')) && /not turned on yet/.test(s.txt('pay-banner')), o.tag + ': the banner says layers are not on yet: ' + s.txt('pay-banner'));
+      eq(s.txt('o-pay'), 'Text-TARS only', o.tag + ': online payment reads Text-TARS only');
       ok(!s.paths().some((p) => /checkout|portal/.test(p)), o.tag + ': no checkout or portal call');
     }
     const s = await screen({ respond: responder(STD('inactive')) });
@@ -448,11 +477,17 @@ async function partB() {
   {
     let reads = 0;
     const s = await screen({ hash: '#return-success', respond: responder(() => { reads++; return STD('active'); }) });
-    eq(s.txt('return-note'), 'Payment received; it can take a minute to turn on.', '#return-success is worded');
+    eq(s.txt('return-note'), 'Back from checkout. If the payment went through, the add-on turns on within a minute.', '#return-success is worded as a condition');
     eq(reads, 1, 'the plan is read');
     eq(s.posts.map((p) => [p.msg.type, p.origin]), [['tcc:entitlements-changed', ORIGIN]], 'the board is told once, own origin only');
     const s2 = await screen({ hash: '#return=success', respond: responder(STD('active')) });
-    eq(s2.txt('return-note'), 'Payment received; it can take a minute to turn on.', '#return=success is accepted too');
+    eq(s2.txt('return-note'), 'Back from checkout. If the payment went through, the add-on turns on within a minute.', '#return=success is accepted too');
+    // S-1: a bare ?billing=success link (no checkout ran) meets an all-inactive plan: no payment is claimed
+    const forged = await screen({ hash: '#return-success', respond: responder(STD('inactive')) });
+    ok(!/Payment received/i.test(forged.txt('return-note')) && !/paid/i.test(forged.txt('return-note')), 'success with nothing active claims no payment: ' + forged.txt('return-note'));
+    ok(/If the payment went through/.test(forged.txt('return-note')), 'it says so as a condition');
+    ok(!/Investor Reporting/.test(forged.txt('owned')), 'and the paid layer stays off');
+    ok(!/Payment received/.test(HTML), 'the page never says Payment received');
     const c = await screen({ hash: '#return-cancel', respond: responder(STD('inactive')) });
     eq(c.txt('return-note'), 'Checkout canceled. Nothing was charged.', '#return-cancel is worded');
     eq(c.posts.length, 0, 'cancel: nothing changed, nothing posted');
