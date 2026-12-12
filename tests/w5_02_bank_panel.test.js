@@ -1,0 +1,350 @@
+#!/usr/bin/env node
+'use strict';
+/* W5-02b — the Bank connections panel on the Accounts tile, run (not grepped). Plain node, no dependencies, no network.
+   shared/fl-api-banking.js and shared/fl-bank-panel.js run in one fake window with a fake flApi that records every
+   call; the panel draws into tests/mini_dom.js.
+   Run:  node tests/w5_02_bank_panel.test.js   (exit code 1 on failure)
+
+   What it proves:
+     1. client     the exact method, path and body of every flBank call; the attribution PATCH always carries both
+                   keys (entity_code null for needs_review / out_of_scope); correct() goes to PATCH /transactions/{id}
+                   with only category_code and is_intercompany; ids are URL-encoded; a missing or throwing flApi
+                   answers status 0, never throws
+     2. words      W5-01's status vocabulary maps to the chips; the attribution labels; a null balance reads '—'
+     3. states     signed out, 403 (and 400) 'Bank connections are shown to the account owner.', no answer
+                   'Couldn't reach the server.', no connection 'No bank connected yet' with the step-5 link, the
+                   test-mode banner whenever the environment is not production
+     4. review     the waiting count, the company select hidden unless a counting choice is picked, a save sends both
+                   keys (and refuses a counting choice with no company without sending), 422 / 409 details inline
+     5. activity   'Show recent activity' reads GET /api/bank/accounts/{id}/recent?limit=10; 404 and
+                   transactions_available false are said plainly
+     6. reconnect  shown only for login required / expiring; a 404 hides it and says so; a token opens Plaid Link
+     7. disconnect nothing is sent without the confirm; the confirm names the bank; after a yes DELETE /plaid/items/{id}
+     8. escaping   a '<script>' institution / account name renders inert; the page carries the panel above the records
+   Made-up data only (the fictitious "Rivergate" set and invented banks). */
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const { createDocument, Event } = require('./mini_dom');
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const BANK_SRC = read('shared/fl-api-banking.js');
+const PANEL_SRC = read('shared/fl-bank-panel.js');
+const PAGE = read('layers/accounts-banking/artifact/index.html');
+
+let passed = 0, failed = 0;
+function ok(cond, msg) { if (cond) passed++; else { failed++; console.log('  FAIL: ' + msg); } }
+function eq(a, b, msg) { ok(JSON.stringify(a) === JSON.stringify(b), msg + ' (got ' + JSON.stringify(a) + ', wanted ' + JSON.stringify(b) + ')'); }
+function section(t) { console.log(t); }
+const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+
+const ITEM1 = '11111111-1111-4111-8111-111111111111';
+const ACC1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const ACC2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+
+function items(over) {
+  return [Object.assign({
+    id: ITEM1, institution_name: 'First Platypus Bank', status: 'active', new_accounts_available: false,
+    last_sync_at: '2026-12-10T08:00:00Z', connected_at: '2026-12-01T10:00:00Z',
+    accounts: [
+      { id: ACC1, item_id: ITEM1, account_name: 'Rivergate Operating', account_type: 'checking', mask: '0001', entity_code: null, attribution: 'needs_review', current_balance: '1250.50', last_synced: '2026-12-09T08:00:00Z' },
+      { id: ACC2, item_id: ITEM1, account_name: 'Rivergate Card', account_type: 'credit card', mask: '0002', entity_code: 'RIVERGATE_HOLDINGS', attribution: 'in_scope', current_balance: null, last_synced: null },
+    ],
+  }, over || {})];
+}
+
+/* routes: { 'METHOD path': answer | (body) => answer }. Default answers: items(), status env sandbox, entities. */
+function makeWorld(opts) {
+  opts = opts || {};
+  const doc = createDocument('<body><div id="bank-root"></div></body>');
+  const calls = [];
+  const confirms = [];
+  const routes = Object.assign({
+    'GET /plaid/items': { ok: true, status: 200, data: items() },
+    'GET /api/connections/status': { ok: true, status: 200, data: { plaid: { visible: true, env: 'sandbox' } } },
+  }, opts.routes || {});
+  const win = {
+    document: doc, console, URL, setTimeout, clearTimeout,
+    confirm: (q) => { confirms.push(q); return opts.confirm !== undefined ? opts.confirm : true; },
+  };
+  win.window = win; win.self = win;
+  if (opts.noApi !== true) {
+    win.flApi = {
+      authed: () => opts.signedIn !== false, authExpired: () => false,
+      callX(method, p, body) {
+        calls.push({ method, path: p, body: body === undefined ? undefined : JSON.parse(JSON.stringify(body)) });
+        if (opts.throwing) throw new Error('boom');
+        const k = method + ' ' + p;
+        const r = routes[k];
+        if (r === undefined) return Promise.resolve({ ok: false, status: 404, data: { detail: 'Not Found' } });
+        return Promise.resolve(typeof r === 'function' ? r(body) : JSON.parse(JSON.stringify(r)));
+      },
+    };
+  }
+  win.flEntities = { list: () => Promise.resolve([{ id: 'e1', code: 'RIVERGATE_HOLDINGS', name: 'Rivergate Holdings LLC' }, { id: 'e2', code: 'RIVERGATE_SUB', name: 'Rivergate Sub LLC' }]) };
+  if (opts.plaid) win.Plaid = opts.plaid;
+  const ctx = vm.createContext(win);
+  vm.runInContext(BANK_SRC, ctx, { filename: 'fl-api-banking.js' });
+  vm.runInContext(PANEL_SRC, ctx, { filename: 'fl-bank-panel.js' });
+  const el = doc.getElementById('bank-root');
+  return { doc, win, el, calls, confirms, ctx };
+}
+async function mounted(opts) {
+  const w = makeWorld(opts);
+  w.panel = w.win.FLBankPanel.mount(w.el);
+  await settle();
+  return w;
+}
+const text = (el) => (el ? el.textContent : '').replace(/\s+/g, ' ');
+const q = (w, sel) => w.el.querySelector(sel);
+const click = (el) => el.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+const change = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+const writes = (w) => w.calls.filter((c) => c.method !== 'GET');
+
+(async () => {
+  section('1. the flBank client');
+  {
+    const w = makeWorld();
+    const B = w.win.flBank;
+    await B.items(); await B.status();
+    await B.setAttribution(ACC1, { entity_code: 'RIVERGATE_HOLDINGS', attribution: 'in_scope' });
+    await B.setAttribution(ACC1, { entity_code: 'RIVERGATE_HOLDINGS', attribution: 'out_of_scope' });
+    await B.setAttribution(ACC1, { attribution: 'needs_review' });
+    await B.revoke(ITEM1);
+    await B.relinkToken(ITEM1); await B.relinkToken(ITEM1, true);
+    await B.recent(ACC1); await B.recent(ACC1, 99);
+    await B.transactions({ entity_codes: ['RIVERGATE_HOLDINGS', 'RIVERGATE_SUB'], start: '2026-01-01', end: '2026-12-31', uncategorized: true, limit: 50, offset: 100 });
+    await B.transactions();
+    await B.correct('t/1', { category_code: 'OPEX_REPAIRS', is_intercompany: false, entity_code: 'RIVERGATE_SUB', description: 'x' });
+    await B.correct('t2', { is_intercompany: true });
+    eq(w.calls.map((c) => c.method + ' ' + c.path), [
+      'GET /plaid/items',
+      'GET /api/connections/status',
+      'PATCH /plaid/accounts/' + ACC1 + '/attribution',
+      'PATCH /plaid/accounts/' + ACC1 + '/attribution',
+      'PATCH /plaid/accounts/' + ACC1 + '/attribution',
+      'DELETE /plaid/items/' + ITEM1,
+      'POST /plaid/items/' + ITEM1 + '/link-token',
+      'POST /plaid/items/' + ITEM1 + '/link-token',
+      'GET /api/bank/accounts/' + ACC1 + '/recent?limit=10',
+      'GET /api/bank/accounts/' + ACC1 + '/recent?limit=25',
+      'GET /api/bank/transactions?entity_codes=RIVERGATE_HOLDINGS%2CRIVERGATE_SUB&start=2026-01-01&end=2026-12-31&uncategorized=true&limit=50&offset=100',
+      'GET /api/bank/transactions',
+      'PATCH /transactions/t%2F1',
+      'PATCH /transactions/t2',
+    ], 'the exact method and path of every call');
+    eq(w.calls[2].body, { entity_code: 'RIVERGATE_HOLDINGS', attribution: 'in_scope' }, 'an in-scope attribution sends both keys');
+    eq(w.calls[3].body, { entity_code: null, attribution: 'out_of_scope' }, 'out_of_scope sends entity_code null even when a company was picked');
+    eq(w.calls[4].body, { entity_code: null, attribution: 'needs_review' }, 'needs_review sends both keys, entity_code null');
+    eq(w.calls[5].body, undefined, 'DELETE carries no body');
+    eq([w.calls[6].body, w.calls[7].body], [{ account_selection: false }, { account_selection: true }], 'the relink token asks for account selection only when told');
+    eq(w.calls[12].body, { category_code: 'OPEX_REPAIRS', is_intercompany: false }, 'correct() sends only category_code and is_intercompany (no entity_code)');
+    eq(w.calls[13].body, { is_intercompany: true }, 'correct() sends only what it was given');
+    ok(w.calls.every((c) => !/^\/api\/bank\/transactions\/[^?]/.test(c.path)), 'no PATCH /api/bank/transactions/{id} (corrections use the one existing route)');
+
+    const off = makeWorld({ noApi: true });
+    eq(await off.win.flBank.items(), { ok: false, status: 0, data: null }, 'no flApi: status 0');
+    const th = makeWorld({ throwing: true });
+    eq(await th.win.flBank.setAttribution(ACC1, { attribution: 'needs_review' }), { ok: false, status: 0, data: null }, 'a throwing flApi: status 0, never a throw');
+  }
+
+  section('2. words');
+  {
+    const w = makeWorld();
+    const P = w.win.FLBankPanel;
+    eq(['active', 'login_required', 'pending_expiration', 'permission_revoked', 'removed'].map((s) => P.statusChip(s).text),
+      ['ok', 'login required', 'expiring', 'access revoked at the bank', 'removed'], "W5-01's status vocabulary maps to the chips");
+    eq(P.statusChip(undefined), null, 'no status (patch 075 missing): no chip');
+    eq(P.statusChip('revoked_at_bank'), null, 'an unknown status: no chip, never a guess');
+    eq(['needs_review', 'in_scope', 'in_scope_sub', 'in_scope_loan', 'out_of_scope'].map(P.attributionLabel),
+      ['Needs review', 'Counts for a company', 'Counts for a subsidiary', 'Loan account', 'Not a business account'], 'the attribution labels');
+    eq([P.money(null), P.money(undefined), P.money(''), P.money('abc')], ['—', '—', '—', '—'], 'a missing balance reads —, never $0');
+    eq([P.money('1250.5'), P.money(0), P.money(-42)], ['$1,250.50', '$0.00', '-$42.00'], 'a real balance, a real zero and a negative');
+    eq([P.testMode('sandbox'), P.testMode(null), P.testMode('development'), P.testMode('production')], [true, true, true, false], 'test mode unless production');
+  }
+
+  section('3. honest states');
+  {
+    const w = await mounted({ signedIn: false });
+    ok(/Sign in to the Command Center/.test(text(w.el)), 'signed out: the sign-in prompt');
+    eq(w.calls.length, 0, 'signed out: nothing is asked of the server');
+  }
+  for (const st of [403, 400]) {
+    const w = await mounted({ routes: { 'GET /plaid/items': { ok: false, status: st, data: { detail: 'bank connections are visible to the Tenant-Owner (or genesis)' } } } });
+    ok(text(w.el).indexOf('Bank connections are shown to the account owner.') >= 0, st + ': the owner wording');
+    ok(!/Tenant-Owner/.test(text(w.el)), st + ': not the server\'s internal words');
+  }
+  {
+    const w = await mounted({ routes: { 'GET /plaid/items': { ok: false, status: 0, data: null } } });
+    ok(text(w.el).indexOf('Couldn’t reach the server.') >= 0, 'no answer: "Couldn\'t reach the server."');
+  }
+  {
+    const w = await mounted({ routes: { 'GET /plaid/items': { ok: true, status: 200, data: [] } } });
+    ok(/No bank connected yet/.test(text(w.el)), 'no connection: "No bank connected yet"');
+    const a = q(w, '[data-bank-state="empty"] a');
+    eq(a && a.getAttribute('href'), '../../../onboarding/index.html', 'with the way to connect one (step 5 of Get set up)');
+    ok(!!q(w, '[data-bank-testmode]'), 'the test-mode banner shows on the empty panel too');
+  }
+  {
+    const w = await mounted();
+    ok(text(w.el).indexOf('Test mode: these are not real bank accounts.') >= 0, 'sandbox: the test-mode banner');
+    const prod = await mounted({ routes: { 'GET /api/connections/status': { ok: true, status: 200, data: { plaid: { visible: true, env: 'production' } } } } });
+    ok(!q(prod, '[data-bank-testmode]'), 'production: no banner');
+    const unk = await mounted({ routes: { 'GET /api/connections/status': { ok: false, status: 0, data: null } } });
+    ok(!!q(unk, '[data-bank-testmode]'), 'environment unreadable: the banner stays (never claims real accounts)');
+    ok(!w.calls.some((c) => c.method !== 'GET'), 'loading the panel writes nothing');
+  }
+
+  section('4. review and attribution');
+  {
+    const w = await mounted();
+    eq(text(q(w, '[data-bank-waiting]')), '1 account waiting for your review', 'the header count');
+    ok(/First Platypus Bank/.test(text(w.el)) && /Last synced 2026-12-10/.test(text(w.el)), 'institution and last synced');
+    eq(text(q(w, '[data-bank-chip]')), 'ok', 'the status chip');
+    const acct0 = q(w, '[data-bank-acct="0:0"]'), acct1 = q(w, '[data-bank-acct="0:1"]');
+    ok(/Rivergate Operating/.test(text(acct0)) && /Checking ••0001/.test(text(acct0)) && /\$1,250\.50/.test(text(acct0)), 'name, type, ••mask and balance');
+    eq(text(acct1.querySelector('[data-bank-balance]')), '—', 'a null balance reads —');
+    ok(!/\$0/.test(text(acct1)), 'and never $0');
+    ok(acct0.querySelector('[data-bank-entity-wrap]').hidden, 'needs review: the company select is hidden');
+    ok(!acct1.querySelector('[data-bank-entity-wrap]').hidden, 'counts for a company: the company select shows');
+    eq(acct1.querySelector('select[data-field="entity"]').value, 'RIVERGATE_HOLDINGS', 'with the current company picked');
+    const sel0 = acct0.querySelector('select[data-field="attr"]');
+    change(sel0, 'in_scope_loan');
+    ok(!acct0.querySelector('[data-bank-entity-wrap]').hidden, 'picking "Loan account" shows the company select');
+    change(sel0, 'out_of_scope');
+    ok(acct0.querySelector('[data-bank-entity-wrap]').hidden, 'picking "Not a business account" hides it');
+
+    // a counting choice with no company: refused here, nothing sent
+    change(sel0, 'in_scope');
+    click(q(w, '[data-act="save"][data-i="0"][data-a="0"]')); await settle();
+    eq(writes(w).length, 0, 'a counting choice with no company sends nothing');
+    ok(/Pick the company/.test(text(q(w, '[data-bank-acct="0:0"]'))), 'and says to pick one');
+  }
+  {
+    let seen = null;
+    const w = await mounted({ routes: { ['PATCH /plaid/accounts/' + ACC1 + '/attribution']: (b) => { seen = b; return { ok: true, status: 200, data: { id: ACC1, entity_code: 'RIVERGATE_SUB', attribution: 'in_scope_sub', resync_pending: true } }; } } });
+    change(q(w, '[data-bank-acct="0:0"] select[data-field="attr"]'), 'in_scope_sub');
+    change(q(w, '[data-bank-acct="0:0"] select[data-field="entity"]'), 'RIVERGATE_SUB');
+    click(q(w, '[data-act="save"][data-i="0"][data-a="0"]')); await settle();
+    eq(seen, { entity_code: 'RIVERGATE_SUB', attribution: 'in_scope_sub' }, 'the save sends both keys');
+    ok(/Saved: Counts for a subsidiary \(RIVERGATE_SUB\)\./.test(text(w.el)) && /history will be brought in on the next sync/.test(text(w.el)), 'it says what was saved and that history follows');
+    eq(text(q(w, '[data-bank-waiting]')), 'Every account has been reviewed.', 'the waiting count moves');
+  }
+  {
+    let seen = null;
+    const w = await mounted({ routes: { ['PATCH /plaid/accounts/' + ACC2 + '/attribution']: (b) => { seen = b; return { ok: true, status: 200, data: { id: ACC2, entity_code: null, attribution: 'out_of_scope', resync_pending: false } }; } } });
+    change(q(w, '[data-bank-acct="0:1"] select[data-field="attr"]'), 'out_of_scope');
+    click(q(w, '[data-act="save"][data-i="0"][data-a="1"]')); await settle();
+    eq(seen, { entity_code: null, attribution: 'out_of_scope' }, 'out_of_scope sends entity_code null though a company was showing');
+  }
+  for (const [st, detail, want] of [
+    [422, 'an in-scope account names the entity it belongs to', /The server refused this: an in-scope account names the entity it belongs to\./],
+    [404, "entity 'RIVERGATE_X' not found in this tenant", /not found: entity 'RIVERGATE_X' not found in this tenant/],
+    [409, 'this bank connection is being synced right now; nothing was changed. Try again in a minute.', /This bank connection is being synced right now; nothing was changed\./],
+  ]) {
+    const w = await mounted({ routes: { ['PATCH /plaid/accounts/' + ACC2 + '/attribution']: { ok: false, status: st, data: { detail } } } });
+    click(q(w, '[data-act="save"][data-i="0"][data-a="1"]')); await settle();
+    ok(want.test(text(q(w, '[data-bank-acct="0:1"]'))), st + ': the server\'s detail shows inline');
+    eq(text(q(w, '[data-bank-acct="0:1"] [data-bank-attr-now]')), 'Counts for a company', st + ': the account still reads as before');
+  }
+
+  section('5. recent activity');
+  {
+    const w = await mounted({ routes: { ['GET /api/bank/accounts/' + ACC1 + '/recent?limit=10']: { ok: true, status: 200, data: {
+      account: { id: ACC1 }, transactions_available: true,
+      transactions: [{ posted_date: '2026-12-08', amount: '-45.10', description: 'HARDWARE STORE', merchant_name: null }, { posted_date: '2026-12-07', amount: '1200', description: null, merchant_name: 'Rent deposit' }] } } } });
+    click(q(w, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
+    const rows = Array.from(w.el.querySelectorAll('[data-bank-recent="0:0"] tr'));
+    eq(rows.length, 2, 'the rows the server gave');
+    ok(/2026-12-08/.test(text(rows[0])) && /HARDWARE STORE/.test(text(rows[0])) && /-\$45\.10/.test(text(rows[0])), 'date, words and amount');
+    ok(/Rent deposit/.test(text(rows[1])), 'the merchant when there is no description');
+    eq(text(q(w, '[data-act="recent"][data-i="0"][data-a="0"]')), 'Hide recent activity', 'the button can hide it again');
+    click(q(w, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
+    ok(!q(w, '[data-bank-recent="0:0"]'), 'hidden again');
+  }
+  {
+    const w = await mounted();
+    click(q(w, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
+    ok(/Recent activity isn’t available on this server yet\./.test(text(w.el)), '404: said plainly');
+    const n = await mounted({ routes: { ['GET /api/bank/accounts/' + ACC1 + '/recent?limit=10']: { ok: true, status: 200, data: { account: {}, transactions: [], transactions_available: false } } } });
+    click(q(n, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
+    ok(/needs a database update that has not been applied yet/.test(text(n.el)), 'transactions_available false: the database-update words');
+  }
+
+  section('6. reconnect');
+  {
+    const w = await mounted();
+    ok(!q(w, '[data-act="relink"]'), 'an ok connection offers no Reconnect');
+    for (const s of ['permission_revoked', 'removed']) {
+      const r = await mounted({ routes: { 'GET /plaid/items': { ok: true, status: 200, data: items({ status: s }) } } });
+      ok(!q(r, '[data-act="relink"]'), s + ': no Reconnect (it must be connected again as new)');
+    }
+  }
+  {
+    const w = await mounted({ routes: { 'GET /plaid/items': { ok: true, status: 200, data: items({ status: 'login_required' }) } } });
+    eq(text(q(w, '[data-bank-chip]')), 'login required', 'the login-required chip');
+    click(q(w, '[data-act="relink"]')); await settle();
+    eq(w.calls.filter((c) => c.method === 'POST').map((c) => c.path), ['/plaid/items/' + ITEM1 + '/link-token'], 'Reconnect asks for an update-mode token');
+    ok(!q(w, '[data-act="relink"]'), 'a 404 hides Reconnect');
+    ok(/Reconnecting isn’t available on this server yet\./.test(text(w.el)), 'and says so');
+  }
+  {
+    let opened = null;
+    const plaid = { create(cfg) { return { open() { opened = cfg; cfg.onSuccess(); } }; } };
+    const w = await mounted({ plaid, routes: {
+      'GET /plaid/items': { ok: true, status: 200, data: items({ status: 'pending_expiration' }) },
+      ['POST /plaid/items/' + ITEM1 + '/link-token']: { ok: true, status: 200, data: { link_token: 'link-sandbox-update', mode: 'update' } } } });
+    eq(text(q(w, '[data-bank-chip]')), 'expiring', 'the expiring chip');
+    click(q(w, '[data-act="relink"]')); await settle();
+    eq(opened && opened.token, 'link-sandbox-update', 'the token opens Plaid Link');
+    ok(/Reconnected/.test(text(w.el)), 'and the panel says it reconnected');
+  }
+  {
+    const w = await mounted({ routes: { 'GET /plaid/items': { ok: true, status: 200, data: items({ status: 'active', new_accounts_available: true }) } } });
+    click(q(w, '[data-act="relink-new"]')); await settle();
+    eq(w.calls.find((c) => c.method === 'POST').body, { account_selection: true }, 'new accounts: the token asks for account selection');
+  }
+
+  section('7. disconnect');
+  {
+    const w = await mounted({ confirm: false });
+    click(q(w, '[data-act="disconnect"]')); await settle();
+    eq(writes(w).length, 0, 'no confirm: nothing is sent');
+    ok(/First Platypus Bank/.test(w.confirms[0]) && /stop counting/.test(w.confirms[0]) && /history .* is kept/.test(w.confirms[0]), 'the confirm names the bank, says its accounts stop counting and history is kept');
+  }
+  {
+    const w = await mounted({ routes: { ['DELETE /plaid/items/' + ITEM1]: { ok: true, status: 200, data: { id: ITEM1, bank_side_removed: false, note: 'Disconnected here only. Removing the connection at the bank is not turned on yet.' } } } });
+    click(q(w, '[data-act="disconnect"]')); await settle();
+    eq(writes(w).map((c) => c.method + ' ' + c.path), ['DELETE /plaid/items/' + ITEM1], 'a yes sends DELETE /plaid/items/{id}');
+    ok(/Disconnected First Platypus Bank/.test(text(w.el)) && /not turned on yet/.test(text(w.el)), 'and says what happened, with the server\'s note');
+    ok(/No bank connected yet/.test(text(w.el)), 'the connection is gone from the panel');
+  }
+  {
+    const w = await mounted({ routes: { ['DELETE /plaid/items/' + ITEM1]: { ok: false, status: 502, data: { detail: 'Plaid item remove failed (X)' } } } });
+    click(q(w, '[data-act="disconnect"]')); await settle();
+    ok(/First Platypus Bank/.test(text(w.el)) && /error 502/.test(text(w.el)), 'a refused disconnect keeps the connection and says so');
+  }
+
+  section('8. escaping and the page');
+  {
+    const evil = '<script>alert(1)</script><img src=x onerror=alert(2)>';
+    const data = items({ institution_name: evil });
+    data[0].accounts[0].account_name = evil; data[0].accounts[0].mask = '"><b>x';
+    const w = await mounted({ routes: { 'GET /plaid/items': { ok: true, status: 200, data } } });
+    ok(w.el.querySelector('script') === null && w.el.querySelector('img') === null && w.el.querySelector('b b') === null, 'no element is made from server text');
+    ok(w.el.innerHTML.indexOf('&lt;script&gt;') >= 0, 'the name shows as text');
+    ok(text(w.el).indexOf('<script>alert(1)</script>') >= 0, 'exactly as sent');
+    ok(!/\son[a-z]+\s*=\s*["'\\]/i.test(PANEL_SRC), 'no inline event handler in the panel');
+  }
+  {
+    const iBank = PAGE.indexOf('id="bank-root"'), iRec = PAGE.indexOf('id="rec-root"');
+    ok(iBank > 0 && iBank < iRec, 'the Accounts page puts Bank connections above the manual records');
+    ok(PAGE.indexOf("kind: 'bank_account'") > 0, 'the manual records are kept');
+    ok(/shared\/fl-api-banking\.js\?v=\w+/.test(PAGE) && /shared\/fl-bank-panel\.js\?v=\w+/.test(PAGE), 'it loads both new files with the version stamp');
+    ok(PAGE.indexOf('fl-api.js') < PAGE.indexOf('fl-api-banking.js') && PAGE.indexOf('fl-api-banking.js') < PAGE.indexOf('fl-bank-panel.js'), 'in load order');
+    ok(/FLBankPanel\.mount\(document\.getElementById\('bank-root'\)\)/.test(PAGE), 'and mounts the panel');
+    ok(!/plaid_client|secret|access_token/i.test(BANK_SRC + PANEL_SRC), 'no Plaid secret or token words in the board files');
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL: crashed: ' + (e && e.stack || e)); process.exit(1); });
