@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payroll &amp; Checks — Foundation Layer Command Center</title>
+<link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .pay-in{background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:14px;font-family:inherit;color:#0f172a;box-sizing:border-box;min-height:38px}
+  .pay-num{width:68px}
+  .pay-btn{background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 16px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;min-height:38px}
+  .pay-btn:disabled,.pay-act:disabled{opacity:.5;cursor:default}
+  .pay-act{background:transparent;border:1.5px solid var(--line);color:var(--mut);border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;min-height:32px}
+  .pay-nudge{background:transparent;border:1px solid var(--line);color:var(--mut);border-radius:4px;width:28px;height:28px;cursor:pointer}
+  .pay-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .pay-field{display:flex;flex-direction:column}.pay-field.full{grid-column:1/-1}
+  .pay-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .pay-row{border-top:1px solid var(--line);padding:8px 2px}
+  .pay-row-main{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px}
+  .pay-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .pay-inline{display:inline-flex;gap:6px;align-items:center}
+  .pay-msg{font-size:12px;margin-top:6px;min-height:16px}
+  .pay-msg.ok{color:#16a34a;font-weight:700}.pay-msg.err{color:#dc2626;font-weight:700}
+  .pay-status{font-size:14px;font-weight:700;line-height:1.5}
+  .pay-preview{position:relative;width:255px;height:330px;background:#fff;border:1px solid #94a3b8;margin:10px 0}
+  .pay-preview-check{position:absolute;left:0;top:0;width:100%;height:31.8%;background:#eef2ff;border-bottom:1px dashed #94a3b8}
+  .pay-preview-box{position:absolute;border:1px solid #4f46e5;color:#312e81;font-size:7px;overflow:hidden;white-space:nowrap}
+  .pay-box-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}
+  .pay-box-name{min-width:120px;font-size:12.5px}
+  .pay-batch-line{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  @media (max-width:640px){.pay-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="art-wrap">
+  <div class="art-head">🧾 Payroll &amp; Checks</div>
+
+  <div class="preview-banner">
+    <b>Check records and paper printing.</b> Write checks as records, print them on your own pre-printed check
+    stock, and sign each one by hand. Nothing on this screen pays anyone, sends money or calls a bank. No bank
+    line, account number or signature is ever printed.
+  </div>
+
+  <div class="card">
+    <div class="pay-status" id="pay-status" role="status">Loading…</div>
+    <div class="small muted" style="margin-top:8px"><button class="xref" type="button" data-flopen="employees">Checks Quinn proposed wait in Employees, Waiting for your OK</button></div>
+  </div>
+
+  <div id="pay-live" hidden>
+    <div class="card">
+      <div class="section-label">CHECK TEMPLATES</div>
+      <div id="pay-tpl-list" class="small">Loading…</div>
+      <div style="margin-top:12px">
+        <div class="pay-lab" id="pay-tpl-form-title">New check template</div>
+        <div class="pay-grid">
+          <div class="pay-field"><span class="pay-lab">Name</span><input class="pay-in" id="pay-tpl-name" maxlength="80" placeholder="e.g. Operating account checks"></div>
+          <div id="pay-tpl-new-only" class="pay-field">
+            <span class="pay-lab">Bank account</span><select class="pay-in" id="pay-tpl-account"></select>
+            <span class="pay-lab" style="margin-top:8px">First check number in the box of stock</span><input class="pay-in" id="pay-tpl-first" type="number" min="1" placeholder="1001">
+          </div>
+        </div>
+        <div class="small muted" style="margin-top:8px">Each box is a share of the page: x and y from the top left, w and h its size (0 to 1). The shaded strip is the check at the top of a letter page.</div>
+        <div id="pay-tpl-boxes"></div>
+        <button type="button" class="pay-btn" id="pay-tpl-save">Save template</button>
+        <button type="button" class="pay-act" id="pay-tpl-new">Start a new template</button>
+        <div class="pay-msg" id="pay-tpl-msg" role="status"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-label">CHECKS</div>
+      <label class="pay-lab">Show
+        <select class="pay-in" id="pay-filter">
+          <option value="">All checks</option>
+          <option value="draft">Drafts (not printed)</option>
+          <option value="printed">Printed</option>
+          <option value="voided">Voided</option>
+          <option value="cleared">Cleared</option>
+        </select>
+      </label>
+      <div id="pay-chk-list" class="small">Loading…</div>
+
+      <div class="pay-lab" style="margin-top:14px">Write a check</div>
+      <div class="pay-grid">
+        <div class="pay-field"><span class="pay-lab">Template</span><select class="pay-in" id="pay-chk-template"></select></div>
+        <div class="pay-field"><span class="pay-lab">Pay to</span><select class="pay-in" id="pay-chk-payee"></select></div>
+        <div class="pay-field"><span class="pay-lab">Amount</span><input class="pay-in" id="pay-chk-amount" inputmode="decimal" placeholder="1,250.00"></div>
+        <div class="pay-field"><span class="pay-lab">Date</span><input class="pay-in" id="pay-chk-date" type="date"></div>
+        <div class="pay-field full"><span class="pay-lab">Memo (up to 60 characters)</span><input class="pay-in" id="pay-chk-memo" maxlength="60"></div>
+      </div>
+      <button type="button" class="pay-btn" id="pay-chk-save">Record the check</button>
+      <div class="pay-msg" id="pay-chk-msg" role="status"></div>
+
+      <div class="pay-lab" style="margin-top:14px">Write several checks at once (up to 50)</div>
+      <div class="pay-field"><span class="pay-lab">Template</span><select class="pay-in" id="pay-batch-template"></select></div>
+      <div id="pay-batch-lines"></div>
+      <button type="button" class="pay-act" id="pay-batch-add">Add a line</button>
+      <button type="button" class="pay-btn" id="pay-batch-save">Record all</button>
+      <div class="pay-msg" id="pay-batch-msg" role="status"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-label">PRINT</div>
+      <div class="small muted">Tick the draft checks above, then print. You confirm each check afterwards; nothing is marked printed until you do.</div>
+      <button type="button" class="pay-btn" id="pay-print-btn" style="margin-top:8px" disabled>Print selected checks</button>
+      <div class="pay-msg" id="pay-print-msg" role="status"></div>
+      <div id="pay-reprint" hidden></div>
+      <div id="pay-reauth" hidden></div>
+      <div id="pay-confirm" hidden></div>
+    </div>
+
+    <div class="card">
+      <div class="section-label">RECONCILIATION</div>
+      <div class="small muted">Not posted to your books. Compare with your bank statement.</div>
+      <div class="pay-grid">
+        <div class="pay-field"><span class="pay-lab">From</span><input class="pay-in" id="pay-from" type="date"></div>
+        <div class="pay-field"><span class="pay-lab">To</span><input class="pay-in" id="pay-to" type="date"></div>
+      </div>
+      <button type="button" class="pay-btn" id="pay-recon-go" style="margin-top:8px">Show totals</button>
+      <div id="pay-recon-list"></div>
+    </div>
+  </div>
+</div>
+<script src="../../../shared/fl-auth.js?v=20261211a"></script>
+<script src="../../../shared/fl-api.js?v=20261211a"></script>
+<script src="../../../shared/fl-state.js?v=20261211a"></script>
+<script src="../../../shared/fl-approvals.js?v=20261211a"></script>
+<script src="payroll-api.js"></script>
+<script src="payroll-print.js"></script>
+<script src="payroll.js"></script>
+</body>
+</html>
