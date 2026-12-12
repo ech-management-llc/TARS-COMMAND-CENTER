@@ -88,13 +88,16 @@ function load(opts) {
       return Promise.resolve({ ok: false, status: 0, data: null });
     },
   };
-  win.flDocuments = { stepUp: () => { stepUps.push(1); return Promise.resolve(opts.stepUp || R({ token: 'tok-1', expires_in: 300 })); } };
+  const suQueue = Array.isArray(opts.stepUps) ? opts.stepUps.slice() : null;
+  win.flDocuments = { stepUp: () => { stepUps.push(1); return Promise.resolve((suQueue && suQueue.length ? suQueue.shift() : null) || opts.stepUp || R({ token: 'tok-1', expires_in: 300 })); } };
+  const signIns = [];
+  if (opts.signIn) win.flAuth = { configured: () => true, email: () => 'owner@rivergate.example', signIn: (e, pw) => { signIns.push([e, pw]); return Promise.resolve(opts.signIn(e, pw)); } };
   const ctx = vm.createContext(win);
   const run = (src, name) => vm.runInContext(src, ctx, { filename: name });
   run(API_SRC, 'payroll-api.js');
   run(PRINT_SRC, 'payroll-print.js');
   run(PAGE_SRC, 'payroll.js');
-  return { doc, win, calls, stepUps, prints, storage, posted, listeners,
+  return { doc, win, calls, stepUps, signIns, prints, storage, posted, listeners,
     $: (id) => doc.getElementById(id), banner: () => text(doc.getElementById('pay-status')).trim(),
     sheet: () => doc.getElementById('pay-print-sheet') };
 }
@@ -232,7 +235,9 @@ const posts = (W, re) => W.calls.filter((c) => c.m === 'POST' && re.test(c.p));
     click(W.$('pay-print-btn'));
     await settle();
     const b = posts(W, /print-batch/);
-    eq(b.length === 1 && b[0].b, { check_ids: [CHECK_ID, CHECK_2], step_up_token: 'tok-1', reprint_confirmed: false }, 'two picks use print-batch');
+    eq(b.length === 1 && b[0].b, { check_ids: [CHECK_ID, CHECK_2], step_up_token: 'tok-1', reprint_check_ids: [] }, 'two picks use print-batch');
+    const pages = W.sheet().querySelectorAll('.pp-page');
+    eq([pages[0].style.pageBreakAfter, pages[1].style.pageBreakAfter], ['always', 'auto'], 'a break after every page but the last (no blank sheet of stock)');
     eq(W.sheet().querySelectorAll('.pp-page').length, 2, 'two pages');
     click(W.$('pay-done'));
     await settle();
@@ -277,6 +282,43 @@ const posts = (W, re) => W.calls.filter((c) => c.m === 'POST' && re.test(c.p));
     eq(W.prints.length, 1, 'the retry printed');
   }
 
+  section('5b. batch reprint is confirmed per check');
+  {
+    const W = load({ checks: [CHECK(), CHECK({ id: CHECK_2, check_number: 1002 })], respond: (m, p, b) => {
+      if (m === 'POST' && p === '/api/payroll/checks/print-batch') {
+        const ok = b.reprint_check_ids || [];
+        const left = [[CHECK_ID, 1001, 1], [CHECK_2, 1002, 3]].filter((x) => ok.indexOf(x[0]) < 0);
+        if (left.length) {
+          return R({ detail: 'These checks were already sent to the printer: #1001 (1 time), #1002 (3 times). Only print them again if no copy came out or you destroyed it.',
+            check_id: left[0][0], prior_renders: left[0][2], reprints: left.map((x) => ({ check_id: x[0], check_number: x[1], prior_renders: x[2] })) }, 409);
+        }
+        return R({ pages: [PAGE(CHECK_ID, 1001, { render_no: 2 }), PAGE(CHECK_2, 1002, { render_no: 4 })] });
+      }
+      return null;
+    } });
+    await settle();
+    pick(W, CHECK_ID); pick(W, CHECK_2);
+    click(W.$('pay-print-btn'));
+    await settle();
+    const host = text(W.$('pay-reprint'));
+    ok(host.indexOf('Check #1001: sent to the printer 1 time(s) before.') >= 0, 'the panel names check 1001 with its count');
+    ok(host.indexOf('Check #1002: sent to the printer 3 time(s) before.') >= 0, 'the panel names check 1002 with its count');
+    const boxes = W.doc.querySelectorAll('.pay-reprint-box');
+    eq(boxes.length, 2, 'one box per earlier-printed check');
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new Event('change', { bubbles: true }));
+    ok(W.$('pay-reprint-go').disabled, 'one box ticked: Print again still waits');
+    click(W.$('pay-reprint-go'));
+    await settle();
+    eq(posts(W, /print-batch/).length, 1, 'no retry until every listed check is confirmed');
+    boxes[1].checked = true;
+    boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
+    click(W.$('pay-reprint-go'));
+    await settle();
+    eq(posts(W, /print-batch/).map((c) => c.b.reprint_check_ids), [[], [CHECK_ID, CHECK_2]], 'the retry confirms exactly the checks shown');
+    eq(W.prints.length, 1, 'the confirmed retry printed');
+  }
+
   section('6. step-up refused');
   {
     const W = load({ stepUp: { ok: false, status: 401, data: { detail: { error: 'reauth_required', message: 're-authenticate to open sensitive documents' } } } });
@@ -286,6 +328,45 @@ const posts = (W, re) => W.calls.filter((c) => c.m === 'POST' && re.test(c.p));
     await settle();
     eq(text(W.$('pay-print-msg')), 'Sign in again to print checks.', '401 reauth shows its sentence');
     eq(posts(W, /\/print/).length, 0, 'no print call without a token');
+    ok(W.$('pay-reauth') && !W.$('pay-reauth').hidden && W.$('pay-reauth-pw'), 'a 401 offers a way to sign in again on this page');
+  }
+  {
+    const REAUTH = { ok: false, status: 401, data: { detail: { error: 'reauth_required', message: 'x' } } };
+    const W = load({ stepUps: [REAUTH], signIn: () => ({}), respond: (m, p) => (m === 'POST' && /\/print$/.test(p) ? R({ pages: [PAGE(CHECK_ID, 1001)] }) : null) });
+    await settle();
+    pick(W, CHECK_ID);
+    click(W.$('pay-print-btn'));
+    await settle();
+    W.$('pay-reauth-pw').value = 'made-up-pass';
+    click(W.$('pay-reauth-ok'));
+    await settle();
+    eq(W.signIns, [['owner@rivergate.example', 'made-up-pass']], 'the person signs in again with their own address');
+    eq(W.$('pay-reauth').hidden, true, 'the sign-in panel closes');
+    eq(W.stepUps.length, 2, 'the step-up is minted again after the sign-in');
+    eq(posts(W, /\/print$/).length, 1, 'then the check is printed');
+    eq(W.prints.length, 1, 'window.print once');
+  }
+  {
+    const W = load({ signIn: () => ({ error: 'Invalid login credentials' }), stepUp: { ok: false, status: 401, data: null } });
+    await settle();
+    pick(W, CHECK_ID);
+    click(W.$('pay-print-btn'));
+    await settle();
+    W.$('pay-reauth-pw').value = 'wrong';
+    click(W.$('pay-reauth-ok'));
+    await settle();
+    eq(text(W.$('pay-reauth-msg')), 'That password didn’t match. Try again.', 'a wrong password says so');
+    eq(W.$('pay-reauth-pw').value, '', 'the password field is cleared');
+    eq(posts(W, /\/print/).length, 0, 'nothing printed');
+  }
+  {
+    const W = load({ stepUp: { ok: false, status: 0, data: null } });
+    await settle();
+    pick(W, CHECK_ID);
+    click(W.$('pay-print-btn'));
+    await settle();
+    eq(text(W.$('pay-print-msg')), 'Couldn’t reach Foundation Layer. Check your connection and try again.', 'no network is not "sign in again"');
+    ok(W.$('pay-reauth').hidden, 'no sign-in panel when the network is down');
   }
   {
     const W = load({ respond: (m, p) => (m === 'POST' && /\/print$/.test(p) ? R({ detail: { error: 'step_up_required', message: 'Sign in again to print checks.' } }, 401) : null) });
@@ -346,6 +427,19 @@ const posts = (W, re) => W.calls.filter((c) => c.m === 'POST' && re.test(c.p));
     const P = require(path.join(ROOT, DIR + 'payroll.js'));
     eq(P.esc('<a href="x">&\'</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;', 'esc escapes all five characters');
     eq(P.statusState(null).state, 'error', 'no answer is an error, never ready');
+    const REC_ON = R({ enabled: true, database_ready: true });
+    eq(P.statusState({ records: REC_ON, printing: R({ detail: 'Not Found' }, 404) }),
+      { state: 'print_not_on_server', sentence: 'Checks can be written as records, but printing is not on this server yet.', canWrite: true, canPrint: false },
+      'a 404 from /print/status never claims the switch is off');
+    eq(P.statusState({ records: REC_ON, printing: R(null, 500) }).state, 'print_unknown', 'a 500 from /print/status is its own state');
+    eq(P.statusState({ records: REC_ON, printing: { ok: false, status: 0, data: null } }).sentence,
+      'Checks can be written as records, but the printing status could not be read. Reload in a moment.', 'no answer from /print/status says so');
+    eq(P.statusState({ records: REC_ON, printing: R({ printing_enabled: false, database_ready: true }) }).state, 'printing_off', 'only a real false is "off"');
+    const PR2 = require(path.join(ROOT, DIR + 'payroll-print.js'));
+    ok(/@media print\{html,body\{margin:0 !important;padding:0 !important/.test(PR2.PRINT_CSS), 'print resets the body padding (artifact.css pads 16px)');
+    ok(/\.pp-page:last-child\{page-break-after:auto/.test(PR2.PRINT_CSS), 'no break after the last page');
+    ok(/\.pp-item\{[^}]*font-family:"Courier New"/.test(PR2.PRINT_CSS), 'items print in Courier New');
+    eq(PR2.FONT_CHAR_EM, 0.6, 'Courier New is 0.6 em per character: the server (check_render._CHAR_EM) assumes the same');
     eq(P.detailText({ data: { detail: [{ msg: 'Value error, Each check can appear once.' }] } }), 'Each check can appear once.', 'pydantic list detail');
     const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');   // the scan reads code, not comments
     [['payroll.js', code(PAGE_SRC)], ['payroll-api.js', code(API_SRC)], ['payroll-print.js', code(PRINT_SRC)]].forEach(([name, src]) => {

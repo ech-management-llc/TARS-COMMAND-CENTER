@@ -92,8 +92,10 @@
   function print(cid, token, reprint) {
     return call('POST', P + '/checks/' + id(cid) + '/print', { step_up_token: token, reprint_confirmed: !!reprint });
   }
-  function printBatch(ids, token, reprint) {
-    return call('POST', P + '/checks/print-batch', { check_ids: ids.slice(), step_up_token: token, reprint_confirmed: !!reprint });
+  // reprintIds: the checks the person confirmed one by one may print again (never a whole-batch flag).
+  function printBatch(ids, token, reprintIds) {
+    return call('POST', P + '/checks/print-batch', { check_ids: ids.slice(), step_up_token: token,
+      reprint_check_ids: Array.isArray(reprintIds) ? reprintIds.slice() : [] });
   }
 
   function stepUp() {

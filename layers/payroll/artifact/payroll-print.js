@@ -21,6 +21,9 @@
 
   var SHEET_ID = 'pay-print-sheet';
   var STYLE_ID = 'pay-print-style';
+  // Courier New advances 0.6 of the font size per character. The server's fit and star fill
+  // (src/services/check_render.py _CHAR_EM) assume exactly this, so the two are pinned by tests.
+  var FONT_CHAR_EM = 0.6;
   var PRINT_CSS =
     '#' + SHEET_ID + '{display:none}' +
     '.pp-page{position:relative;width:8.5in;height:11in;overflow:hidden;page-break-after:always;break-after:page;background:#fff;color:#000}' +
@@ -28,7 +31,10 @@
     '.pp-line{border-bottom:1px solid #000}' +
     '.pp-outline{border:1px dashed #666;color:#444}' +
     '.pp-watermark{position:absolute;left:0;top:4.5in;width:8.5in;text-align:center;font:bold 40pt sans-serif;color:#bbb;transform:rotate(-30deg)}' +
-    '@media print{body>*{display:none !important}body>#' + SHEET_ID + '{display:block !important}}' +
+    '.pp-page:last-child{page-break-after:auto;break-after:auto}' +
+    // the page's own body padding (artifact.css) would push every box off the stock and spill each page
+    '@media print{html,body{margin:0 !important;padding:0 !important;background:#fff !important}' +
+      'body>*{display:none !important}body>#' + SHEET_ID + '{display:block !important}}' +
     '@page{size:letter;margin:0}';
 
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
@@ -70,14 +76,16 @@
     ensureStyle(doc);
     var sheet = doc.createElement('div');
     sheet.id = SHEET_ID;
-    (Array.isArray(pages) ? pages : []).forEach(function (pg) {
+    var list = Array.isArray(pages) ? pages : [];
+    list.forEach(function (pg, i) {
       var page = doc.createElement('div');
       page.className = 'pp-page';
       var spec = (pg && pg.page) || {};
       page.style.width = (num(spec.width_in) || 8.5) + 'in';
       page.style.height = (num(spec.height_in) || 11) + 'in';
       page.style.position = 'relative';
-      page.style.pageBreakAfter = 'always';
+      // a break after the last page would feed one blank sheet of stock
+      page.style.pageBreakAfter = i < list.length - 1 ? 'always' : 'auto';
       if (pg && pg.check_id) page.setAttribute('data-check', String(pg.check_id));
       if (pg && pg.watermark) {
         var wm = doc.createElement('div');
@@ -102,5 +110,5 @@
     return sheet;
   }
 
-  return { SHEET_ID: SHEET_ID, inchesStyle: inchesStyle, buildSheet: buildSheet, clearSheet: clearSheet, PRINT_CSS: PRINT_CSS };
+  return { SHEET_ID: SHEET_ID, FONT_CHAR_EM: FONT_CHAR_EM, inchesStyle: inchesStyle, buildSheet: buildSheet, clearSheet: clearSheet, PRINT_CSS: PRINT_CSS };
 });

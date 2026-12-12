@@ -52,6 +52,11 @@
     error: 'Couldn’t reach Payroll. Reload in a moment.',
     forbidden: 'Checks need financial access. Ask the owner of this account.',
     reauth: 'Sign in again to print checks.',
+    reauthStill: 'Your password was accepted, but the server still asks for a fresher sign-in. Wait a moment and try again.',
+    signInMissing: 'Sign-in is not available on this page. Reload and try again.',
+    unreachable: 'Couldn’t reach Foundation Layer. Check your connection and try again.',
+    printNotOnServer: 'Checks can be written as records, but printing is not on this server yet.',
+    printUnknown: 'Checks can be written as records, but the printing status could not be read. Reload in a moment.',
     reconNote: 'Not posted to your books. Compare with your bank statement.',
     pickOne: 'Pick at least one draft check to print.',
     reprintBox: 'No copy came out, or I destroyed it',
@@ -81,6 +86,10 @@
     return fallback || WORDS.error;
   }
 
+  // States where the records half works and the page loads its lists.
+  var LIVE_STATES = ['ready', 'printing_off', 'records_off', 'print_not_on_server', 'print_unknown'];
+  function isLive(state) { return LIVE_STATES.indexOf(state) >= 0; }
+
   function isSchemaMissing(res) { return !!(res && res.status === 503 && res.data && res.data.error === 'database_update_needed'); }
 
   // Pure: what the status calls mean. {state, sentence, canWrite, canPrint}
@@ -96,9 +105,16 @@
     var r = rec.data || {};
     if (r.enabled !== true) return out('records_off', WORDS.recordsOff);
     if (r.database_ready === false) return out('db_missing', WORDS.dbMissing);
-    var p = pr && pr.ok ? (pr.data || {}) : null;
-    if (p && p.database_ready === false) return out('db_missing', WORDS.dbMissing);
-    if (!p || p.printing_enabled !== true) return out('printing_off', WORDS.printingOff, true, false);
+    // a failed /print/status never claims a switch state the server did not report
+    if (!pr || !pr.ok) {
+      if (isSchemaMissing(pr)) return out('db_missing', WORDS.dbMissing);
+      if (pr && pr.status === 403) return out('forbidden', detailText(pr, WORDS.forbidden));
+      if (pr && pr.status === 404) return out('print_not_on_server', WORDS.printNotOnServer, true, false);
+      return out('print_unknown', WORDS.printUnknown, true, false);
+    }
+    var p = pr.data || {};
+    if (p.database_ready === false) return out('db_missing', WORDS.dbMissing);
+    if (p.printing_enabled !== true) return out('printing_off', WORDS.printingOff, true, false);
     return out('ready', WORDS.ready, true, true);
   }
 
@@ -164,7 +180,7 @@
       if (b) b.disabled = !f.canWrite;
     });
     var live = $('pay-live');
-    if (live) live.hidden = !(f.state === 'ready' || f.state === 'printing_off' || f.state === 'records_off');
+    if (live) live.hidden = !isLive(f.state);
   }
 
   // ── 2. templates ─────────────────────────────────────────────────────────────────────────────────────────
@@ -493,43 +509,139 @@
     return out;
   }
 
-  function showReprint(n, sentence, ids) {
+  function numberOf(id) {
+    for (var i = 0; i < S.checks.length; i++) if (String(S.checks[i].id) === String(id)) return S.checks[i].check_number;
+    return null;
+  }
+
+  // The earlier-printed checks a 409 names: one box per check, each with its number and count. A batch answer
+  // lists them all (reprints); a single print names its count only. "Print again" waits for every box, and the
+  // retry confirms exactly the ticked checks, never the whole batch.
+  function reprintList(r, ids) {
+    var d = (r && r.data) || {};
+    if (Array.isArray(d.reprints) && d.reprints.length) {
+      return d.reprints.map(function (x) { return { id: String(x.check_id), number: x.check_number, n: x.prior_renders }; });
+    }
+    var id = d.check_id ? String(d.check_id) : (ids.length === 1 ? ids[0] : null);
+    return id ? [{ id: id, number: numberOf(id), n: d.prior_renders }] : [];
+  }
+
+  function showReprint(list, sentence, ids, confirmed) {
     var host = clear($('pay-reprint'));
     if (!host) return;
     host.hidden = false;
     host.appendChild(el('div', 'pay-msg err', sentence));
-    var lab = el('label', 'pay-reprint-ok');
-    var box = input('checkbox');
-    box.id = 'pay-reprint-ok';
-    lab.appendChild(box);
-    lab.appendChild(el('span', null, ' ' + WORDS.reprintBox));
-    host.appendChild(lab);
+    var boxes = [];
     var go = btn('Print again', 'pay-btn');
     go.id = 'pay-reprint-go';
     go.disabled = true;
-    box.addEventListener('change', function () { go.disabled = !box.checked; });
-    box.addEventListener('click', function () { go.disabled = !box.checked; });
+    function sync() { go.disabled = !boxes.length || !boxes.every(function (b) { return b.checked; }); }
+    list.forEach(function (x, i) {
+      var row = el('div', 'pay-reprint-row');
+      row.appendChild(el('div', 'pay-row-main', 'Check #' + (x.number == null ? '?' : x.number) + ': sent to the printer ' +
+        Number(x.n || 0) + ' time(s) before.'));
+      var lab = el('label', 'pay-reprint-ok');
+      var box = input('checkbox');
+      box.className = 'pay-reprint-box';
+      if (i === 0) box.id = 'pay-reprint-ok';
+      box.setAttribute('data-id', x.id);
+      lab.appendChild(box);
+      lab.appendChild(el('span', null, ' ' + WORDS.reprintBox));
+      row.appendChild(lab);
+      host.appendChild(row);
+      boxes.push(box);
+      box.addEventListener('change', sync);
+      box.addEventListener('click', sync);
+    });
     go.addEventListener('click', function () {
-      if (!box.checked) return;
-      runPrint(ids, true);
+      if (go.disabled || !boxes.every(function (b) { return b.checked; })) return;
+      var ok = (confirmed || []).slice();
+      boxes.forEach(function (b) { var id = b.getAttribute('data-id'); if (ok.indexOf(id) < 0) ok.push(id); });
+      runPrint(ids, ok);
     });
     host.appendChild(go);
-    host.setAttribute('data-prior', String(n));
+    host.setAttribute('data-prior', list.map(function (x) { return String(x.n); }).join(','));
   }
 
   function hideReprint() { var h = clear($('pay-reprint')); if (h) h.hidden = true; }
 
-  function runPrint(ids, reprint) {
+  function signInProblem(m) {
+    if (/invalid login|invalid credentials|invalid_grant/i.test(m)) return 'That password didn’t match. Try again.';
+    if (/rate.?limit|too many|\b429\b/i.test(m)) return 'Too many tries. Wait a minute, then try again.';
+    if (/could not reach|network|failed to fetch/i.test(m)) return 'Could not reach the sign-in service. Check your connection and try again.';
+    return 'The sign-in did not go through. Try again.';
+  }
+
+  // The step-up mint needs a FRESH sign-in. On 401 the person confirms their own password here (flAuth.signIn:
+  // the sign-in service checks it, the FL API never sees it), then the print is retried once. The password is
+  // cleared from the field as soon as it is sent, and nothing is stored.
+  function showReauth(ids, confirmed) {
+    var host = clear($('pay-reauth'));
+    if (!host) return;
+    host.hidden = false;
+    var known = '';
+    try { known = root.flAuth && typeof root.flAuth.email === 'function' ? (root.flAuth.email() || '') : ''; } catch (e) { known = ''; }
+    var email = input('email');
+    email.id = 'pay-reauth-email';
+    email.setAttribute('autocomplete', 'username');
+    email.value = known;
+    if (known) email.setAttribute('readonly', '');
+    var pw = input('password');
+    pw.id = 'pay-reauth-pw';
+    pw.setAttribute('autocomplete', 'current-password');
+    var msg = el('div', 'pay-msg err');
+    msg.id = 'pay-reauth-msg';
+    var ok = btn('Confirm and print', 'pay-btn');
+    ok.id = 'pay-reauth-ok';
+    var cancel = btn('Cancel', 'pay-act');
+    cancel.id = 'pay-reauth-cancel';
+    var f1 = el('div', 'pay-field'); f1.appendChild(el('span', 'pay-lab', 'Email')); f1.appendChild(email);
+    var f2 = el('div', 'pay-field'); f2.appendChild(el('span', 'pay-lab', 'Password')); f2.appendChild(pw);
+    host.appendChild(el('div', 'small muted', 'Printing checks needs a fresh sign-in. Enter your password to print.'));
+    host.appendChild(f1); host.appendChild(f2); host.appendChild(msg); host.appendChild(ok); host.appendChild(cancel);
+    cancel.addEventListener('click', function () { pw.value = ''; hideReauth(); });
+    ok.addEventListener('click', function () {
+      var addr = String(email.value || '').trim();
+      var secret = String(pw.value || '');
+      if (!addr) { msg.textContent = 'Enter your email.'; return; }
+      if (!secret) { msg.textContent = 'Enter your password.'; return; }
+      var A = root.flAuth;
+      if (!(A && typeof A.signIn === 'function' && (!A.configured || A.configured()))) { msg.textContent = WORDS.signInMissing; return; }
+      ok.disabled = true; cancel.disabled = true; msg.textContent = '';
+      pw.value = '';
+      return Promise.resolve().then(function () { return A.signIn(addr, secret); })
+        .then(null, function () { return { error: 'network' }; })
+        .then(function (r) {
+          ok.disabled = false; cancel.disabled = false;
+          if (r && r.error) { msg.textContent = signInProblem(String(r.error)); return r; }
+          hideReauth();
+          return runPrint(ids, confirmed, true);
+        });
+    });
+  }
+
+  function hideReauth() { var h = clear($('pay-reauth')); if (h) h.hidden = true; }
+
+  // reprintIds: the checks the person confirmed may print again. afterReauth: this run follows a fresh sign-in.
+  function runPrint(ids, reprintIds, afterReauth) {
     if (!S.flags.canPrint) return Promise.resolve(null);
     if (!ids.length) { say('pay-print-msg', WORDS.pickOne, 'err'); return Promise.resolve(null); }
+    reprintIds = Array.isArray(reprintIds) ? reprintIds : [];
     say('pay-print-msg', 'Preparing the checks…');
     return API().stepUp().then(function (su) {
       if (!su.ok || !su.data || !su.data.token) {
-        say('pay-print-msg', su.status === 401 || su.status === 0 ? WORDS.reauth : detailText(su, WORDS.reauth), 'err');
+        if (su.status === 0) { say('pay-print-msg', WORDS.unreachable, 'err'); return su; }
+        if (su.status === 401) {
+          say('pay-print-msg', afterReauth ? WORDS.reauthStill : WORDS.reauth, 'err');
+          if (!afterReauth) showReauth(ids, reprintIds);
+          return su;
+        }
+        say('pay-print-msg', detailText(su, WORDS.reauth), 'err');
         return su;
       }
       var token = String(su.data.token);
-      var p = ids.length === 1 ? API().print(ids[0], token, reprint) : API().printBatch(ids, token, reprint);
+      var p = ids.length === 1 ? API().print(ids[0], token, reprintIds.indexOf(String(ids[0])) >= 0)
+        : API().printBatch(ids, token, reprintIds);
       return p.then(function (r) {
         if (r.ok && r.data && Array.isArray(r.data.pages)) {
           hideReprint();
@@ -538,17 +650,18 @@
         }
         if (r.status === 409 && r.data && r.data.prior_renders) {
           say('pay-print-msg', '');
-          showReprint(r.data.prior_renders, detailText(r), ids);
+          showReprint(reprintList(r, ids), detailText(r), ids, reprintIds);
           return r;
         }
         if (r.status === 401) { say('pay-print-msg', WORDS.reauth, 'err'); return r; }
+        if (r.status === 0) { say('pay-print-msg', WORDS.unreachable, 'err'); return r; }
         say('pay-print-msg', detailText(r, WORDS.printFail), 'err');
         return r;
       });
     });
   }
 
-  function printSelected() { hideReprint(); return runPrint(selectedIds(), false); }
+  function printSelected() { hideReprint(); hideReauth(); return runPrint(selectedIds(), []); }
 
   function startSheet(pages, mode) {
     var P = PRINT();
@@ -717,7 +830,7 @@
     return API().status().then(function (st) {
       S.flags = statusState(st);
       applyFlags();
-      if (S.flags.state !== 'ready' && S.flags.state !== 'printing_off' && S.flags.state !== 'records_off') return S.flags.state;
+      if (!isLive(S.flags.state)) return S.flags.state;
       return Promise.all([loadTemplates(), loadChecks(), loadPickLists()]).then(function () {
         applyFlags();
         return S.flags.state;
