@@ -132,14 +132,44 @@
   function msgSlot(id){ return '<div class="cmsg" id="msg-'+esc(id)+'"></div>'; }
   function card(title, body){ return '<div class="conn"><h4>'+esc(title)+'</h4>'+body+'</div>'; }
 
+  // W5-07: calendar writing. Two facts, both from the status read: the owner's server switch
+  // (switches.calendar_write_enabled.on) and whether the stored Google grant holds a calendar write scope.
+  var CAL_WRITE_SCOPES = ['https://www.googleapis.com/auth/calendar', 'https://www.googleapis.com/auth/calendar.events'];
+  function scopeList(v){
+    if(Array.isArray(v)) return v.map(String);
+    return String(v==null?'':v).split(/\s+/).filter(Boolean);
+  }
+  function calWrite(s, g){
+    var sw = s && s.switches && s.switches.calendar_write_enabled;
+    var have = scopeList(g && g.scopes);
+    return { on: !!(sw && sw.on === true),
+             granted: CAL_WRITE_SCOPES.some(function(x){ return have.indexOf(x) >= 0; }) };
+  }
+  function calWriteLines(cw){
+    if(cw.granted && cw.on)
+      return state('on','Calendar writing allowed')
+        + line('An approved calendar item can be added to your Google Calendar. Each one needs your approval in the app first; a texted YES never adds one.', 'small dim');
+    if(cw.granted)
+      return state('off','Calendar writing is turned off')
+        + line('Google allows it, but calendar writing is turned off on the server, so nothing is added to Google.', 'small dim');
+    if(!cw.on)
+      return line('Adding events to your Google Calendar is turned off. Nothing is written to Google.', 'small dim');
+    return state('off','Calendar writing not allowed yet')
+      + line('Google has only given read access. Allow calendar writing so an item you approve in the app can be added to your Google Calendar. Nothing is added without your approval.', 'small dim')
+      + (isOwner() ? btn('g-write','Allow calendar writing') : line('Only the account owner can allow calendar writing.', 'small dim'));
+  }
+
   function googleCard(s){
     var g = s.google, p = problem(g), b;
     if(p) b = line(esc(PROBLEM[p]), 'dim');
     else if(g.connected){
-      var since = fmtDate(g.connected_at);
+      var since = fmtDate(g.connected_at), cw = calWrite(s, g);
       b = state('on','Connected')
         + line('Google account: <b>'+esc(g.google_email||'(address not shown)')+'</b>'+(since?' · since '+esc(since):''))
-        + line('Read-only: the board reads mail and calendar events. It never sends, deletes or changes anything in Google.', 'small dim')
+        + (cw.granted
+          ? line('The board reads mail and calendar events. It never sends mail, and never deletes or changes anything already in Google.', 'small dim')
+          : line('Read-only: the board reads mail and calendar events. It never sends, deletes or changes anything in Google.', 'small dim'))
+        + calWriteLines(cw)
         + (isOwner() ? btn('g-disconnect','Disconnect Google') : line('Only the account owner can disconnect Google.', 'small dim'));
     } else {
       b = state('off','Not connected')
@@ -463,6 +493,73 @@
     });
   }
 
+  // W5-07: the owner's write-scope upgrade of the existing connection. The server refuses it (503) while
+  // calendar writing is turned off, before anything is asked of Google.
+  function googleWrite(){
+    say('google','Opening Google…');
+    api('GET','/api/oauth/google/start?purpose=calendar_write').then(function(r){
+      if(r.ok && r.data){
+        var url = safeConsentUrl(r.data.auth_url);
+        if(!url){ say('google','The server did not send a Google sign-in address, so nothing was opened.'); return; }
+        try{ (window.top||window).location.href = url; }
+        catch(e){ window.open(url, '_blank', 'noopener'); }
+        return;
+      }
+      var d = detail(r);
+      if(r.status===503) say('google', /not turned on/i.test(d)
+        ? 'Calendar writing is turned off on the server, so nothing was asked of Google.'
+        : /database update/i.test(d) ? PROBLEM.update
+        : 'Calendar writing is not set up on the server yet.');
+      else if(r.status===409) sayThenReload('google','Google is not connected. Connect Google first, then allow calendar writing.');
+      else if(r.status===403) say('google', /no tenant/i.test(d)
+        ? 'This owner account is not linked to a business yet, so Google cannot be connected.'
+        : 'Only the account owner can allow calendar writing.');
+      else if(r.status===422) say('google','This needs a server update that has not been made yet.');
+      else if(r.status===0) say('google','No answer from the server. Try again.');
+      else say('google','Calendar writing could not be started just now (error '+r.status+').');
+    });
+  }
+
+  // W5-07: the words for a return from Google (?google=<slug>&reason=<slug>). Unknown slugs get a general
+  // sentence; nothing from the address is ever put on the page as it came.
+  var GOOGLE_RETURN = {
+    connected: 'Google is connected.',
+    write_granted: 'Calendar writing is allowed. An item you approve in the app can now be added to your Google Calendar.'
+  };
+  var GOOGLE_REASON = {
+    consent_denied: 'You backed out at the Google screen, so nothing changed.',
+    bad_state: 'The Google link expired or was already used. Start again from this screen.',
+    not_owner: 'Only the account owner can connect Google.',
+    exchange_failed: 'Google turned the request down. Try again.',
+    no_refresh_token: 'Google did not give lasting access. Try again.',
+    insufficient_scope: 'Mail or calendar access was unticked on the Google screen. Connect again and leave every box ticked.',
+    userinfo_failed: 'The Google account could not be read. Try again.',
+    missing_params: 'The answer from Google arrived incomplete. Try again.',
+    server_config: 'Google is not set up on the server yet.',
+    write_not_granted: 'Calendar writing was not allowed on the Google screen, so the connection stays read-only.',
+    account_mismatch: 'A different Google account answered. The connected account is unchanged; sign in to Google as that account and try again.',
+    writes_off: 'Calendar writing is turned off on the server, so nothing was changed.',
+    not_connected: 'Google is not connected. Connect Google first, then allow calendar writing.',
+    needs_update: 'This needs a database update that has not been applied yet.'
+  };
+  function googleReturnText(g, reason){
+    g = String(g||''); if(!g) return '';
+    if(Object.prototype.hasOwnProperty.call(GOOGLE_RETURN, g)) return GOOGLE_RETURN[g];
+    var r = String(reason||'');
+    return Object.prototype.hasOwnProperty.call(GOOGLE_REASON, r) ? GOOGLE_REASON[r] : 'Google could not be connected. Try again.';
+  }
+  // The return lands on the board (?google=…); a tile opened with the same query (on its own, or in a
+  // same-origin frame whose board still carries it) shows the sentence in the Google card.
+  function noticeGoogleReturn(){
+    var q = null;
+    try{ q = new URLSearchParams(location.search||''); }catch(e){}
+    if(!(q && q.get('google'))){
+      try{ if(window.parent && window.parent!==window) q = new URLSearchParams(window.parent.location.search||''); }catch(e){ q = null; }
+    }
+    if(!(q && q.get('google'))) return;
+    PENDING.google = googleReturnText(q.get('google'), q.get('reason'));
+  }
+
   function googleDisconnect(){
     if(!window.confirm('Disconnect Google? The Inbox, your Google calendar events and the brief\'s email section stop until you connect again.')) return;
     say('google','Disconnecting…');
@@ -531,6 +628,7 @@
     var act = b.getAttribute('data-act');
     if(act==='g-connect') googleConnect();
     else if(act==='g-disconnect') googleDisconnect();
+    else if(act==='g-write') googleWrite();
     else if(act==='num-add') addNumber();
     else if(act==='num-remove') removeNumber(b.getAttribute('data-id'), b.getAttribute('data-end'));
     else if(act==='sends-load') loadSends(false);
@@ -557,6 +655,7 @@
   });
   try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 
+  noticeGoogleReturn();
   load();
 })();
 </script>
