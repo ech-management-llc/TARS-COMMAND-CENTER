@@ -2837,10 +2837,14 @@ function cLine(parts, tone){ return { text: parts.filter(Boolean).join(' · '), 
 const HIDDEN_MONEY = 'amounts hidden for your role';
 
 const CARD_FIGURES = {
-  // a plain count of the rows: data.noun / data.nouns name them
+  // a plain count of the rows: data.noun / data.nouns name them. When the route asks for a page of at most
+  // limit=N rows and N came back, there may be more: say "N+", never a wrong exact figure (RB-2).
   count(rows, l){
     if (!Array.isArray(rows)) return null;
     const one = (l.data && l.data.noun) || 'item', many = (l.data && l.data.nouns) || one + 's';
+    const m = /[?&]limit=(\d+)(?:&|$)/.exec(String((l.data && l.data.route) || ''));
+    const cap = m ? Number(m[1]) : 0;
+    if (cap > 0 && rows.length >= cap) return cLine([cap + '+ ' + many]);
     return cLine([rows.length ? cPlural(rows.length, one, many) : 'No ' + many + ' yet']);
   },
   // GET /api/team: the people on the team. A removed (disabled) account is still listed by the

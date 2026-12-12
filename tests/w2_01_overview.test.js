@@ -141,10 +141,10 @@ section('1. SYSTEM rows');
   eq([O.hostRow(ALL_KEYS).state, O.hostRow(ALL_KEYS).note], ['ok', 'Every platform key the server checks is set.'], 'every key set: working');
   const oneOff = Object.assign({}, ALL_KEYS, { signup_code_set: false });
   eq([O.hostRow(oneOff).state, O.hostRow(oneOff).note], ['attention', 'Not set on the server: sign-up code.'], 'one key missing: named');
-  // RULINGS A-9 (2026-12-11): the GitHub token broker is removed, so its key is never asked for
+  // RULINGS A-9 (2026-12-11): a key an older API still reported (github_app_set) is no longer read, so it is never asked for
   const oldApi = Object.assign({}, ALL_KEYS, { github_app_set: false });
   eq([O.hostRow(oldApi).state, O.hostRow(oldApi).note], ['ok', 'Every platform key the server checks is set.'], 'a leftover github_app_set from an older API is ignored');
-  ok(!/GitHub/.test(O.hostRow(genBare.host).note), 'the removed GitHub broker is never named as a missing key');
+  ok(!/GitHub/.test(O.hostRow(genBare.host).note), 'GitHub is never named as a missing platform key');
   const oddBilling = Object.assign({}, ALL_KEYS, { stripe_mode: 'unknown' });
   eq(O.hostRow(oddBilling).state, 'attention', 'a billing key of an unknown kind needs attention');
   ok(/not a kind the server recognises/.test(O.hostRow(oddBilling).note), 'and says so');

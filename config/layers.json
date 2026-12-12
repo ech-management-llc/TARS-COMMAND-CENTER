@@ -1387,6 +1387,36 @@
       "section_lead": "admin"
     },
     {
+      "id": "payroll",
+      "title": "Payroll & Checks",
+      "icon": "🧾",
+      "desc": "check records · paper printing · off until you turn it on",
+      "group": "admin",
+      "tier": "L1",
+      "enabled": true,
+      "entitled": true,
+      "data": {
+        "type": "fl_summary",
+        "route": "/api/payroll/checks?status=draft&limit=200",
+        "summary": "count",
+        "noun": "check to print",
+        "nouns": "checks to print"
+      },
+      "status_rules": "neutral",
+      "drilldown": "./layers/payroll/artifact/index.html",
+      "employee": {
+        "name": "Quinn",
+        "role": "Admin lead",
+        "avatar": "Q"
+      },
+      "chips": [
+        "Which checks are waiting to print?",
+        "Write a check to a vendor",
+        "What cleared this month?"
+      ],
+      "section_lead": "admin"
+    },
+    {
       "id": "employees",
       "title": "Employees",
       "icon": "👔",

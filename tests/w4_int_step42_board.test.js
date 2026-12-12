@@ -37,7 +37,7 @@ const STEP42_TOOLS = {
   propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts', propose_tax_record: 'taxes',
   propose_intake_payable: 'vendors-payables', propose_intake_insurance: 'insurance', propose_intake_compliance: 'compliance',
   propose_lp_update: 'investor-reporting', propose_inbox_route: 'inbox',
-  propose_check: null,
+  propose_check: 'payroll', // wave 5: W5-14's Payroll & Checks screen (W5-INT)
 };
 
 const PROPS = [{ id: '11111111-1111-4111-8111-111111111111', address: '12 Example Lane' }];
@@ -97,7 +97,8 @@ function row(tool, args, card, over) {
     t.AP.mount(t.host, {}); await settle();
     ok(/Write a check to Example Payee/.test(text(t.host)), 'a check card shows its title');
     ok(/nothing is printed or paid/.test(text(t.host)), 'and says what happens');
-    eq(t.host.querySelectorAll('[data-apopen]').length, 0, 'a check has no Open button (no tile shows checks yet)');
+    // since wave 5 a check maps to Payroll & Checks (above); like every pending card it draws no Open button
+    eq(t.host.querySelectorAll('[data-apopen]').length, 0, 'a pending check card has no Open button');
     eq(Array.from(t.host.querySelectorAll('[data-apfield]')).map((x) => x.getAttribute('data-apfield')).sort(), ['amount', 'issue_date', 'memo'], 'only amount, memo and issue date are editable on a check');
   }
 

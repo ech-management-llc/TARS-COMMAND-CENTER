@@ -7,7 +7,8 @@
    (the fictitious "Rivergate" set). Nothing reaches a network.
 
      1. Signed out: the panel is not drawn and the feed is never asked for.
-     2. Not the owner: one plain sentence, and the feed is never asked for (the server refuses it anyway).
+     2. Not the owner: the server's 403 reads as one plain sentence with no Create button. Who may manage the feed is
+        the server's answer, never GET /api/me's role (W5-INT: /api/me never answers "who may create").
      3. Switch off: the server's switch_on:false reads "not turned on yet", the Create button is disabled and a click
         on it sends nothing. An existing link can still be turned off (turning things off is always allowed).
      4. Database update missing (installed:false): the house sentence.
@@ -16,7 +17,13 @@
         never written to localStorage, FLState (tile-state) or the exported tile state.
      6. Turn off link calls DELETE and re-reads; errors read plainly (503 detail, 403, no answer).
      7. Escaping: a link carrying markup is shown as text.
-     8. No hand-rolled fetch: every call goes through flApi with the session token. */
+     8. No hand-rolled fetch: every call goes through flApi with the session token.
+     9. RC-1: while GET /api/listings/meta says publish.external (the feed is live), no screen sentence says "in FL only"
+        or "Nothing was posted": the status option, hint, list labels, save and Mark published all follow the server.
+    10. RC-1: making or turning off a link re-reads /api/listings/meta, so the hint and labels change with it; when that
+        re-read fails, the feed panel's own fresh read decides.
+    11. RC-2: turning off a link that is already off (another tab) shows the server's "no link to turn off" and redraws
+        the card, never "needs a server update" or "The link is still on". */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument } = require('./mini_dom');
 
@@ -46,6 +53,11 @@ function bodyHtml() {
 
 const BASE = 'https://api.rivergate.test';
 const FEED_URL = BASE + '/api/public/listings/RAWtoken_rivergate_0123456789abcdefghijklmnop';
+const NOTE_FL = 'Published marks the listing in FL only. Nothing is posted to a website or any outside site yet.';
+const NOTE_FEED = 'Published listings appear on your public listings feed. Nothing is posted to any other site.';
+const L1 = '0c000000-0000-4000-8000-000000000001', P1 = '0a000000-0000-4000-8000-000000000001';
+const LISTING = { id: L1, property_id: P1, headline: 'Sunny upstairs flat', status: 'draft', rent_asking: null, unit_id: null,
+  unit_label: null, available_date: null, notes: null, details: null, entity_code: 'RIVERGATE_HOLDINGS' };
 const FEED_ROW = { id: '0e000000-0000-4000-8000-000000000001', active: true, show_rent: false, show_address: true,
   created_at: '2026-12-01T10:00:00Z', revoked_at: null };
 
@@ -55,6 +67,7 @@ function makeWorld(opts) {
   if (opts.signedIn !== false) store.set('fl_auth_token', 'tok-1');
   const feed = { installed: opts.installed !== false, switch_on: opts.switchOn !== false, feeds: (opts.feeds || []).slice() };
   const calls = [], tileState = {};
+  const listings = (opts.listings || []).map((r) => Object.assign({}, r));
   const override = opts.override || {};
   function answer(status, body) { return { ok: status >= 200 && status < 300, status, json: async () => body }; }
   const win = {
@@ -74,15 +87,30 @@ function makeWorld(opts) {
       const key = method + ' ' + u.pathname;
       calls.push({ method, path: u.pathname + u.search, body, auth });
       if (override[key]) { const o = override[key](body); if (o) return answer(o.status, o.body); }
-      if (key === 'GET /api/listings') return answer(200, []);
-      if (key === 'GET /api/listings/meta') return answer(200, { statuses: ['draft', 'published', 'archived'],
-        publish: { external: false, note: 'x' }, syndication: { connected: false, note: 'x' }, unit_link: { ready: true, note: null } });
-      if (key === 'GET /api/properties') return answer(200, []);
+      if (key === 'GET /api/listings') return answer(200, JSON.parse(JSON.stringify(listings)));
+      if (key === 'GET /api/listings/meta') {
+        let publish = { external: false, note: 'x' };
+        if (opts.liveMeta) {   // the API's own rule: switch on AND an active link for this account
+          const live = feed.switch_on && feed.feeds.some((f) => f.active);
+          publish = { external: live, feed: { switch_on: feed.switch_on, active: live, installed: true }, note: live ? NOTE_FEED : NOTE_FL };
+        }
+        return answer(200, { statuses: ['draft', 'published', 'archived'],
+          publish, syndication: { connected: false, note: 'x' }, unit_link: { ready: true, note: null } });
+      }
+      if (method === 'PATCH' && u.pathname.indexOf('/api/listings/') === 0) {
+        const row = listings.find((r) => '/api/listings/' + r.id === u.pathname);
+        if (!row) return answer(404, { detail: 'Not Found' });
+        Object.assign(row, body);
+        return answer(200, JSON.parse(JSON.stringify(row)));
+      }
+      if (key === 'GET /api/properties') return answer(200, opts.listings ? [{ id: P1, address: '12 Rivergate Way', entity_code: 'RIVERGATE_HOLDINGS' }] : []);
       if (key === 'GET /api/me') return answer(200, { user_id: 'u-1', role: opts.role || 'owner', entity_codes: [] });
       if (/^\/api\/tile-state\//.test(u.pathname)) {
         if (method === 'PUT') { tileState[u.pathname] = body; return answer(200, body); }
         return answer(404, { detail: 'none' });
       }
+      if (/ \/api\/website\/feed$/.test(key) && (opts.serverRole || opts.role || 'owner') !== 'owner')
+        return answer(403, { detail: 'Only the account owner can manage the public listings feed.' });
       if (key === 'GET /api/website/feed') return answer(200, JSON.parse(JSON.stringify(feed)));
       if (key === 'POST /api/website/feed') {
         if (!feed.switch_on) return answer(503, { detail: 'Website publishing is not turned on yet. Only the owner can turn it on.' });
@@ -126,8 +154,12 @@ async function main() {
     await settle();
     ok(shown(w), 'the panel is drawn');
     ok(/Only the account owner can manage the public feed\./.test(panelText(w)), 'says only the owner manages it');
-    eq(feedCalls(w).length, 0, 'and the feed is not asked for');
+    eq(feedCalls(w).map((c) => c.method), ['GET'], 'the server is asked once and refuses');
     ok(!w.$('wi-feed-create'), 'no Create button');
+    // /api/me's role never decides: a person /api/me calls 'user' whom the server lets manage the feed gets the panel
+    const w3 = makeWorld({ role: 'user', serverRole: 'owner' });
+    await settle();
+    ok(!!w3.$('wi-feed-create') && !/Only the account owner/.test(panelText(w3)), 'the server\'s answer, not /api/me, decides');
     // the server refusing an owner-looking person reads the same way
     const w2 = makeWorld({ override: { 'GET /api/website/feed': () => ({ status: 403, body: { detail: 'Only the account owner can manage the public listings feed.' } }) } });
     await settle();
@@ -260,6 +292,83 @@ async function main() {
     const feedCode = script.slice(script.indexOf('public listings feed (W5-10)'), script.indexOf('// ── wiring ──'))
       .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     ok(feedCode.length > 1000 && !/localStorage|FLState\.|setItem/.test(feedCode), 'the feed code never touches localStorage or FLState');
+  }
+
+  section('9. RC-1: a live feed never reads "in FL only" or "Nothing was posted"');
+  {
+    const w = makeWorld({ liveMeta: true, feeds: [Object.assign({}, FEED_ROW)], listings: [Object.assign({}, LISTING)] });
+    await w.T.ready; await settle();
+    const FL_ONLY = /in FL only|IN FL ONLY|Nothing was posted|published in FL|Published in FL/;
+    const opt = Array.from(w.$('wi-status').querySelectorAll('option')).find((o) => o.getAttribute('value') === 'published');
+    ok(opt && !FL_ONLY.test(opt.textContent), 'the status option does not promise "in FL only"');
+    eq(w.$('wi-status-hint').textContent, NOTE_FEED, 'the status hint is the server\'s feed sentence');
+    ok(!FL_ONLY.test(w.$('wi-list').textContent), 'the list labels do not say "in FL" (' + w.$('wi-list').textContent.slice(0, 80) + ')');
+    const ok1 = await w.T.setStatus(L1, 'published'); await settle();
+    ok(ok1 === true, 'Mark published went through');
+    const said = w.$('wi-msg').textContent;
+    ok(!FL_ONLY.test(said) && said.indexOf(NOTE_FEED) >= 0, 'Mark published says the listing is on the feed (' + said + ')');
+    ok(!FL_ONLY.test(w.$('wi-list').textContent) && /PUBLISHED \(ON YOUR PUBLIC FEED\)/.test(w.$('wi-list').textContent),
+      'the published group says it is on the public feed');
+    // save() of a listing set to Published
+    await w.T.setStatus(L1, 'draft'); await settle();
+    await w.T.fillForm(w.T.S.listings[0]); await settle();
+    w.$('wi-status').value = 'published';
+    await w.T.save(); await settle();
+    const saved = w.$('wi-msg').textContent;
+    ok(/Saved/.test(saved) && !FL_ONLY.test(saved) && saved.indexOf(NOTE_FEED) >= 0, 'save says the listing is on the feed (' + saved + ')');
+
+    // and with the feed not live the honest FL-only words stay
+    const w2 = makeWorld({ liveMeta: true, listings: [Object.assign({}, LISTING)] });
+    await w2.T.ready; await settle();
+    eq(w2.$('wi-status-hint').textContent, NOTE_FL, 'not live: the hint is the FL-only sentence');
+    await w2.T.setStatus(L1, 'published'); await settle();
+    ok(/Nothing was posted to any website/.test(w2.$('wi-msg').textContent), 'not live: Mark published says nothing was posted');
+  }
+
+  section('10. RC-1: making or turning off a link changes the publish words');
+  {
+    const w = makeWorld({ liveMeta: true, listings: [Object.assign({}, LISTING, { status: 'published' })] });
+    await w.T.ready; await settle();
+    eq(w.$('wi-status-hint').textContent, NOTE_FL, 'before a link: FL only');
+    ok(/PUBLISHED \(IN FL ONLY\)/.test(w.$('wi-list').textContent), 'and the group says in FL only');
+    const metaBefore = w.calls.filter((c) => c.path === '/api/listings/meta').length;
+    w.$('wi-feed-create').click(); await settle();
+    ok(w.calls.filter((c) => c.path === '/api/listings/meta').length > metaBefore, 'creating a link re-reads /api/listings/meta');
+    eq(w.$('wi-status-hint').textContent, NOTE_FEED, 'after a link is made: the feed sentence');
+    ok(!/IN FL ONLY|published in FL/.test(w.$('wi-list').textContent), 'and the list no longer says in FL only');
+    ok(!!w.$('wi-feed-link'), 'the new link is still shown once after the redraw');
+    w.$('wi-feed-revoke').click(); await settle();
+    eq(w.$('wi-status-hint').textContent, NOTE_FL, 'after the link is turned off: FL only again');
+    ok(/PUBLISHED \(IN FL ONLY\)/.test(w.$('wi-list').textContent), 'and the group says in FL only again');
+
+    // the meta re-read fails: the panel's fresh read decides
+    let metaN = 0;
+    const w2 = makeWorld({ liveMeta: true, override: { 'GET /api/listings/meta': () => (++metaN > 1 ? { status: 500, body: { detail: 'x' } } : null) } });
+    await w2.T.ready; await settle();
+    w2.$('wi-feed-create').click(); await settle();
+    eq(w2.$('wi-status-hint').textContent, NOTE_FEED, 'meta unreadable after create: the live panel read gives the feed sentence');
+    w2.$('wi-feed-revoke').click(); await settle();
+    ok(/in FL only/.test(w2.$('wi-status-hint').textContent), 'meta unreadable after turn-off: back to FL only');
+  }
+
+  section('11. RC-2: turning off a link that is already off');
+  {
+    const w = makeWorld({ feeds: [Object.assign({}, FEED_ROW)], override: { 'DELETE /api/website/feed': () => {
+      return { status: 404, body: { detail: 'There is no public listings feed link to turn off.' } }; } } });
+    await settle();
+    // another tab turned it off: the server now has no active link
+    w.feed.feeds.forEach((f) => { f.active = false; });
+    w.$('wi-feed-revoke').click(); await settle();
+    const t = panelText(w);
+    ok(/There is no public listings feed link to turn off\./.test(t), 'shows the server sentence (' + t + ')');
+    ok(!/server update/.test(t) && !/The link is still on/.test(t), 'never "needs a server update" or "still on"');
+    ok(/No link is on\./.test(t) && !w.$('wi-feed-revoke'), 'the card is redrawn without the Turn off button');
+    eq(feedCalls(w, 'GET').length, 2, 'the feed is read again');
+    const w2 = makeWorld({ feeds: [Object.assign({}, FEED_ROW)], override: { 'DELETE /api/website/feed': () => ({ status: 404, body: null }) } });
+    await settle();
+    w2.feed.feeds.forEach((f) => { f.active = false; });
+    w2.$('wi-feed-revoke').click(); await settle();
+    ok(/No link is on\./.test(panelText(w2)) && !/server update/.test(panelText(w2)), 'a 404 without a sentence says no link is on');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

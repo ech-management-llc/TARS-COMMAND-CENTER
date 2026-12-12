@@ -807,7 +807,7 @@
       (function (b) {
         b.addEventListener('click', function () {
           try {
-            if (root.parent && root.parent !== root) root.parent.postMessage({ type: 'tcc:open-layer', layer: b.getAttribute('data-flopen') }, '*');
+            if (root.parent && root.parent !== root) root.parent.postMessage({ type: 'tcc:open-layer', layer: b.getAttribute('data-flopen') }, root.location.origin);   // the shell is this same site
           } catch (e) { /* not framed */ }
         });
       })(links[i]);

@@ -69,7 +69,8 @@ function load(opts) {
     addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); },
     print: () => { prints.push(doc.getElementById('pay-print-sheet') ? doc.getElementById('pay-print-sheet').textContent : null); } };
   win.window = win;
-  win.parent = { postMessage: (m) => posted.push(m) };
+  win.location = { origin: 'https://board.test' };
+  win.parent = { postMessage: (m, o) => { posted.push(m); posted.origins = (posted.origins || []).concat([o]); } };
   const status = opts.status || ON;
   win.flApi = {
     authed: () => opts.authed !== false,
@@ -414,6 +415,7 @@ const posts = (W, re) => W.calls.filter((c) => c.m === 'POST' && re.test(c.p));
     eq(text(link), 'Checks Quinn proposed wait in Employees, Waiting for your OK', 'the Employees link sentence');
     click(link);
     eq(W.posted, [{ type: 'tcc:open-layer', layer: 'employees' }], 'the link opens the Employees tile');
+    eq(W.posted.origins, ['https://board.test'], 'the message is addressed to this site only, never "*"');
   }
 
   section('9. pure helpers and static scan');

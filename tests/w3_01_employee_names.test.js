@@ -47,7 +47,8 @@ ok(Object.keys(LEAD).length === 9 && CFG.groups && Object.keys(LEAD).every((g) =
   'every lasso has a lead and at least one tile');
 
 section('1. each EMPLOYEE.md heading names its group lead');
-eq(DIRS.length, 31, 'there are 31 EMPLOYEE.md files');
+// W5-14 added layers/payroll/learning/EMPLOYEE.md (Quinn) and W5-INT the payroll tile (wave5_streams W5-INT item 8a).
+eq(DIRS.length, 32, 'there are 32 EMPLOYEE.md files');
 DIRS.forEach((d) => {
   ok(!!BY_ID[d], d + ' is a tile in config/layers.json');
   if (!BY_ID[d]) return;
@@ -82,7 +83,7 @@ DIRS.filter((d) => d !== 'connections' && d !== 'document-navigator').forEach((d
 });
 
 section('4. every named employee in config/layers.json is its group lead');
-eq(LAYERS.length, 55, 'there are 55 tiles');
+eq(LAYERS.length, 56, 'there are 56 tiles');
 LAYERS.filter((l) => l.employee).forEach((l) => {
   eq(l.employee.name, expected(l.id), l.id + ': employee');
 });

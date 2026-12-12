@@ -16,7 +16,7 @@
 // 'shared/fl-api.js?v=20261128a' when there is no network. Each path keeps ONE cached copy: a newer
 // response replaces every older ?v= variant of the same path.
 
-const CACHE_NAME = 'tcc-tilehome-live-20261211a';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
+const CACHE_NAME = 'tcc-tilehome-live-20261212a';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
 
 const ASSETS = [
   './',
@@ -95,13 +95,20 @@ const ASSETS = [
   './layers/system/artifact/index.html',
   './layers/capital-rules/artifact/index.html',
   './layers/employees/artifact/index.html',          // W3-08: the Employees drill-in (approvals inbox)
+  './layers/rent-roll/artifact/import.html',          // W5-12: the rent-export import page
+  './layers/deal-finder/artifact/index.html',
+  './layers/payroll/artifact/index.html',            // W5-14: Payroll & Checks
   // the page scripts those drill-ins load from their own folder (a page is no use offline without them)
   './layers/document-navigator/artifact/navigator.js',
   './layers/maintenance/artifact/wo-logic.js',
   './layers/maintenance/artifact/maintenance.js',
   './layers/construction-files/artifact/construction.js',
   './layers/sensitive-documents/artifact/sensitive.js',
-  './layers/employees/artifact/people.js'             // W4-12: the People section
+  './layers/employees/artifact/people.js',            // W4-12: the People section
+  './layers/deal-finder/artifact/candidates.js',      // W5-13: the listing candidates card
+  './layers/payroll/artifact/payroll-api.js',         // W5-14
+  './layers/payroll/artifact/payroll-print.js',
+  './layers/payroll/artifact/payroll.js'
 ];
 
 const ANY_VERSION = { ignoreSearch: true };

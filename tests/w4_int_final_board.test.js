@@ -5,7 +5,7 @@
    1. Every wave 4 proposal tool (steps 4.1 and 4.2, plus Margo's 1031 record wired at the end) maps to a real tile in
       config/layers.json with its own name on the Open button. propose_exchange_1031 opens the Calendar: the board has no
       1031 screen (Sell / Exit stays static under A-7) and an exchange shows only as its 45/180-day dates there. A check
-      (W4-13) still has no tile. Every TOOL_TILE value is a layer id and has a TILE_NAME.
+      (W4-13) opens Payroll & Checks since wave 5 (W5-14's screen, W5-INT). Every TOOL_TILE value is a layer id and has a TILE_NAME.
    2. A card's title prefers the committer's own card title over every generic wording (a document link names what it
       links to); a served summary still comes first, and an admin record keeps the inbox's kind words.
    3. A wave 4 record whose own patch (068-074) is not applied says it is this part that needs a database update, not
@@ -49,7 +49,7 @@ const WAVE4_TOOLS = {
   propose_deal_promote: 'deal-finder', propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts',
   propose_tax_record: 'taxes', propose_intake_payable: 'vendors-payables', propose_intake_insurance: 'insurance',
   propose_intake_compliance: 'compliance', propose_lp_update: 'investor-reporting', propose_inbox_route: 'inbox',
-  propose_check: null,
+  propose_check: 'payroll', // wave 5: W5-14's Payroll & Checks screen (W5-INT)
   // final step: Margo's 1031 record (W4-10)
   propose_exchange_1031: 'calendar', propose_exchange_1031_update: 'calendar',
 };
