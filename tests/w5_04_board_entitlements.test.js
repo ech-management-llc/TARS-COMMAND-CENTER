@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { createDocument, Event, CustomEvent, EventTarget } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -44,7 +45,10 @@ function section(t) { console.log(t); }
 function bodyHtml() {
   const html = read('index.html');
   const body = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('</body>'));
-  return body.replace(/<script[\s\S]*?<\/script>/gi, '');
+  const stripped = H.stripScripts(body);
+  // the page body has script elements; a strip that left one would let mini_dom build it, so stop here
+  if (stripped.toLowerCase().indexOf('<script') >= 0) throw new Error('bodyHtml: a script element survived stripScripts');
+  return stripped;
 }
 class FakeStorage {
   constructor(init) { this.m = new Map(Object.entries(init || {})); this.writes = []; }

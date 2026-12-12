@@ -15,6 +15,7 @@
    Made-up data only (the fictitious "Rivergate" set). */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event, CustomEvent, EventTarget } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -99,11 +100,13 @@ const CSV = 'Property,Unit,Tenant,Rent,Lease Start\n12 Rivergate Way,G,Max Reed,
   section('2. the import page');
   function bodyHtml() {
     const body = PAGE.slice(PAGE.indexOf('<body>') + 6, PAGE.lastIndexOf('</body>'));
-    return body.replace(/<script[\s\S]*?<\/script>/gi, '');
+    const stripped = H.stripScripts(body);
+    // the page body has script elements; a strip that left one would let mini_dom build it, so stop here
+    if (stripped.toLowerCase().indexOf('<script') >= 0) throw new Error('bodyHtml: a script element survived stripScripts');
+    return stripped;
   }
   function inlineScript() {
-    const re = /<script>([\s\S]*?)<\/script>/g; let m;
-    while ((m = re.exec(PAGE))) { if (m[1].indexOf('function renderPlan') >= 0) return m[1]; }
+    for (const body of H.inlineScriptBodies(PAGE)) { if (body.indexOf('function renderPlan') >= 0) return body; }
     throw new Error('page script not found');
   }
   function previewData(over) {

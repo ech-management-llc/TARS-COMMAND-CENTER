@@ -26,6 +26,7 @@
         the card, never "needs a server update" or "The link is still on". */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -41,14 +42,15 @@ const tick = () => new Promise((r) => setImmediate(r));
 async function settle(n) { for (let i = 0; i < (n || 40); i++) await tick(); }
 
 function tileScript() {
-  const re = /<script>([\s\S]*?)<\/script>/g;
-  let m;
-  while ((m = re.exec(HTML))) { if (m[1].indexOf('FLWebsiteIt') >= 0) return m[1]; }
+  for (const body of H.inlineScriptBodies(HTML)) { if (body.indexOf('FLWebsiteIt') >= 0) return body; }
   throw new Error('no tile script');
 }
 function bodyHtml() {
   const b = /<body>([\s\S]*?)<\/body>/.exec(HTML)[1];
-  return b.replace(/<script[\s\S]*?<\/script>/g, '');
+  const stripped = H.stripScripts(b);
+  // the page body has script elements; a strip that left one would let mini_dom build it, so stop here
+  if (stripped.toLowerCase().indexOf('<script') >= 0) throw new Error('bodyHtml: a script element survived stripScripts');
+  return stripped;
 }
 
 const BASE = 'https://api.rivergate.test';

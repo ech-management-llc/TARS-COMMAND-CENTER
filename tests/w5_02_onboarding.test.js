@@ -15,6 +15,7 @@
    Made-up data only (the fictitious "Rivergate" set). */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event, CustomEvent, EventTarget } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.join(__dirname, '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'onboarding/index.html'), 'utf8');
@@ -27,14 +28,16 @@ function section(t) { console.log(t); }
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
 function inlineScript(marker) {
-  const re = /<script>([\s\S]*?)<\/script>/g; let m;
-  while ((m = re.exec(HTML))) if (m[1].indexOf(marker) >= 0) return m[1];
+  for (const body of H.inlineScriptBodies(HTML)) if (body.indexOf(marker) >= 0) return body;
   throw new Error('inline script with ' + marker + ' not found');
 }
 const PAGE_SRC = inlineScript('function launch(');
 function bodyHtml() {
   const body = HTML.slice(HTML.indexOf('<body>') + 6, HTML.lastIndexOf('</body>'));
-  return body.replace(/<script[\s\S]*?<\/script>/gi, '');
+  const stripped = H.stripScripts(body);
+  // the page body has script elements; a strip that left one would let mini_dom build it, so stop here
+  if (stripped.toLowerCase().indexOf('<script') >= 0) throw new Error('bodyHtml: a script element survived stripScripts');
+  return stripped;
 }
 class FakeStorage {
   constructor(init) { this.m = new Map(Object.entries(init || {})); }

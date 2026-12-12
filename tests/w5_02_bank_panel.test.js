@@ -29,6 +29,7 @@
    Made-up data only (the fictitious "Rivergate" set and invented banks). */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -415,7 +416,15 @@ const writes = (w) => w.calls.filter((c) => c.method !== 'GET');
     ok(/shared\/fl-api-banking\.js\?v=\w+/.test(PAGE) && /shared\/fl-bank-panel\.js\?v=\w+/.test(PAGE), 'it loads both new files with the version stamp');
     ok(PAGE.indexOf('fl-api.js') < PAGE.indexOf('fl-api-banking.js') && PAGE.indexOf('fl-api-banking.js') < PAGE.indexOf('fl-bank-panel.js'), 'in load order');
     ok(/FLBankPanel\.mount\(document\.getElementById\('bank-root'\)\)/.test(PAGE), 'and mounts the panel');
-    ok(!/<script[^>]+src=["']https?:/i.test(PAGE) && PAGE.indexOf('cdn.plaid.com') < 0, 'the Accounts page loads no outside script (Plaid is added only on Reconnect)');
+    // every src-like attribute on a script tag (src, data-src, ...) is a relative path: resolved against two made-up
+    // bases it lands on each base's own host, so any absolute or protocol-relative URL (https:, http:, //host, data:)
+    // fails, whatever its host; and no word on the page is a plaid.com host name
+    const PAGE_BASES = [['x-board-a://a.example.test/layers/accounts-banking/artifact/index.html', 'a.example.test'],
+      ['x-board-b://b.example.test/layers/accounts-banking/artifact/index.html', 'b.example.test']];
+    const isRelative = (v) => { const t = v.trim(); return !('/\\'.includes(t.charAt(0)) && '/\\'.includes(t.charAt(1))) && PAGE_BASES.every(([base, host]) => { try { return new URL(v.trim(), base).hostname.toLowerCase() === host; } catch (e) { return false; } }); };
+    const scriptSrcs = [].concat(...H.scriptTags(PAGE).map((t) => t.attrs.filter((a) => a.name.endsWith('src')).map((a) => a.value || '')));
+    ok(scriptSrcs.length > 0 && scriptSrcs.every(isRelative) && !H.hostTokens(PAGE).some((h) => H.hostIsOrUnder(h, 'plaid.com')),
+      'the Accounts page loads no outside script (Plaid is added only on Reconnect)');
     ok(!/plaid_client|secret|access_token/i.test(BANK_SRC + PANEL_SRC), 'no Plaid secret or token words in the board files');
   }
 

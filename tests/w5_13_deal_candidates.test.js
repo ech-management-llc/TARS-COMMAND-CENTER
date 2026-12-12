@@ -17,6 +17,7 @@
      5. The page: script order, no inline handlers, no hand-rolled fetch, no sample rows. */
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const { createDocument } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -115,8 +116,7 @@ function patchSelects(doc) {
 }
 function bodyMarkup(page) { const b = page.slice(page.indexOf('<body>') + 6); return b.slice(0, b.indexOf('<script')); }
 function inlineScript(page, marker) {
-  const re = /<script>([\s\S]*?)<\/script>/g; let m;
-  while ((m = re.exec(page))) { if (m[1].indexOf(marker) >= 0) return m[1]; }
+  for (const body of H.inlineScriptBodies(page)) { if (body.indexOf(marker) >= 0) return body; }
   throw new Error('no inline script with ' + marker);
 }
 async function openFinder(routes, opts) {
@@ -325,9 +325,16 @@ async function main() {
 
   // ── 5. the page ────────────────────────────────────────────────────
   section('5. the page');
-  const srcs = (FINDER.match(/<script src="[^"]+"/g) || []).map(s => s.replace(/^<script src="(\.\.\/\.\.\/\.\.\/shared\/)?/, '').replace(/\?v=.*$/, '').replace(/"$/, ''));
+  const SHARED = '../../../shared/';
+  const srcs = H.scriptTags(FINDER).filter(t => t.src).map(t => {
+    let s = t.src.startsWith(SHARED) ? t.src.slice(SHARED.length) : t.src;
+    const q = s.indexOf('?v=');
+    return q >= 0 ? s.slice(0, q) : s;
+  });
   ok(srcs.indexOf('candidates.js') > srcs.indexOf('fl-deals-list.js') && srcs.indexOf('fl-deals-list.js') >= 0, 'candidates.js loads after fl-deals-list.js');
-  ok(!/\son[a-z]+="/i.test(FINDER) && !/\son[a-z]+=\\?"/i.test(CAND_SRC.replace(/onerror|onSent|onChange/g, '')), 'no inline event handlers');
+  // no handler attribute in the page's tags or anywhere in its text, and none written into candidates.js markup (empty allow-list)
+  ok(!/\son[a-z]+="/i.test(FINDER) && !H.hasInlineHandler(FINDER, []) && H.inlineHandlerNames(FINDER, []).length === 0 &&
+    H.inlineHandlerNames(CAND_SRC, []).length === 0, 'no inline event handlers');
   ok(!/fetch\(/.test(CAND_SRC) && /flApi\.callX\(/.test(CAND_SRC), 'every call goes through flApi.callX');
   ok(!/data-addr=|df-analyze|Zillow|Redfin|Craigslist|Realtor\.com|Facebook/.test(CAND_SRC) && !/data-addr=|df-analyze/.test(FINDER),
     'no sample rows, and candidates.js names no scraped site');
