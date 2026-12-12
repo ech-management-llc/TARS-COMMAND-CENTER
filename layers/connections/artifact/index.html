@@ -73,6 +73,7 @@
   var ROSTER = null;     // {ok, people:[{id,name}]} for the owner's "who texts from it" choice; null = not read
   var TT_NODE = null;    // the mounted Text-TARS setup card, kept across re-draws so nothing typed in it is lost
   var PENDING = {};      // messages to show again after the re-draw a click triggers
+  var SENDS = null;      // the Outside sends card: null = not asked yet; {loading} | {ok,data,items} | {status}
 
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
@@ -294,6 +295,91 @@
       + '<div>'+openBtn('vendors-professionals','Open Vendors & Professionals')+'</div>');
   }
 
+  // ── Outside sends (W5-10): GET /api/connections/sends, read only when the owner asks for it ──
+  // What Foundation Layer tried to send outside (texts, emails, Gmail drafts, calendar events) and what happened,
+  // in plain words. The server sends only masked addresses; every value still goes through esc().
+  var SEND_NAMES = { sms:'Texting', email:'Email sending', gmail:'Gmail drafts', google_calendar:'Google Calendar writing' };
+  var SEND_WHAT = { sms:'Text', email:'Email', gmail:'Gmail draft', google_calendar:'Calendar event' };
+  var SEND_OFF_WORDS = { sms:'texting', email:'email sending', gmail:'Gmail drafts', google_calendar:'calendar writing' };
+  var SENDS_PAGE = 20;
+  function sendsPath(before){
+    return '/api/connections/sends?limit='+SENDS_PAGE+(before ? '&before='+encodeURIComponent(String(before)) : '');
+  }
+  function sendWhat(it){
+    var what = SEND_WHAT[it.connector] || 'Send';
+    var hint = it.recipient_hint ? String(it.recipient_hint) : '';
+    return what + (hint ? (it.connector==='gmail' ? ' for ' : ' to ') + hint : '');
+  }
+  function sendOutcome(it){
+    if(it.status==='sent') return it.redirected===true ? 'sent to the test address instead' : 'sent';
+    if(it.status==='queued') return 'being sent';
+    if(it.status==='failed') return it.error_code==='unknown_outcome'
+      ? 'timed out; it may have gone through, so it will not be sent again' : 'did not go through';
+    if(it.status==='blocked'){
+      if(it.block_reason==='switch_off') return 'not sent, '+(SEND_OFF_WORDS[it.connector]||'sending')+' is turned off';
+      if(it.block_reason==='not_configured') return 'not sent, it is not set up yet';
+      if(it.block_reason==='rate_limited') return 'not sent, too many sends in a short time';
+      return 'not sent, it was refused';
+    }
+    return 'state unknown';
+  }
+  // one plain sentence per send: "Text to ***1234: not sent, texting is turned off"
+  function sendSentence(it){ return sendWhat(it) + ': ' + sendOutcome(it); }
+  function sendsCard(){
+    var b;
+    if(!isOwner()) b = line('Only the account owner can see what was sent outside Foundation Layer.', 'dim');
+    else if(!SENDS) b = line('Texts, emails, Gmail drafts and calendar events Foundation Layer tried to send outside, and what happened to each.', 'small dim')
+      + btn('sends-load','Show outside sends');
+    else if(SENDS.loading) b = line('Checking with the server…', 'small dim');
+    else if(!SENDS.ok){
+      var st = SENDS.status;
+      b = line(esc(st===403 ? 'Only the account owner can see what was sent outside Foundation Layer.'
+        : (st===400 || st===409) ? PROBLEM.nobiz
+        : st===404 ? 'This part needs a server update that has not been made yet.'
+        : st===0 ? 'No answer from the server. Try again.'
+        : 'The outside sends could not be read just now (error '+st+'). Try again in a minute.'), 'dim')
+        + btn('sends-load','Check again');
+    } else {
+      var d = SENDS.data || {};
+      var conns = Array.isArray(d.connectors) ? d.connectors : [];
+      b = conns.map(function(c){
+        var name = SEND_NAMES[c && c.name] || String((c && c.name) || 'Sending');
+        var words = c && c.on===true ? (c.configured===false ? 'on, but not set up yet' : 'on') : 'off';
+        return line('<b>'+esc(name)+'</b>: '+esc(words), 'small');
+      }).join('');
+      if(d.installed===false) b += line(esc(PROBLEM.update), 'dim');
+      else {
+        var items = SENDS.items || [];
+        b += items.length ? items.map(function(it){
+            var when = fmtDate(it.created_at);
+            return '<div class="crow"><span class="lbl">'+esc(sendSentence(it))
+              + '<div class="small dim">'+(when ? esc(when) : '')+(it.summary ? (when?' · ':'')+esc(it.summary) : '')+'</div></span></div>';
+          }).join('')
+          : line('Nothing has been sent outside Foundation Layer.', 'small dim');
+        if(d.next_before && items.length) b += btn('sends-more','Show older');
+      }
+    }
+    return card('📤 OUTSIDE SENDS', b + msgSlot('sends'));
+  }
+  function loadSends(more){
+    var before = more && SENDS && SENDS.ok && SENDS.data ? SENDS.data.next_before : null;
+    if(more && !before) return;
+    var keep = more && SENDS && SENDS.ok ? SENDS.items : [];
+    if(!more){ SENDS = {loading:true}; render(); }
+    else say('sends','Loading older sends…');
+    api('GET', sendsPath(before)).then(function(r){
+      if(r && r.ok && r.data){
+        var got = Array.isArray(r.data.items) ? r.data.items : [];
+        SENDS = {ok:true, data:r.data, items:keep.concat(got)};
+      } else if(more){
+        PENDING.sends = 'Older sends could not be read just now. Try again.';
+      } else {
+        SENDS = {ok:false, status: r ? r.status : 0};
+      }
+      if(STATUS) render();
+    });
+  }
+
   function setState(text, showRefresh){
     $('conn-state').textContent = text;
     $('conn-refresh').hidden = !showRefresh;
@@ -303,7 +389,7 @@
     var grid = $('conngrid');
     var s = STATUS;
     grid.innerHTML = googleCard(s) + textTarsCard(s) + allowListCard(s) + bankCard(s)
-      + teamCard(s) + documentsCard(s) + appsCard() + vendorsCard();
+      + teamCard(s) + documentsCard(s) + appsCard() + vendorsCard() + sendsCard();
     // the setup card mounts itself (it reads the plan and Twilio state); shown for the owner only. It is mounted
     // ONCE and the same card is moved into each new draw, so a re-read never throws away what was typed in it.
     var host = $('tt-host');
@@ -447,6 +533,8 @@
     else if(act==='g-disconnect') googleDisconnect();
     else if(act==='num-add') addNumber();
     else if(act==='num-remove') removeNumber(b.getAttribute('data-id'), b.getAttribute('data-end'));
+    else if(act==='sends-load') loadSends(false);
+    else if(act==='sends-more') loadSends(true);
     else if(act==='tt-show'){ var h = $('tt-host'); b.hidden = true; if(h && !TT_NODE) mountSetup(h); }
   });
 
