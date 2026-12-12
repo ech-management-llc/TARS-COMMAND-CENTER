@@ -173,11 +173,11 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Read live from your Foundation Layer account. Google Calendar is read only; nothing is written to it from here.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261211a"></script>
-<script src="../../../shared/fl-api.js?v=20261211a"></script>
-<script src="../../../shared/fl-state.js?v=20261211a"></script>
-<script src="../../../shared/fl-calendar-logic.js?v=20261211a"></script>
-<script src="../../../shared/fl-api-calendar.js?v=20261211a"></script>
+<script src="../../../shared/fl-auth.js?v=20261212d"></script>
+<script src="../../../shared/fl-api.js?v=20261212d"></script>
+<script src="../../../shared/fl-state.js?v=20261212d"></script>
+<script src="../../../shared/fl-calendar-logic.js?v=20261212d"></script>
+<script src="../../../shared/fl-api-calendar.js?v=20261212d"></script>
 <script>
   // CL = the pure helpers (shared/fl-calendar-logic.js), CAPI = the calendar API seam (shared/fl-api-calendar.js).
   // Without them the parts that need them say they could not load; the list itself still draws.
@@ -187,6 +187,11 @@
   var DEADLINES_OK=true, RECS_OK=true;
   // the FL appointments and the waiting drafts: 'loading' | 'ok' | 'error' | 'missing' (helpers not loaded)
   var EVENTS_STATE='loading', EVENTS_ERR='', DRAFTS_STATE='loading', DRAFTS_ERR='';
+  // W5-07 (RC-4): whether a Google draft can be approved now, from GET /api/connections/status (the
+  // calendar_write_enabled switch and the Google grant): 'unknown' until read (neutral words), never assumed on
+  var GWRITE='unknown';
+  // drafts checked against Google this visit whose answer was "no such event" (id -> true)
+  var CHECKED={};
   // GET /api/me, or null when it could not be read: then every button the server might allow is
   // offered and the server answers (the server decides every request either way)
   var ME=null;
@@ -422,18 +427,39 @@
     if(DRAFTS_STATE==='loading'){ box.innerHTML='<div class="small muted" style="padding:6px 2px">Loading…</div>'; return; }
     if(DRAFTS_STATE==='error'){ box.innerHTML='<div class="small err" style="padding:4px 2px">'+esc('What is waiting for your OK could not be loaded right now. '+DRAFTS_ERR)+'</div>'; return; }
     var list=CL.pendingDrafts(DRAFTS);
-    if(!list.length){ box.innerHTML='<div class="small muted" style="padding:4px 2px">Nothing is waiting for your OK.</div>'; return; }
-    box.innerHTML=list.map(function(d){
+    var html=!list.length ? '<div class="small muted" style="padding:4px 2px">Nothing is waiting for your OK.</div>' : list.map(function(d){
       var p=d.proposed||{}, mayAct=CL.canActOnDraft(d, ME);
-      var google=(d.target||'google')==='google';
+      var google=CL.isGoogleDraft(d);
       var btns=mayAct ? '<button type="button" class="cal-act go" data-approve="'+esc(d.id)+'">Approve</button><button type="button" class="cal-act" data-reject="'+esc(d.id)+'">Turn down</button>' : '';
       return '<div class="cal-row cal-draft"><span class="cal-item"><b>'+esc(p.summary||'(no title)')+'</b>'+
         '<div class="sub">'+esc(CL.draftWhen(d)+(p.location?(' · '+p.location):''))+'</div>'+
         '<div class="sub">'+esc(CL.draftFrom(d, ME))+'</div>'+
-        (google?'<div class="sub err">This one would go to Google Calendar, which is not turned on yet. Approving it will not work until it is.</div>':'')+
+        (google?'<div class="sub'+(GWRITE==='ready'?'':' err')+'">'+esc(CL.googleDraftWords(GWRITE))+'</div>':'')+
         (mayAct?'':'<div class="sub">Waiting for the person who asked for it, or the owner.</div>')+
         '</span>'+btns+'</div>';
     }).join('');
+    box.innerHTML=html+renderStuck();
+  }
+  // W5-07 (RC-4): approved drafts whose add was interrupted ('failed', or stuck 'committing'). They are not waiting
+  // for an OK any more, but they are not settled either: a Google one is settled only by checking Google.
+  function renderStuck(){
+    var list=(CL && CL.stuckDrafts) ? CL.stuckDrafts(DRAFTS, new Date()) : [];
+    if(!list.length) return '';
+    var shown=list.slice(0,10);
+    return '<div class="section-label" style="margin-top:10px" id="cal-stuck-label">NEEDS CHECKING</div><div id="cal-stuck">'+shown.map(function(d){
+      var p=d.proposed||{}, google=CL.isGoogleDraft(d), adding=CL.stillAdding(d, new Date());
+      var may=google && !adding && !CHECKED[d.id] && CL.canCheckDraft(d, ME);
+      var why = adding ? 'This is being added right now. Check back in a few minutes.'
+        : CHECKED[d.id] ? 'Google has no event for this, so nothing was created. Propose it again if you still want it.'
+        : google ? 'Approved, but it is not known whether it reached Google Calendar. Check Google to settle it: checking never adds anything.'
+        : 'Approved, but it could not be confirmed that it was added. Look for it on the calendar; propose it again if it is missing.';
+      return '<div class="cal-row cal-draft cal-stuck"><span class="cal-item"><b>'+esc(p.summary||'(no title)')+'</b>'+
+        '<div class="sub">'+esc(CL.draftWhen(d)+(p.location?(' · '+p.location):''))+'</div>'+
+        '<div class="sub">'+esc(CL.draftFrom(d, ME))+'</div>'+
+        '<div class="sub err">'+esc(why)+'</div>'+
+        (google && !adding && !CHECKED[d.id] && !CL.canCheckDraft(d, ME) ? '<div class="sub">Only the person who asked for it, or the owner, can check it.</div>' : '')+
+        '</span>'+(may?'<button type="button" class="cal-act" data-reconcile="'+esc(d.id)+'">Check Google</button>':'')+'</div>';
+    }).join('')+(list.length>10?'<div class="small muted" style="padding:4px 2px">'+esc('And '+(list.length-10)+' more.')+'</div>':'')+'</div>';
   }
 
   // ── SUBSCRIBE IN YOUR PHONE: the owner makes a private link to this calendar ──
@@ -680,12 +706,36 @@
     if(!approve && !window.confirm('Turn down "'+name+'"? It will not be added, and this cannot be undone.')) return;
     say('cal-pending-msg','muted', approve?'Approving…':'Turning it down…');
     (approve ? CAPI.approve(id) : CAPI.reject(id)).then(function(res){
-      if(!res || !res.ok){ say('cal-pending-msg','err',(approve?'Not approved. ':'Not turned down. ')+errWords(res)); return; }
+      if(!res || !res.ok){
+        say('cal-pending-msg','err',(approve?'Not approved. ':'Not turned down. ')+errWords(res));
+        // W5-07 (RC-4): a 502 on a Google approve may have parked the draft 'failed': read the list again so it
+        // moves to NEEDS CHECKING instead of offering an Approve the server will refuse
+        if(approve && res && res.status===502) reloadDrafts();
+        return;
+      }
       DRAFTS=DRAFTS.map(function(x){ return String(x.id)===String(id) ? Object.assign({}, x, {status: approve?'committed':'rejected'}) : x; });
       if(approve && res.data && res.data.event && res.data.event.start_at) EVENTS.push(res.data.event);
       renderAll();
       say('cal-pending-msg','ok', approve ? ('Approved: '+name+'. It is on the calendar now.'+(res.data && res.data.recorded===false?' (Its approval note could not be updated; nothing more is needed from you.)':'')) : ('Turned down: '+name+'.'));
     });
+  }
+
+  // ── W5-07 (RC-4): check Google for a draft whose add was interrupted. Never creates anything. ──
+  function reconcile(id){
+    var d=draftById(id); if(!d || !CAPI || !CAPI.reconcile) return;
+    var name=(d.proposed&&d.proposed.summary)||'this appointment';
+    say('cal-pending-msg','muted','Checking Google…');
+    CAPI.reconcile(id).then(function(res){
+      var w=CL.reconcileWords(res, name);
+      if(w.settled==='committed') DRAFTS=DRAFTS.map(function(x){ return String(x.id)===String(id) ? Object.assign({}, x, {status:'committed'}) : x; });
+      if(w.settled==='failed') CHECKED[id]=true;
+      renderAll();
+      say('cal-pending-msg', w.ok?'ok':'err', w.words);
+    });
+  }
+  function reloadDrafts(){
+    if(!CAPI) return;
+    CAPI.pending().then(function(p){ if(p && p.ok){ DRAFTS=Array.isArray(p.data)?p.data:[]; renderAll(); } }).catch(function(){});
   }
 
   // ── Add appointment: propose (a draft only), then approve in WAITING FOR YOUR OK ──
@@ -763,6 +813,7 @@
     if((b=t.closest('[data-evcancel]'))){ ev.preventDefault(); cancelEvent(b.getAttribute('data-evcancel')); return; }
     if((b=t.closest('[data-approve]'))){ ev.preventDefault(); decide(b.getAttribute('data-approve'), true); return; }
     if((b=t.closest('[data-reject]'))){ ev.preventDefault(); decide(b.getAttribute('data-reject'), false); return; }
+    if((b=t.closest('[data-reconcile]'))){ ev.preventDefault(); reconcile(b.getAttribute('data-reconcile')); return; }
     if((b=t.closest('[data-feedmint]'))){ ev.preventDefault(); feedMint(); return; }
     if((b=t.closest('[data-feedrevoke]'))){ ev.preventDefault(); feedRevoke(); return; }
     if((b=t.closest('[data-feedcopy]'))){ ev.preventDefault(); feedCopy(); return; }
@@ -799,6 +850,12 @@
       if(p && p.ok){ DRAFTS_STATE='ok'; DRAFTS=Array.isArray(p.data)?p.data:[]; } else { DRAFTS_STATE='error'; DRAFTS_ERR=errWords(p); DRAFTS=[]; }
       renderAll();
     }).catch(function(){ EVENTS_STATE='error'; DRAFTS_STATE='error'; renderAll(); });
+    // W5-07 (RC-4): the words on a Google draft follow the server's switch and the Google grant; any failure keeps
+    // the neutral words (a member reads the same status route; nothing here is assumed on)
+    if(CAPI.writeState) CAPI.writeState().then(function(r){
+      GWRITE=(r && r.ok) ? CL.googleWriteState(r.data) : 'unknown';
+      renderPending();
+    }).catch(function(){});
   }
 
   function readMe(){
@@ -836,7 +893,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261211a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
 <script>try{ FLSettings.mount({tileId:'calendar'}); }catch(e){}</script>
 </body>
 </html>

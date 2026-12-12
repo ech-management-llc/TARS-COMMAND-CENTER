@@ -19,8 +19,14 @@
      entityLink: bool,                 // show an entity dropdown -> entity_code
      propertyLink: bool,               // show a property dropdown -> property_id (W2-35: loans)
      retentionDefault: '7yr'|'permanent'|'3yr'|null,
-     fields: [ {key,label,type,ph,options?,suffix?,digits?,why?} ]   // type: text|number|date|select|textarea
+     fields: [ {key,label,type,ph,options?,suffix?,digits?,why?,yes?} ]   // type: text|number|date|select|textarea|yes
    }
+
+   type 'yes' (W5-06b): a recorded agreement saved as the JSON boolean true, never the string "true" or "Yes".
+   The box offers "— not recorded —" and one choice worded by `yes`. Picking it saves true; emptying it removes the
+   key (not recorded). A stored value that is not exactly true (an older or AI-filed "Yes") does NOT count as
+   agreement: the edit form opens empty with a sentence, keeps the value unless the choice is picked, and removes it
+   only by its own "Remove it from this record" tick.
 
    Edit (W2-35): every card has an Edit button that opens the same field grid, prefilled, in place of
    the card (one card at a time). Only what changed is sent to PATCH /api/admin-records/{id}; a box
@@ -222,6 +228,10 @@
         opts.map(function (o) { return '<option value="' + esc(o) + '"' + (o === val ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') +
         extra + '</select>';
     }
+    if (f.type === 'yes') {
+      return '<select ' + attrs + '><option value="">— not recorded —</option>' +
+        '<option value="yes"' + (val === 'yes' ? ' selected' : '') + '>' + esc(f.yes || 'Yes') + '</option></select>';
+    }
     if (f.type === 'textarea') {
       return '<textarea ' + attrs + ' rows="2" placeholder="' + esc(f.ph || '') + '">' + esc(val) + '</textarea>';
     }
@@ -316,6 +326,10 @@
 
   function detailRow(f, val) {
     if (val == null || val === '') return '';
+    if (f.type === 'yes') {
+      return '<div class="rec-dl"><span>' + esc(f.label) + '</span><b>' +
+        esc(val === true ? (f.yes || 'Yes') : shownValue(f.key, val) + ' (not counted: not recorded with this box)') + '</b></div>';
+    }
     return '<div class="rec-dl"><span>' + esc(f.label) + '</span><b>' + esc(shownValue(f.key, val)) + esc(f.suffix || '') + '</b></div>';
   }
 
@@ -421,6 +435,8 @@
         var cleaned = v.replace(/[$,\s%]/g, '');
         if (/^-?\d*\.?\d+$/.test(cleaned)) details[f.key] = parseFloat(cleaned);  // a typed 0 kept
         else invalid.push({ label: f.label, msg: 'Enter digits only for <b>' + esc(f.label) + '</b>. Use a plain number like 1250 or 3.75 — remove commas, $ and %.' });
+      } else if (f.type === 'yes') {
+        if (v === 'yes') details[f.key] = true;               // the boolean, never the word
       } else details[f.key] = v;
     });
     if (Object.keys(details).length) p.details = details;
@@ -671,6 +687,13 @@
         } else vals[f.key] = c.digits;
         return;
       }
+      if (f.type === 'yes') {
+        if (v === true) { vals[f.key] = 'yes'; return; }
+        vals[f.key] = ''; hidden[f.key] = 1;
+        notes[f.key] = '<b>' + esc(f.label) + '</b> on file reads “' + esc(shownValue(f.key, v)) + '”, which does not count. ' +
+          'Pick “' + esc(f.yes || 'Yes') + '” to record it, or tick “Remove it from this record”.';
+        return;
+      }
       if (f.type === 'date') {
         var day = typeof v === 'string' ? isoDay(v.trim()) : '';
         if (day) { vals[f.key] = day; return; }
@@ -731,6 +754,11 @@
       var v = el.value == null ? '' : ('' + el.value).trim();
       var orig = d[f.key], origStr = strOf(orig), had = !(orig == null || orig === '');
       var spec = digitSpec(f);
+      if (f.type === 'yes') {                                        // W5-06b: the boolean true, or removed
+        if (v === 'yes') { if (orig !== true) details[f.key] = true; }
+        else if (!start.hidden[f.key] && had) details[f.key] = null;
+        return;
+      }
       if (start.hidden[f.key]) { if (v !== '') details[f.key] = v; return; }   // the box never showed it: empty keeps it (C-1)
       if (v === '') { if (had) details[f.key] = null; return; }     // emptied -> null -> removed (UNKNOWN)
       if (spec) {

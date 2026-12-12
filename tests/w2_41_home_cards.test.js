@@ -132,7 +132,8 @@ const OWNER = { session: { name: 'owner', role: 'owner', contact: ME, supabase: 
   token: { sub: 'u-owner', email: ME }, storage: { fl_explored: 'true' } };
 const CONN_OK = { tenant_id: 't-1', db: { ok: true }, agent: { checked: true, reachable: true },
   google: { available: true, connected: false }, text_tars: { available: true, entitled: false, configured: false },
-  plaid: { available: true, visible: true, env: 'production', items: [{ id: 'i1', accounts: 2, needs_review: 0, last_synced: day(-1) }], needs_review: 0 },
+  // RC-3 / ruling A-3: no env given (sandbox is test mode and any other env is refused, so neither reads as working)
+  plaid: { available: true, visible: true, items: [{ id: 'i1', accounts: 2, needs_review: 0, last_synced: day(-1) }], needs_review: 0 },
   documents: { available: true, count: 7 }, team: { available: true, visible: true, total: 2, active: 2 },
   transactions: { available: true, latest_date: day(-2) },
   switches: { a_enabled: { on: false, declared: true }, b_enabled: { on: true, declared: true }, c_enabled: { on: false, declared: true } } };
@@ -216,6 +217,13 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     eq(F.switches(CONN_OK).text, '1 of 3 features switched on', 'switches');
     eq(F.count([1, 2], L('count', { noun: 'company', nouns: 'companies' })).text, '2 companies', 'count with a named noun');
     eq(F.count([], L('count', { noun: 'loan' })).text, 'No loans yet', 'count: none yet');
+    // RB-2: a full page of a limited route may not be all of them
+    const page = (n) => Array.from({ length: n }, (_, i) => i);
+    const capped = L('count', { route: '/api/payroll/checks?status=draft&limit=200', noun: 'check to print', nouns: 'checks to print' });
+    eq(F.count(page(200), capped).text, '200+ checks to print', 'count: a full page of limit=200 reads "200+"');
+    eq(F.count(page(199), capped).text, '199 checks to print', 'count: a short page is the exact count');
+    eq(F.count(page(150), L('count', { route: '/api/x?limit=1500&status=a', noun: 'thing' })).text, '150 things', 'count: limit=1500 is not limit=150');
+    eq(F.count(page(100), L('count', { noun: 'thing' })).text, '100 things', 'count: a route without a limit is read as given');
     eq(F.deals([{ stage: 'finder' }, { stage: 'analyzer' }], L('deals', { stage: 'finder' })).text, '1 deal here', 'deals by stage');
     eq(F.dashboard({ data_freshness: { bank_sync: { last_export: null } }, headline_metrics: { total_noi_ytd: 0 } }).text, 'No bank activity yet',
       'dashboard: no bank data means no income figure (a 0 there is not measured)');
@@ -381,6 +389,7 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
       healthy: CONN_OK,
       reviewer_probe: probe,
       plaid_hidden: Object.assign({}, CONN_OK, { plaid: { available: true, visible: false } }),
+      plaid_refused: Object.assign({}, CONN_OK, { plaid: Object.assign({}, CONN_OK.plaid, { env: 'production' }) }),
       no_bank: Object.assign({}, CONN_OK, { plaid: { available: true, visible: true, env: 'production', items: [], needs_review: 0 } }),
       team_hidden: Object.assign({}, CONN_OK, { team: { available: true, visible: false } }),
       docs_failed: Object.assign({}, CONN_OK, { documents: { available: false, state: 'error' } }),
@@ -400,6 +409,12 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
       eq(tile, screen, name + ': the tile\'s rows are the System screen\'s rows');
       eq(b.win.TCC.systemVerdict(r).badge, TONE[ov.systemOverall(ov.systemRows(JSON.parse(JSON.stringify(d)), now)).tone],
         name + ': the tile\'s verdict is the System screen\'s verdict');
+    }
+    // RC-3: a production env is refused by the server (ruling A-3), so the bank row is never "working"
+    {
+      const rb = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': payloads.plaid_refused })) }, OWNER));
+      const rr = rb.win.TCC.systemRollup(new Date()).rows.filter((x) => x.id === 'plaid')[0];
+      eq(rr && rr.state, 'attention', 'a production Plaid env (refused by the server) needs attention, never ok');
     }
     // the reviewer's probe: never green
     const pb = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': probe })) }, OWNER));

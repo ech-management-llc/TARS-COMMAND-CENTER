@@ -69,8 +69,8 @@
     propose_layer_request: 'add-layer',
     propose_listing: 'website-it', propose_listing_update: 'website-it',
     // Step 4.2: Scout (W4-01a), Margo (W4-02b, W4-09), the document drop's lead drafts (W4-06), inbox filing (W4-14).
-    // propose_check (W4-13) has no tile on purpose: check records have no screen until wave 5, so its card has no
-    // Open button rather than one that opens a tile that does not show checks.
+    // Wave 5 (W5-INT): Quinn's check record (W4-13) opens the Payroll & Checks screen W5-14 built.
+    propose_check: 'payroll',
     propose_deal_create: 'deal-finder', propose_deal_stage: 'deal-finder', propose_deal_decision: 'deal-finder',
     propose_deal_promote: 'deal-finder',
     propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts', propose_tax_record: 'taxes',
@@ -121,7 +121,7 @@
     'tenant-screening': 'Tenant Screening', entities: 'Entities', 'business-plan': 'Business Plan',
     'add-layer': 'Add a layer', 'website-it': 'Website & IT', employees: 'Employees',
     'deal-finder': 'Deal Finder', financials: 'Financial Dashboard', 'portfolio-facts': 'Portfolio Facts',
-    taxes: 'Taxes', 'investor-reporting': 'Investor Reporting', inbox: 'Inbox' };
+    taxes: 'Taxes', 'investor-reporting': 'Investor Reporting', inbox: 'Inbox', payroll: 'Payroll & Checks' };
   var CAL_SOURCE_PERSON = { calendar: 'a person on the Calendar screen' };
   var TOOL_ADMIN = 'propose_admin_record', TOOL_LINK = 'propose_document_link';
   // The server takes a memory note as written or not at all (ai_fact_committer refuses any edit at approval with 422),

@@ -44,7 +44,8 @@
   <div class="preview-banner">
     <b>Your work orders — real.</b> Every row is read live from your account. Open any job to edit it,
     link the vendor and the renovation project, attach photos, and record its bill once it is done.
-    <b>Texting or emailing the vendor from here is not built yet</b> — nothing is sent to anyone from this screen.
+    <b>Sending a job to its vendor</b> (by text or email) is in each job's drawer. It is switched off until the owner turns it on,
+    and even then nothing goes out until you press Send and confirm.
   </div>
 
   <div class="card" id="wo-auth" style="display:none"></div>
@@ -81,8 +82,8 @@
     </div>
 
     <div class="card">
-      <div class="section-label">DISPATCH — NOT BUILT YET</div>
-      <div class="small muted">Texting the vendor on file and an FYI to the manager arrive in a later step, switched off until the owner connects a texting account. Until then, reach the vendor through <button class="xref" type="button" data-open="vendors-professionals">Vendors &amp; Professionals</button> directly. No messages are sent from here.</div>
+      <div class="section-label">SEND TO VENDOR</div>
+      <div class="small muted">Open a job with a vendor and use <b>Send to vendor</b> in its drawer: it shows the message and the vendor's masked phone or email first, and sends only after you confirm. The phone or email comes from the vendor record, and a text needs the vendor's agreement to work-order texts (set in <button class="xref" type="button" data-open="vendors-professionals">Vendors &amp; Professionals</button>). Sending is switched off on the server until the owner turns it on; while it is off, nothing is sent from here.</div>
     </div>
 
     <div class="card" data-view-section="lifecycle">
@@ -91,24 +92,25 @@
     </div>
   </div>
 
-  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's work orders, vendors, renovation projects, bills and documents (live, scoped to what your account may see). Vendor texting and Inbox auto-draft are later steps.</div>
+  <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's work orders, vendors, renovation projects, bills and documents (live, scoped to what your account may see). Sending to a vendor is switched off until the owner turns it on; Inbox auto-draft is a later step.</div>
 </div>
 
 <aside class="wo-drawer" id="wo-drawer" hidden aria-label="Edit work order">
   <div class="wo-dhead"><h2 id="wo-ed-title">Edit work order</h2><button type="button" class="wo-x" data-close-drawer="1" title="Close">×</button></div>
   <div class="card" id="wo-ed-form"></div>
   <div class="card" id="wo-ed-papers"></div>
+  <div class="card" id="wo-ed-dispatch"></div>
   <div class="card" id="wo-ed-bills"></div>
   <div class="card" id="wo-ed-docs"></div>
 </aside>
 
-<script src="../../../shared/fl-auth.js?v=20261211a"></script>
-<script src="../../../shared/fl-api.js?v=20261211a"></script>
-<script src="../../../shared/fl-state.js?v=20261211a"></script>
-<script src="../../../shared/fl-labels.js?v=20261211a"></script>
+<script src="../../../shared/fl-auth.js?v=20261212d"></script>
+<script src="../../../shared/fl-api.js?v=20261212d"></script>
+<script src="../../../shared/fl-state.js?v=20261212d"></script>
+<script src="../../../shared/fl-labels.js?v=20261212d"></script>
 <script src="wo-logic.js"></script>
 <script src="maintenance.js"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261211a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
 <script>try{ FLSettings.mount({tileId:'maintenance', onChange:function(eff){ if(window.FLMaint) FLMaint.setKnobs(eff); }}); }catch(e){}</script>
 </body>
 </html>

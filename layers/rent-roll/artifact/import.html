@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Import a rent export — Foundation Layer Command Center</title>
+<link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .ri-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
+  .ri-field{display:flex;flex-direction:column}.ri-field.full{grid-column:1/-1}
+  .ri-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
+  .ri-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a;box-sizing:border-box}
+  .ri-btn{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;margin-right:8px}
+  .ri-btn:disabled{opacity:.5;cursor:default}
+  .ri-msg{font-size:12.5px;margin-top:8px;min-height:16px}
+  .ri-scroll{overflow-x:auto}
+  .ri-diff{font-size:11.5px;color:var(--mut,#64748b)}
+  .ri-note{font-size:12px;color:var(--mut,#64748b);margin-top:6px}
+  tr.ri-error td{background:rgba(220,38,38,.10)}
+  tr.ri-conflict td{background:rgba(234,179,8,.14)}
+  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  @media (max-width:560px){ .ri-grid{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<div class="art-wrap">
+  <div class="art-head">🏠 Import a rent export</div>
+
+  <div class="preview-banner" id="ri-banner">
+    <b>Bring a RentRedi rent export (CSV) into your rent roll.</b> First you see exactly what it would do to your
+    doors, renters, leases and rent records; nothing changes until you press <b>Import these</b>. Only properties
+    already in your account are touched, an existing lease is never changed or ended, and importing the same file
+    again changes nothing. The file is read here and is not kept; nothing is sent anywhere.
+  </div>
+
+  <div class="card" id="ri-auth" style="display:none"></div>
+
+  <div id="ri-live" style="display:none">
+    <div class="card">
+      <div class="section-label">1. CHOOSE THE FILE</div>
+      <div class="ri-grid">
+        <div class="ri-field full"><span class="ri-lab">Rent export (.csv) *</span><input class="ri-in" id="ri-file" type="file" accept=".csv,text/csv"></div>
+        <div class="ri-field"><span class="ri-lab">What the file is</span><select class="ri-in" id="ri-profile">
+          <option value="">Work it out from the columns</option>
+          <option value="roster">A rent roll (one row per door)</option>
+          <option value="payments">Payments (one row per payment)</option>
+        </select></div>
+        <div class="ri-field"><span class="ri-lab">Start date to use when a row has none</span><input class="ri-in" id="ri-start" type="date"></div>
+        <div class="ri-field full"><label class="ri-lab"><input type="checkbox" id="ri-paid"> Also record the "rent paid" column as a payment dated today (once per renter each month: importing the file again this month records nothing more)</label></div>
+      </div>
+      <button type="button" class="ri-btn" id="ri-preview">Preview</button>
+      <div class="ri-msg" id="ri-msg"></div>
+    </div>
+
+    <div class="card" id="ri-plan" style="margin-top:8px;display:none">
+      <div class="section-label">2. WHAT THE IMPORT WOULD DO</div>
+      <div class="small" id="ri-summary"></div>
+      <div class="ri-scroll"><table class="tbl" id="ri-table"></table></div>
+      <button type="button" class="ri-btn" id="ri-commit" disabled>Import these</button>
+      <div class="ri-note">Importing writes to your records only: no money moves and nothing is sent.</div>
+      <div class="ri-msg" id="ri-commitmsg"></div>
+    </div>
+
+    <div class="card" id="ri-done" style="margin-top:8px;display:none">
+      <div class="section-label">3. WHAT WAS IMPORTED</div>
+      <div class="small" id="ri-result"></div>
+      <div class="ri-scroll"><table class="tbl" id="ri-result-table"></table></div>
+    </div>
+  </div>
+
+  <div class="wire-note" style="text-align:center;margin-top:14px"><a class="xref" href="index.html">Back to the Rent Roll</a></div>
+</div>
+
+<script src="../../../shared/fl-auth.js?v=20261212d"></script>
+<script src="../../../shared/fl-api.js?v=20261212d"></script>
+<script src="../../../shared/fl-rent-import.js?v=20261212d"></script>
+<script>
+  var R = window.FLRentImport;
+  var TEXT = null, PREVIEW = null, AS_OF = null, BUSY = false;
+  var MAX_CHARS = 1000000;
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
+  function setMsg(id, text, good){ var el=$(id); if(!el) return; el.className='ri-msg '+(good?'ok':(text?'err':'')); el.textContent=text||''; }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function today(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+
+  function showAuth(){
+    var expired = window.flApi && flApi.authExpired && flApi.authExpired();
+    $('ri-live').style.display='none';
+    var box=$('ri-auth'); box.style.display='block';
+    box.innerHTML='<div class="section-label">'+(expired?'SESSION EXPIRED':'SIGN IN REQUIRED')+'</div>'+
+      '<div class="small">'+(expired?'Your session expired. <b>Sign in again</b> to import a rent export.':'<b>Sign in to the Command Center</b> to import a rent export.')+'</div>';
+  }
+
+  function forgetPreview(){
+    PREVIEW = null;
+    $('ri-commit').disabled = true;
+    $('ri-plan').style.display = 'none';
+    setMsg('ri-commitmsg', '');
+  }
+
+  function body(){
+    var b = { csv: TEXT, as_of: AS_OF, post_paid_column: !!$('ri-paid').checked };
+    var p = $('ri-profile').value; if(p) b.profile = p;
+    var s = ($('ri-start').value||'').trim(); if(s) b.default_start = s;
+    return b;
+  }
+
+  function renderPlan(p){
+    $('ri-plan').style.display = 'block';
+    $('ri-summary').textContent = R.summaryText(p);
+    var rows = Array.isArray(p.rows) ? p.rows : [];
+    var html = '<tr><th>Line</th><th>Property</th><th>Door</th><th>Renter</th><th>What happens</th></tr>';
+    rows.forEach(function(r){
+      var cls = r.action==='error' ? ' class="ri-error"' : (r.action==='conflict' ? ' class="ri-conflict"' : '');
+      var diffs = (Array.isArray(r.differences)?r.differences:[]).map(function(d){ return '<div class="ri-diff">'+esc(R.differenceWords(d))+'</div>'; }).join('');
+      html += '<tr'+cls+' data-line="'+esc(r.line)+'"><td>'+esc(r.line)+'</td><td>'+esc(r.property_name||'—')+'</td><td>'+esc(r.unit_label||'—')+'</td><td>'+esc(r.tenant||'—')+'</td><td>'+esc(R.actionWords(r))+diffs+'</td></tr>';
+    });
+    $('ri-table').innerHTML = html;
+    $('ri-commit').disabled = !!p.halted;
+  }
+
+  function renderResult(res){
+    $('ri-done').style.display = 'block';
+    $('ri-result').textContent = R.resultText(res);
+    var html = '<tr><th>Line</th><th>Result</th><th>Note</th></tr>';
+    (Array.isArray(res.rows)?res.rows:[]).forEach(function(r){
+      html += '<tr data-line="'+esc(r.line)+'"><td>'+esc(r.line)+'</td><td>'+esc(R.outcomeWords(r.outcome))+'</td><td>'+esc(r.reason||'')+'</td></tr>';
+    });
+    $('ri-result-table').innerHTML = html;
+  }
+
+  function preview(){
+    if(BUSY) return;
+    if(!isAuthed()){ showAuth(); return; }
+    if(TEXT==null){ setMsg('ri-msg', 'Choose a .csv file first.'); return; }
+    if(TEXT.length > MAX_CHARS){ setMsg('ri-msg', 'This file is too large: split it into smaller files and import each one.'); return; }
+    forgetPreview();
+    $('ri-done').style.display = 'none';
+    AS_OF = today();
+    BUSY = true; $('ri-preview').disabled = true;
+    setMsg('ri-msg', 'Reading the file…', true);
+    return flApi.callX('POST', '/api/rent-import/preview', body()).then(function(res){
+      BUSY = false; $('ri-preview').disabled = false;
+      if(!res || !res.ok || !res.data){ setMsg('ri-msg', R.errorWords(res, 'preview')); return; }
+      PREVIEW = res.data;
+      setMsg('ri-msg', '');
+      renderPlan(PREVIEW);
+    }, function(){
+      BUSY = false; $('ri-preview').disabled = false;
+      setMsg('ri-msg', R.errorWords({ status: 0 }, 'preview'));
+    });
+  }
+
+  function commit(){
+    if(BUSY || !PREVIEW || PREVIEW.halted) return;
+    if(!isAuthed()){ showAuth(); return; }
+    var b = body(); b.plan_fingerprint = PREVIEW.plan_fingerprint;
+    BUSY = true; $('ri-commit').disabled = true;
+    setMsg('ri-commitmsg', 'Importing…', true);
+    return flApi.callX('POST', '/api/rent-import/commit', b).then(function(res){
+      BUSY = false;
+      if(!res || !res.ok || !res.data){
+        setMsg('ri-commitmsg', R.errorWords(res || { status: 0 }, 'commit'));
+        if(R.commitUnknown(res || { status: 0 })){ PREVIEW = null; return; }
+        if(res && res.status===409 && !/another rent import/.test(R.detailText(res.data))){ PREVIEW = null; return; }
+        $('ri-commit').disabled = false;
+        return;
+      }
+      PREVIEW = null;
+      setMsg('ri-commitmsg', '');
+      renderResult(res.data);
+    }, function(){
+      // the call was lost: the server may have saved rows, so the next step is a fresh preview
+      BUSY = false; PREVIEW = null;
+      setMsg('ri-commitmsg', R.errorWords({ status: 0 }, 'commit'));
+    });
+  }
+
+  function readFile(){
+    forgetPreview();
+    TEXT = null;
+    var f = $('ri-file').files && $('ri-file').files[0];
+    if(!f){ setMsg('ri-msg', ''); return; }
+    var reader = new FileReader();
+    reader.onload = function(){ TEXT = String(reader.result||''); setMsg('ri-msg', 'File ready. Press Preview.', true); };
+    reader.onerror = function(){ TEXT = null; setMsg('ri-msg', 'The file could not be read. Choose it again.'); };
+    reader.readAsText(f);
+  }
+
+  function boot(){
+    if(!isAuthed()){ showAuth(); return; }
+    $('ri-auth').style.display='none';
+    $('ri-live').style.display='block';
+    $('ri-file').addEventListener('change', readFile);
+    $('ri-profile').addEventListener('change', forgetPreview);
+    $('ri-start').addEventListener('change', forgetPreview);
+    $('ri-paid').addEventListener('change', forgetPreview);
+    $('ri-preview').addEventListener('click', preview);
+    $('ri-commit').addEventListener('click', commit);
+  }
+  boot();
+</script>
+</body>
+</html>

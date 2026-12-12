@@ -375,6 +375,12 @@ async function main() {
     await again.T.ready; await settle();
     eq(again.$('wi-pf-instagram').value, 'https://instagram.com/rivergate', 'a saved link loads back');
     eq(again.T.normalizeUrl('localhost').error, 'is not a web address', 'a bare word is not a web address');
+
+    const wire = /<div class="wire-note">Saved to your account\.([^<]*)<\/div>/.exec(HTML);
+    ok(!!wire, 'the social links carry a wire note');
+    const note = wire ? wire[1] : '';
+    ok(!/not built/.test(note), 'the social-links note does not say "not built"');
+    eq(note, ' Your public website does not show these yet: the public listings feed carries your published listings only, not these links.', 'the social-links note reads as one whole sentence');
   }
 
   section('9. the page source');

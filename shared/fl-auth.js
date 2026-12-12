@@ -9,8 +9,12 @@
    ({url, anon}); if absent, configured() is false and callers fall back to the
    local demo session (no lockout).
 
-   Magic-link / SMS is the team-phase upgrade (needs Supabase email/SMS config);
-   password is the reliable single-operator path today.
+   Password is the reliable single-operator path today. Magic-link sign-in (W5-08) is built and
+   OFF: requestMagicLink / consumeLinkSession / mountMagicLink do nothing unless
+   window.FL_MAGIC_LINK_ENABLED === true, which is set NOWHERE in this repo (the FL_BILLING_LIVE
+   pattern). The flag is the board's half only: GoTrue's /auth/v1/otp answers anyone holding the
+   public key, so the real server-side off is Supabase Auth's own email / magic-link settings
+   (the owner's dashboard step). A link never creates an account (create_user:false).
    ════════════════════════════════════════════════════════════════ */
 (function () {
   if (window.flAuth) return;
@@ -207,6 +211,143 @@
     } catch (e) {
       return { error: 'network' };
     }
+  }
+
+  // ── magic-link sign-in (W5-08), OFF unless window.FL_MAGIC_LINK_ENABLED === true (set nowhere) ──
+  function magicLinkEnabled() {
+    try { return window.FL_MAGIC_LINK_ENABLED === true; } catch (e) { return false; }
+  }
+
+  // Ask GoTrue to email a one-time sign-in link for an EXISTING account (create_user:false: it never makes one).
+  // With create_user:false GoTrue answers 200 for an address with an account and a 4xx (422 'Signups not allowed
+  // for otp', or 400) for one without. Both become {ok:true}, so the screen shows the same neutral 'if an account
+  // exists' message either way (no enumeration). Only 429, a 5xx or a network failure read differently. redirect_to
+  // is the board itself, the allow-listed origin. Flag off: no request at all.
+  async function requestMagicLink(emailAddr) {
+    if (!magicLinkEnabled()) return { error: 'not_enabled' };
+    if (!configured()) return { error: 'not_configured' };
+    var addr = String(emailAddr == null ? '' : emailAddr).trim();
+    if (!addr) return { error: 'email_needed' };
+    var redirectTo = location.origin + '/';
+    try {
+      var res = await fetch(CFG.url + '/auth/v1/otp?redirect_to=' + encodeURIComponent(redirectTo), {
+        method: 'POST',
+        headers: { 'apikey': CFG.anon, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: addr, create_user: false }),
+      });
+      if (res.ok) return { ok: true };
+      if (res.status === 429) return { error: 'rate_limited' };
+      // an unknown address (400/422) reads exactly like a known one: the neutral 'if an account exists' answer
+      if (res.status === 400 || res.status === 422) return { ok: true };
+      return { error: 'failed' };
+    } catch (e) {
+      return { error: 'network' };
+    }
+  }
+
+  // The tokens a magic link brought back in the address (#access_token=...&type=magiclink), or null. Any other
+  // type (recovery stays with /reset-password/) and any hash without an access token is not ours.
+  function _linkFragment() {
+    try {
+      var h = String((location && location.hash) || '');
+      if (h.charAt(0) === '#') h = h.slice(1);
+      if (!h) return null;
+      var q = new URLSearchParams(h);
+      // An expired or already-used link comes back as GoTrue's error fragment (#error=access_denied&error_code=
+      // otp_expired&error_description=...) with no token. Taken only while the flag is on, only on the board's own
+      // page (the link's redirect_to is the origin's '/') and only with both GoTrue keys, so no other page's hash is
+      // touched; its description is never read or shown.
+      if (!q.get('access_token') && q.get('error') && q.get('error_code') && magicLinkEnabled() && _onBoardRoot())
+        return { error: 'link_expired' };
+      if (q.get('type') !== 'magiclink' || !q.get('access_token')) return null;
+      return { access_token: q.get('access_token'), refresh_token: q.get('refresh_token') || '',
+               expires_in: parseInt(q.get('expires_in') || '3600', 10) || 3600 };
+    } catch (e) { return null; }
+  }
+  function _onBoardRoot() {
+    try { var p = String((location && location.pathname) || ''); return p === '/' || p === '/index.html'; }
+    catch (e) { return false; }
+  }
+  function _stripHash() {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  }
+
+  // Run once at load. A magic-link answer becomes the session the same way a password sign-in does: an account
+  // with a verified authenticator factor first passes the same two-step check (nothing is stored before the code
+  // is verified), otherwise the tokens are stored through _storeSession. The tokens leave the address bar at once,
+  // and are not taken at all while the flag is off. Answers {consumed:false} when there was nothing to take.
+  async function consumeLinkSession(opts) {
+    var frag = _linkFragment();
+    if (!frag) return { consumed: false };
+    _stripHash();
+    if (frag.error) return { consumed: false, error: frag.error };
+    if (!magicLinkEnabled()) return { consumed: false, error: 'not_enabled' };
+    if (!configured()) return { consumed: false, error: 'not_configured' };
+    var who;
+    try { who = await _gotrue('GET', '/auth/v1/user', frag.access_token); }
+    catch (e) { return { consumed: false, error: 'network' }; }
+    if (!who.ok || !who.data.id) return { consumed: false, error: 'link_expired' };
+    var user = who.data;
+    var addr = String(user.email || '');
+    var first = { access_token: frag.access_token, refresh_token: frag.refresh_token,
+                  expires_in: frag.expires_in, user: user };
+    var totp = _verifiedTotp(user);
+    var out;
+    if (totp.length) {
+      var ask = (opts && typeof opts.askCode === 'function') ? opts.askCode : _askCodeModal;
+      out = await _totpStep(first, addr, totp[0], ask);
+    } else {
+      _storeSession(first, addr);
+      out = { user: user, access_token: first.access_token };
+    }
+    if (out && out.error) return { consumed: false, error: out.error };
+    try { window.dispatchEvent(new CustomEvent('fl:auth-linked')); } catch (e) {}
+    return { consumed: true };
+  }
+
+  // On the board's sign-in card: an "Email me a sign-in link" button right after "Forgot password?", using the same
+  // email field and message line. Nothing is added while the flag is off. Answers whether a button was added.
+  function mountMagicLink(gateEl) {
+    try {
+      if (!magicLinkEnabled() || !gateEl || !gateEl.querySelector) return false;
+      var forgot = gateEl.querySelector('#gate-forgot');
+      if (!forgot || !forgot.parentNode || gateEl.querySelector('#gate-magic')) return false;
+      var btn = document.createElement('button');
+      btn.className = 'gate-link';
+      btn.type = 'button';
+      btn.id = 'gate-magic';
+      btn.style.marginTop = '4px';
+      btn.textContent = 'Email me a sign-in link';
+      forgot.parentNode.insertBefore(btn, forgot.nextSibling);
+      btn.addEventListener('click', async function () {
+        var emailEl = gateEl.querySelector('#gate-email');
+        var err = gateEl.querySelector('#gate-err');
+        var addr = String((emailEl && emailEl.value) || '').trim();
+        if (!err) return;
+        err.style.display = 'block';
+        if (!addr) {
+          err.style.color = 'var(--mut)';
+          err.textContent = 'Enter your email above first — we’ll send a sign-in link there.';
+          try { emailEl.focus(); } catch (e) {}
+          return;
+        }
+        btn.disabled = true; var label = btn.textContent; btn.textContent = 'Sending…';
+        var res = await requestMagicLink(addr);
+        btn.disabled = false; btn.textContent = label;
+        if (res && res.ok) {
+          err.style.color = 'var(--mut)';
+          err.textContent = 'If an account exists for ' + addr + ', a sign-in link is on its way. Check your email ' +
+            '(and spam). The link works once. If it doesn’t arrive in a few minutes, contact your administrator.';
+        } else if (res && res.error === 'rate_limited') {
+          err.style.color = 'var(--red)';
+          err.textContent = 'Too many requests — wait a minute and try again.';
+        } else {
+          err.style.color = 'var(--red)';
+          err.textContent = 'Couldn’t send a sign-in link just now. Try again in a moment.';
+        }
+      });
+      return true;
+    } catch (e) { return false; }
   }
 
   // A deliberate sign-out is not an ended session: it leaves no "ended" note behind.
@@ -466,7 +607,13 @@
     mountReportButton: function () { _mountReportButton(); },   // callable after in-window login
     changePassword: changePassword, signOutAll: signOutAll, aal: aal, openSecurity: openSecurity,
     mfa: { listFactors: listFactors, enroll: enroll, verifyEnroll: verifyEnroll, unenroll: unenroll },
+    // W5-08: magic-link sign-in, OFF unless window.FL_MAGIC_LINK_ENABLED === true (set nowhere)
+    magicLinkEnabled: magicLinkEnabled, requestMagicLink: requestMagicLink,
+    consumeLinkSession: consumeLinkSession, mountMagicLink: mountMagicLink,
+    linkSession: null,     // the load-time consumeLinkSession() promise (set below)
   };
+  // Once, at load: take a magic-link answer out of the address (a no-op without one).
+  try { window.flAuth.linkSession = consumeLinkSession(); } catch (e) {}
 
   // ── the default two-step code prompt (W3-11) ──
   // signIn asks for the authenticator code through opts.askCode when a caller gives one. Every existing caller (the

@@ -25,6 +25,10 @@
   .wi-photo img{width:100%;height:60px;object-fit:cover;border-radius:4px;display:block;background:var(--surf)}
   .wi-photo .btn{padding:2px 8px;font-size:10px;margin-top:4px}
   .wi-summary{font-size:12px;color:var(--mut);margin-bottom:10px}
+  .wi-feed-opts{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px}
+  .wi-feed-opts label{display:flex;align-items:center;gap:6px}
+  .wi-feed-link{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .wi-feed-link input{flex:1;min-width:200px}
   @media(max-width:560px){ .fgrid{grid-template-columns:1fr} }
 </style>
 </head>
@@ -69,7 +73,7 @@
       <div class="wi-field full"><label for="wi-status">Status</label>
         <select id="wi-status">
           <option value="draft">Draft</option>
-          <option value="published">Published (in FL only)</option>
+          <option value="published">Published</option>
           <option value="archived">Archived</option>
         </select>
         <div class="wi-hint" id="wi-status-hint"></div></div>
@@ -95,6 +99,12 @@
     <div class="wire-note" id="wi-syn-note"></div>
   </div>
 
+  <div class="card" id="wi-feed-card" style="display:none">
+    <div class="section-label">PUBLIC LISTINGS FEED</div>
+    <div class="small" id="wi-feed-body"></div>
+    <div class="wi-msg" id="wi-feed-msg"></div>
+  </div>
+
   <div class="card">
     <div class="section-label">SOCIAL PROFILE LINKS</div>
     <div class="fgrid" id="wi-profile"></div>
@@ -102,23 +112,28 @@
       <button class="btn" type="button" data-act="profile-save">Save links</button>
     </div>
     <div class="wi-msg" id="wi-profile-msg"></div>
-    <div class="wire-note">Saved to your account. Your public website does not show these yet: putting them on the site waits on website publishing, which is not built.</div>
+    <div class="wire-note">Saved to your account. Your public website does not show these yet: the public listings feed carries your published listings only, not these links.</div>
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261211a"></script>
-<script src="../../../shared/fl-api.js?v=20261211a"></script>
-<script src="../../../shared/fl-state.js?v=20261211a"></script>
+<script src="../../../shared/fl-auth.js?v=20261212d"></script>
+<script src="../../../shared/fl-api.js?v=20261212d"></script>
+<script src="../../../shared/fl-state.js?v=20261212d"></script>
 <script>
 /* Website & IT — listings on /api/listings (W2-29). Everything the page shows comes from the API or from what
-   the person typed; nothing is made up. Marking a listing Published changes the record in FL only. */
+   the person typed; nothing is made up. Marking a listing Published changes the record in FL; it is shown outside FL
+   only on the owner's public feed link (W5-10), and the words follow GET /api/listings/meta's publish block. */
 (function () {
   'use strict';
   var STATUSES = ['draft', 'published', 'archived'];
   var STATUS_LABEL = { draft: 'Draft', published: 'Published in FL', archived: 'Archived' };
   var GROUP_LABEL = { draft: 'DRAFTS', published: 'PUBLISHED (IN FL ONLY)', archived: 'ARCHIVED' };
+  // W5-10: while the public feed is live (switch on AND an active link) published listings are served on it
+  var STATUS_LABEL_FEED = { draft: 'Draft', published: 'Published', archived: 'Archived' };
+  var GROUP_LABEL_FEED = { draft: 'DRAFTS', published: 'PUBLISHED (ON YOUR PUBLIC FEED)', archived: 'ARCHIVED' };
   var STATUS_TAG = { draft: 'b-yellow', published: 'b-green', archived: 'b-gray' };
   var PUBLISH_NOTE = 'Published marks the listing in FL only. Nothing is posted to your website or any outside site yet.';
+  var PUBLISH_FEED_NOTE = 'Published listings appear on your public listings feed. Nothing is posted to any other site.';
   var SYN_NOTE = 'Not connected. Posting listings to outside sites is not built, so nothing is sent anywhere.';
   var UNIT_NOTE = 'Linking a listing to a unit needs a database update that has not been applied yet. Use the unit label for now.';
   var CHANNELS = ['Zillow', 'Apartments.com', 'Facebook', 'Instagram', 'X'];
@@ -291,7 +306,7 @@
     var id = esc(r.id), acts = [];
     acts.push('<button class="btn" type="button" data-act="edit" data-id="' + id + '">Edit</button>');
     if (r.status === 'draft') {
-      acts.push('<button class="btn" type="button" data-act="status" data-status="published" data-id="' + id + '">Mark published in FL</button>');
+      acts.push('<button class="btn" type="button" data-act="status" data-status="published" data-id="' + id + '">' + (publishLive() ? 'Mark published' : 'Mark published in FL') + '</button>');
       acts.push('<button class="btn" type="button" data-act="status" data-status="archived" data-id="' + id + '">Archive</button>');
     } else if (r.status === 'published') {
       acts.push('<button class="btn" type="button" data-act="status" data-status="draft" data-id="' + id + '">Back to draft</button>');
@@ -302,21 +317,54 @@
     var confirming = S.confirmDel === String(r.id);
     acts.push('<button class="btn" type="button" data-act="del" data-id="' + id + '">' + (confirming ? 'Click again to delete for good' : 'Delete') + '</button>');
     return '<div class="wi-row" data-row="' + id + '">'
-      + '<div class="wi-row-head"><b>' + esc(r.headline) + '</b> <span class="tag ' + STATUS_TAG[r.status] + '">' + esc(STATUS_LABEL[r.status]) + '</span></div>'
+      + '<div class="wi-row-head"><b>' + esc(r.headline) + '</b> <span class="tag ' + STATUS_TAG[r.status] + '">' + esc(statusLabel(r.status)) + '</span></div>'
       + '<div class="small muted">' + bits.join(' · ') + '</div>'
       + '<div class="wi-acts">' + acts.join('') + '</div></div>';
+  }
+
+  // Is the public feed live for this account? The server's meta answer decides (publish.external); when meta could
+  // not be read, the feed panel's own read stands in (switch on and an active link).
+  function feedLiveFromPanel() {
+    var d = F.data;
+    if (!(F.view === 'ready' && d && d.installed !== false && d.switch_on === true)) return false;
+    return (Array.isArray(d.feeds) ? d.feeds : []).some(function (f) { return f && f.active === true; });
+  }
+  function publishLive() {
+    var p = S.meta && S.meta.publish;
+    if (p && typeof p.external === 'boolean') return p.external;
+    return feedLiveFromPanel();
+  }
+  function publishNote() {
+    var live = publishLive(), p = S.meta && S.meta.publish;
+    var n = p && typeof p.external === 'boolean' && typeof p.note === 'string' ? p.note : '';
+    return n || (live ? PUBLISH_FEED_NOTE : PUBLISH_NOTE);
+  }
+  function statusLabel(st) { return (publishLive() ? STATUS_LABEL_FEED : STATUS_LABEL)[st]; }
+  // After the feed link is made or turned off, ask the server again what publishing means now and redraw the words;
+  // if it cannot be asked, the feed panel's fresh read decides.
+  function refreshPublish() {
+    return Listings.meta().then(function (mr) {
+      if (mr && mr.ok && mr.data) S.meta = mr.data;
+      else if (S.meta) S.meta.publish = { external: feedLiveFromPanel(), note: '' };
+      redrawPublish();
+    }, function () { redrawPublish(); });
+  }
+  function redrawPublish() {
+    if ($('wi-status-hint')) $('wi-status-hint').textContent = publishNote();
+    if (S.loaded) renderList();
   }
 
   function renderList() {
     var g = groupByStatus(S.listings);
     var total = g.draft.length + g.published.length + g.archived.length;
-    var html = '<div class="wi-summary">' + g.published.length + ' published in FL · ' + g.draft.length + ' draft'
+    var live = publishLive();
+    var html = '<div class="wi-summary">' + g.published.length + (live ? ' published' : ' published in FL') + ' · ' + g.draft.length + ' draft'
       + (g.draft.length === 1 ? '' : 's') + ' · ' + g.archived.length + ' archived</div>';
     if (!total) {
       html += '<div class="small muted" id="wi-empty">No listings yet. Use the form below to add the first one.</div>';
     } else {
       STATUSES.forEach(function (st) {
-        html += '<div class="wi-group" data-group="' + st + '"><div class="section-label">' + GROUP_LABEL[st] + ' (' + g[st].length + ')</div>'
+        html += '<div class="wi-group" data-group="' + st + '"><div class="section-label">' + (live ? GROUP_LABEL_FEED : GROUP_LABEL)[st] + ' (' + g[st].length + ')</div>'
           + (g[st].length ? g[st].map(rowHtml).join('') : '<div class="small dim">None.</div>') + '</div>';
       });
     }
@@ -410,7 +458,7 @@
     $('wi-date').value = (row && row.available_date) ? String(row.available_date).slice(0, 10) : '';
     $('wi-status').value = (row && row.status) || 'draft';
     $('wi-notes').value = (row && row.notes) || '';
-    $('wi-status-hint').textContent = (S.meta && S.meta.publish && S.meta.publish.note) || PUBLISH_NOTE;
+    $('wi-status-hint').textContent = publishNote();
     setMsg('wi-form-msg', '');
     renderPhotos();
     $('wi-form-card').style.display = 'block';
@@ -463,7 +511,7 @@
       btn.disabled = false;
       if (!(r && r.ok)) { setMsg('wi-form-msg', '<span class="wi-err">Not saved.</span> ' + esc(errorText(r))); return false; }
       var row = r.data || {};
-      var said = row.status === 'published' ? ' ' + esc(PUBLISH_NOTE) : '';
+      var said = row.status === 'published' ? ' ' + esc(publishNote()) : '';
       return reload().then(function () {
         fillForm(null);
         setMsg('wi-msg', '<span class="wi-ok">Saved “' + esc(row.headline) + '”.</span>' + said);
@@ -476,7 +524,8 @@
     setMsg('wi-msg', 'Saving…');
     return Listings.update(id, { status: status }).then(function (r) {
       if (!(r && r.ok)) { setMsg('wi-msg', '<span class="wi-err">Not changed.</span> ' + esc(errorText(r))); return false; }
-      var words = status === 'published' ? 'Marked published in FL. Nothing was posted to any website or outside site.'
+      var words = status === 'published'
+        ? (publishLive() ? 'Marked published. ' + publishNote() : 'Marked published in FL. Nothing was posted to any website or outside site.')
         : status === 'archived' ? 'Archived.' : 'Moved back to draft.';
       return reload().then(function () { setMsg('wi-msg', '<span class="wi-ok">' + esc(words) + '</span>'); return true; });
     });
@@ -554,6 +603,140 @@
     });
   }
 
+  // ── public listings feed (W5-10): GET / POST / DELETE /api/website/feed ──
+  // A private, read-only link to the published listings. The server serves it only while website publishing is
+  // turned on; rent and street address stay hidden unless the owner ticks them. The link is shown ONCE, right
+  // after it is made: it lives in this closure for one draw and is never put in S, localStorage or FLState.
+  var FEED_OFF = 'Website publishing is not turned on yet. Only the owner can turn it on.';
+  var FEED_NOT_OWNER = 'Only the account owner can manage the public feed.';
+  var FEED_UPDATE = 'This part needs a database update that has not been applied yet.';
+  var FEED_SHARE = 'Anyone with this link can see your published listings.';
+  var Feed = {
+    status: function () { return api('GET', '/api/website/feed'); },
+    create: function (b) { return api('POST', '/api/website/feed', b); },
+    revoke: function () { return api('DELETE', '/api/website/feed'); }
+  };
+  var F = { view: 'hidden', data: null, problem: '' };
+  var feedLink = null;
+
+  function feedDate(v) {
+    var d = v ? new Date(v) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'an unknown date';
+  }
+  function feedProblem(r) {
+    var st = r ? r.status : 0;
+    if (st === 403) return FEED_NOT_OWNER;
+    if (st === 404) return 'This part needs a server update that has not been made yet.';
+    if (st === 0) return 'No answer from the server. Check your connection and try again.';
+    return 'The public feed could not be read just now (error ' + st + '). Try again in a minute.';
+  }
+  function renderFeed() {
+    var card = $('wi-feed-card'), box = $('wi-feed-body');
+    if (!card || !box) return;
+    if (F.view === 'hidden') { card.style.display = 'none'; box.innerHTML = ''; feedLink = null; return; }
+    card.style.display = '';
+    var html;
+    if (F.view === 'notowner') html = esc(FEED_NOT_OWNER);
+    else if (F.view === 'loading') html = 'Checking the public feed…';
+    else if (F.view === 'problem') html = '<span class="wi-err">' + esc(F.problem) + '</span>';
+    else {
+      var d = F.data || {};
+      if (d.installed === false) html = esc(FEED_UPDATE);
+      else {
+        var on = d.switch_on === true, live = null;
+        (Array.isArray(d.feeds) ? d.feeds : []).forEach(function (f) { if (!live && f && f.active === true) live = f; });
+        html = on
+          ? '<div>A private link that shows your published listings to anyone you give it to, for example your own website. Nothing is posted to any other site.</div>'
+          : '<div>' + esc(FEED_OFF) + '</div>';
+        html += live
+          ? '<div class="wi-hint">A link is on since ' + esc(feedDate(live.created_at)) + '. Asking rent: '
+            + (live.show_rent === true ? 'shown' : 'hidden') + '. Street address: ' + (live.show_address === true ? 'shown' : 'hidden') + '.</div>'
+          : '<div class="wi-hint">No link is on.</div>';
+        if (on) {
+          html += '<div class="wi-feed-opts"><label><input type="checkbox" id="wi-feed-rent"> Show asking rent</label>'
+            + '<label><input type="checkbox" id="wi-feed-address"> Show street address</label></div>';
+        }
+        html += '<div class="wi-acts"><button class="btn" type="button" data-act="feed-create" id="wi-feed-create"' + (on ? '' : ' disabled') + '>'
+          + (live ? 'Create a new link' : 'Create link') + '</button>'
+          + (live ? '<button class="btn" type="button" data-act="feed-revoke" id="wi-feed-revoke">Turn off link</button>' : '') + '</div>';
+        if (on && live) html += '<div class="wi-hint">Creating a new link turns the old one off.</div>';
+        if (feedLink) {
+          html += '<div class="wi-feed-link"><input id="wi-feed-link" readonly value="' + esc(feedLink) + '" aria-label="Public feed link">'
+            + '<button class="btn" type="button" data-act="feed-copy">Copy</button></div>'
+            + '<div class="wi-hint"><b>' + esc(FEED_SHARE) + '</b> Copy this link now: it is shown once.</div>';
+        }
+      }
+    }
+    box.innerHTML = html;
+    feedLink = null;     // shown once: the next draw no longer has it
+  }
+  function loadFeed() {
+    if (!authed()) { F.view = 'hidden'; renderFeed(); return Promise.resolve(); }
+    // who may manage the feed is the server's answer (403 = not the owner), never GET /api/me's role
+    F.view = 'loading'; renderFeed();
+    return Feed.status().then(function (r) {
+      if (r && r.ok && r.data) { F.view = 'ready'; F.data = r.data; }
+      else if (r && r.status === 403) { F.view = 'notowner'; }
+      else { F.view = 'problem'; F.problem = feedProblem(r); }
+      renderFeed();
+    });
+  }
+  function feedErr(r) {
+    var d = r && r.data && typeof r.data.detail === 'string' ? r.data.detail : '';
+    if (r && r.status === 503) return d || FEED_OFF;
+    if (r && r.status === 409) return 'Another link was being made at the same moment. Check the feed again.';
+    return feedProblem(r);
+  }
+  function createFeed() {
+    var rent = $('wi-feed-rent'), addr = $('wi-feed-address');
+    var body = { show_rent: !!(rent && rent.checked), show_address: !!(addr && addr.checked) };
+    setMsg('wi-feed-msg', 'Creating the link…');
+    return Feed.create(body).then(function (r) {
+      if (!(r && r.ok && r.data && typeof r.data.url === 'string')) {
+        setMsg('wi-feed-msg', '<span class="wi-err">No link was made.</span> ' + esc(feedErr(r)));
+        return false;
+      }
+      var link = r.data.url;
+      return loadFeed().then(refreshPublish).then(function () {
+        feedLink = link; renderFeed();
+        setMsg('wi-feed-msg', '<span class="wi-ok">Link created.</span>');
+        return true;
+      });
+    });
+  }
+  function revokeFeed() {
+    setMsg('wi-feed-msg', 'Turning the link off…');
+    return Feed.revoke().then(function (r) {
+      if (r && r.status === 404) {
+        // the Turn off button is drawn only after the feed route answered, so a 404 here is the server's
+        // "no link to turn off" (turned off in another tab or session), never a missing route
+        var d = r.data && typeof r.data.detail === 'string' && r.data.detail ? r.data.detail : 'No link is on.';
+        return loadFeed().then(refreshPublish).then(function () {
+          setMsg('wi-feed-msg', '<span class="wi-ok">The link was already off.</span> ' + esc(d));
+          return false;
+        });
+      }
+      if (!(r && r.ok)) { setMsg('wi-feed-msg', '<span class="wi-err">The link is still on.</span> ' + esc(feedErr(r))); return false; }
+      return loadFeed().then(refreshPublish).then(function () {
+        setMsg('wi-feed-msg', '<span class="wi-ok">The link is off. Anyone who had it can no longer see your listings.</span>');
+        return true;
+      });
+    });
+  }
+  function copyFeed() {
+    var el = $('wi-feed-link');
+    if (!el) return;
+    var v = el.value;
+    var nav = window.navigator;
+    if (nav && nav.clipboard && nav.clipboard.writeText) {
+      nav.clipboard.writeText(v).then(function () { setMsg('wi-feed-msg', '<span class="wi-ok">Link copied.</span>'); },
+        function () { setMsg('wi-feed-msg', 'Select the link and copy it by hand.'); });
+    } else {
+      try { el.select(); } catch (e) {}
+      setMsg('wi-feed-msg', 'Select the link and copy it by hand.');
+    }
+  }
+
   // ── wiring ──
   function flOpen(id) {
     try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, '*'); } catch (e) {}
@@ -572,6 +755,9 @@
     if (act === 'save') { save(); return; }
     if (act === 'photo-del') { S.photos.splice(Number(el.getAttribute('data-idx')), 1); renderPhotos(); return; }
     if (act === 'profile-save') { saveProfile(); return; }
+    if (act === 'feed-create') { if (!el.disabled) createFeed(); return; }
+    if (act === 'feed-revoke') { revokeFeed(); return; }
+    if (act === 'feed-copy') { copyFeed(); return; }
     if (act === 'open') { flOpen(el.getAttribute('data-layer')); }
   }
   function bind() {
@@ -599,6 +785,7 @@
       S.meta = (mr && mr.ok && mr.data) ? mr.data : null;
       S.role = (meR && meR.ok && meR.data && meR.data.role) || '';
       renderSyndication();
+      S.feedReady = loadFeed();
       return reload().then(function (ok) {
         if (!ok) return;
         S.loaded = true;
@@ -611,11 +798,12 @@
 
   window.FLWebsiteIt = { S: S, boot: boot, groupByStatus: groupByStatus, rentText: rentText, normalizeUrl: normalizeUrl,
     buildPayload: buildPayload, errorText: errorText, esc: esc, save: save, setStatus: setStatus, del: del,
-    fillForm: fillForm, saveProfile: saveProfile, uploadPhotos: uploadPhotos, PUBLISH_NOTE: PUBLISH_NOTE };
+    fillForm: fillForm, saveProfile: saveProfile, uploadPhotos: uploadPhotos, PUBLISH_NOTE: PUBLISH_NOTE,
+    loadFeed: loadFeed, createFeed: createFeed, revokeFeed: revokeFeed };
   window.FLWebsiteIt.ready = boot();
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261211a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
 <script>FLSettings.mount({tileId:'website-it'});</script>
 </body>
 </html>

@@ -217,6 +217,28 @@
     return { patch: patch, errors: errors };
   }
 
+  // The details object to send, re-based on the job as the server holds it NOW (RB-1). `orig` is the
+  // copy the drawer was drawn from, `sent` what buildPatch made of it, `fresh` the job's details just
+  // read back. Only the keys this edit changed are taken from `sent`; every other key (the server's
+  // send history, its counter and its unclear marks among them) comes from `fresh`, so a Save never
+  // writes back an old copy of what the server recorded since the drawer opened.
+  function rebaseDetails(orig, sent, fresh) {
+    var o = (orig && typeof orig === 'object') ? orig : {};
+    var s = (sent && typeof sent === 'object') ? sent : {};
+    var f = (fresh && typeof fresh === 'object' && !Array.isArray(fresh)) ? fresh : {};
+    var out = {};
+    Object.keys(f).forEach(function (k) { out[k] = f[k]; });
+    var keys = {};
+    Object.keys(o).forEach(function (k) { keys[k] = 1; });
+    Object.keys(s).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var inS = Object.prototype.hasOwnProperty.call(s, k), inO = Object.prototype.hasOwnProperty.call(o, k);
+      if (inS === inO && JSON.stringify(s[k]) === JSON.stringify(o[k])) return;   // not this edit's key
+      if (inS) out[k] = s[k]; else delete out[k];
+    });
+    return out;
+  }
+
   // A finished job's bill. The bill is a record of money owed; nothing is paid from here.
   function billDraft(w) {
     w = w || {};
@@ -322,7 +344,7 @@
   var api = {
     DEFAULT_KNOBS: DEFAULT_KNOBS, esc: esc, summaryOf: summaryOf, parseMoney: parseMoney,
     knobsOf: knobsOf, ymd: ymd, startOf: startOf, isOpen: isOpen, flags: flags, kpis: kpis,
-    buildCreate: buildCreate, buildPatch: buildPatch, billDraft: billDraft, buildBill: buildBill,
+    buildCreate: buildCreate, buildPatch: buildPatch, rebaseDetails: rebaseDetails, billDraft: billDraft, buildBill: buildBill,
     docsView: docsView, errText: errText, vendorName: vendorName, vendorPapers: vendorPapers,
     findById: findById
   };

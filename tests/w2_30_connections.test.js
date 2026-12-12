@@ -87,6 +87,18 @@ const OKS = (d) => ({ ok: true, status: 200, data: d });
   ok(/Checked with the server just now/.test(tx), 'the state line says it was checked');
   ok(/Iris/.test(tx) && !/Linc|Bell|Nadia/.test(src), 'Iris is named; the earlier names are gone');
 
+  // RC-3 / ruling A-3: the server refuses every bank action outside sandbox, so a production env is refused, not "on"
+  {
+    const rt = loadTile(TILE, MARK, { me: OWNER_ME, respond: responder(OKS(ownerStatus({ plaid: { available: true, visible: true, env: 'production',
+      items: [{ id: 'p-1', institution_name: 'Rivergate Credit Union', accounts: 3, needs_review: 0 }], needs_review: 0 } }))) });
+    await settle();
+    const rtx = text(rt.doc);
+    ok(/Live bank links are not turned on: the server refuses every bank action outside test mode/.test(rtx), 'a production Plaid env says live links are refused');
+    ok(!/The bank link is in test mode/.test(rtx), 'and not the test-mode line');
+    const bankState = Array.from(rt.doc.querySelectorAll('.cst')).filter((e) => /1 bank connected/.test(e.textContent))[0];
+    ok(!!bankState && /\boff\b/.test(bankState.getAttribute('class')) && !/\bon\b/.test(bankState.getAttribute('class')), 'the bank card state is drawn as off, not on (' + (bankState && bankState.getAttribute('class')) + ')');
+  }
+
   // opening another tile posts to this site only
   t.doc.querySelector('[data-open="accounts-banking"]').click();
   const post = t.posts.filter((p) => p.msg && p.msg.type === 'tcc:open-layer').pop();
