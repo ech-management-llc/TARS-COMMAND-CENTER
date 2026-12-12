@@ -127,7 +127,10 @@ const HOST_NAMES = ['Supabase', 'Fly.io', 'GitHub', 'Google Workspace', 'Passwor
 
   t = loadTile(TILE, MARK, { me: GENESIS_ME, respond: responder(OKS(genesisStatus({ stripe_mode: 'live', plaid_env: 'production', anthropic_key_set: false }))) });
   await settle();
-  ok(/live mode/.test(rowText(t.doc, 'Stripe')) && /real bank accounts/.test(rowText(t.doc, 'Bank platform')), 'live Stripe and production Plaid read as such');
+  // RC-3 / ruling A-3: the server refuses every Plaid call outside sandbox, so production is refused, never "real bank accounts"
+  ok(/live mode/.test(rowText(t.doc, 'Stripe')), 'live Stripe reads as such');
+  ok(/refused: live bank links are not turned on/.test(rowText(t.doc, 'Bank platform')) && !/real bank accounts/.test(rowText(t.doc, 'Bank platform')), 'production Plaid reads as refused, not live: ' + rowText(t.doc, 'Bank platform'));
+  eq(rowIcon(t.doc, 'Bank platform'), '⛔', 'and is not shown as working');
   ok(/no key on the server/.test(rowText(t.doc, 'Anthropic')), 'a missing AI key reads not connected');
 
   // ── 2 ──
@@ -158,7 +161,9 @@ const HOST_NAMES = ['Supabase', 'Fly.io', 'GitHub', 'Google Workspace', 'Passwor
     plaid: { available: true, visible: true, env: 'production', items: [{ institution_name: 'Example Bank', accounts: 1, needs_review: 0 }] },
     text_tars: { available: true, entitled: true, configured: false } }))) });
   await settle();
-  eq(rowIcon(t.doc, 'Your bank'), '✅', 'a production bank link is connected');
+  // RC-3 / ruling A-3: a production env is refused by the server, so the link does not update: not connected
+  eq(rowIcon(t.doc, 'Your bank'), '⛔', 'a production bank link (refused by the server) is not shown as connected');
+  ok(/refused: live bank links are not turned on/.test(rowText(t.doc, 'Your bank')), 'and says why: ' + rowText(t.doc, 'Your bank'));
   ok(/not set up yet/.test(rowText(t.doc, 'Text-TARS')) && rowIcon(t.doc, 'Text-TARS') === '🟡', 'Text-TARS on plan, not set up: partial');
 
   t = loadTile(TILE, MARK, { me: OWNER_ME, respond: responder(OKS(tenantStatus({

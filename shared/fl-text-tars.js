@@ -10,6 +10,8 @@
      Steps 1 and 2 ask the server through flApi.callX (W2-30), so a full list (409), a refusal
      (403) and a server that does not answer each get their own plain words, and a registered
      phone is shown by its last four digits only, the way the Connections screen shows it.
+   - W5-05: under the wizard, the owner's "Outbound texts" (GET /api/sms/outbox/status, drafts, Send,
+     Cancel, the read-only STOP list). Hidden on 403/404; switched off -> the plain off line.
    - Honest fallbacks: signed out -> prompt sign-in; an endpoint returning null ->
      plain "not available / sign in" — never a fabricated subscription/seat state.
    Mount: FLTextTars.mount(elementOrId).
@@ -147,6 +149,20 @@
       + '</ul></div>'
       + '<button type="button" class="echip on" id="tt-enable">Enable Text-TARS</button>'
       + '<div class="su-dim" id="tt-enable-msg"></div>';
+    // W5-INT: buying is the account owner's (the server refuses anyone else). The SERVER's role answer
+    // (flMe.read -> GET /api/me) decides; never a role saved in the browser. Only a definite non-owner
+    // answer hides the button; an unreadable answer keeps it (the click asks nothing while switched off).
+    if (window.flMe && typeof window.flMe.read === 'function') {
+      Promise.resolve().then(function () { return window.flMe.read(); }).then(function (r) {
+        var role = r && r.ok && r.data ? r.data.role : null;
+        if (typeof role === 'string' && role && role !== 'owner') {
+          var b = body.querySelector('#tt-enable');
+          if (b && b.parentNode) b.parentNode.removeChild(b);
+          var m = body.querySelector('#tt-enable-msg');
+          if (m) m.textContent = 'Only the account owner can turn on Text-TARS.';
+        }
+      }, function () {});
+    }
     body.querySelector('#tt-enable').onclick = async function () {
       var msg = body.querySelector('#tt-enable-msg'); msg.textContent = 'Starting checkout…';
       if (window.FL_BILLING_LIVE !== true) {
@@ -169,9 +185,11 @@
       + '<li><b>Connect Twilio</b><div id="tt-tw"></div></li>'
       + '<li><b>Register team phones</b><div id="tt-nums"></div></li>'
       + '<li><b>Test</b><div id="tt-test"></div></li>'
-      + '</ol>';
+      + '</ol>'
+      + '<div id="tt-out" class="tt-out"></div>';
+    var outbox = renderOutbox(body.querySelector('#tt-out'));
     renderTwilio(body.querySelector('#tt-tw'));
-    renderNumbers(body.querySelector('#tt-nums'));
+    renderNumbers(body.querySelector('#tt-nums'), outbox.phones);
     renderTest(body.querySelector('#tt-test'));
   }
 
@@ -212,7 +230,7 @@
     };
   }
 
-  function renderNumbers(el) {
+  function renderNumbers(el, onList) {
     function say(t) { el.querySelector('#tt-nums-msg').textContent = t || ''; }
     // The list shows each phone by its last four digits; the full number never reaches the page.
     function refresh() {
@@ -220,6 +238,7 @@
         var box = el.querySelector('#tt-list');
         if (!r.ok) { box.innerHTML = '<div class="su-dim">' + esc(listProblem(r)) + '</div>'; return; }
         var list = Array.isArray(r.data) ? r.data : [];
+        if (typeof onList === 'function') onList(list);   // the Outbound texts picker uses the same list
         box.innerHTML = list.length
           ? list.map(function (n) {
               return '<div class="tt-num">' + esc(maskPhone(n && n.phone)) + ' <span class="su-dim">'
@@ -257,6 +276,207 @@
       await refresh();
     };
     refresh();
+  }
+
+  // ── W5-05: Outbound texts (the account owner's drafts, Send, Cancel, and who replied STOP) ──
+  // Every route is owner-only on the server (403 for anyone else: the section is then hidden). While the
+  // server switch sms_outbound_enabled is off a Send answers 503 sms_outbound_off and the text stays a
+  // draft: that is shown as the plain off line, never as an error. A text goes out only when the owner
+  // presses Send here; nothing on this page writes a "to" number (only the account's registered phones),
+  // and every phone is shown by its last four digits.
+  var OUT_MAX = 1400;
+  var OUT_OFF = 'Outbound texting is off. Texts you write stay drafts until the account owner turns it on.';
+  var OUT_REDIRECT = 'Proving run: every text goes to the test number.';
+  var OUT_NEEDS_UPDATE = 'Outbound texts need a database update that has not been applied yet.';
+  var OUT_OPTED_OUT = 'That phone has opted out of texts (it replied STOP). Only the texter can opt back in, by replying START.';
+  var OUT_WORDS = { draft: 'Draft', sending: 'Sending', sent: 'Sent', failed: 'Not sent',
+                    unknown: 'Not known whether it went out', cancelled: 'Cancelled' };
+  function errCode(r) {
+    var d = r && r.data && r.data.detail;
+    return d && typeof d === 'object' && typeof d.error === 'string' ? d.error : '';
+  }
+  function outDraftProblem(r) {
+    var c = errCode(r);
+    if (r.status === 409 && c === 'recipient_opted_out') return 'Not saved. ' + OUT_OPTED_OUT;
+    if (r.status === 404) return 'Not saved: that phone is no longer registered.';
+    if (r.status === 503) return 'Not saved. ' + OUT_NEEDS_UPDATE;
+    if (r.status === 422) return 'Not saved: that text was not accepted. Check it and try again.';
+    if (r.status === 403) return 'Not saved: only the account owner can write texts.';
+    if (r.status === 0) return 'No answer from the server, so the draft was not saved. Try again.';
+    return 'The draft could not be saved just now (error ' + r.status + ').';
+  }
+  function outSendProblem(r) {
+    var c = errCode(r);
+    // The route's own codes (sms_outbound_off, sms_outbox_unavailable, not_a_draft) and the sender's refusal codes,
+    // which the route passes through unchanged (sms_sender.REFUSALS: off, not_provisioned, opted_out, ...).
+    if (r.status === 503 && (c === 'sms_outbound_off' || c === 'off')) return OUT_OFF;
+    if (r.status === 503 && (c === 'sms_outbox_unavailable' || c === 'not_provisioned')) return OUT_NEEDS_UPDATE;
+    if (r.status === 503) return 'Nothing was sent: the server is not ready to send texts yet. The text stays a draft.';
+    if (r.status === 409 && c === 'not_a_draft') return 'That text is no longer a draft, so nothing was done.';
+    if (r.status === 409 && (c === 'opted_out' || c === 'recipient_opted_out')) return 'Nothing was sent. ' + OUT_OPTED_OUT;
+    if (r.status === 409 && c === 'no_telephony') return 'Nothing was sent: Twilio is not set up for this account yet. The text stays a draft.';
+    if (r.status === 409 && c === 'not_registered') return 'Nothing was sent: that phone is no longer registered.';
+    if (r.status === 409) return 'Nothing was sent. The text stays a draft.';
+    if (r.status === 429) return 'Too many texts just now, so nothing was sent. Wait a little and press Send again; the text stays a draft.';
+    if (r.status === 404) return 'That text was not found.';
+    if (r.status === 403) return 'Only the account owner can send texts.';
+    if (r.status === 0) return 'No answer from the server, so we cannot tell yet whether it went out. The list is read again; a text is never sent twice.';
+    return 'The text could not be sent just now (error ' + r.status + ').';
+  }
+  function outSent(d) {
+    d = d || {};
+    if (d.status === 'sent') return 'Sent' + (d.redirected ? ' (to the test number)' : '') + '.';
+    if (d.status === 'failed') return 'The text was not sent' + (d.error_code ? ' (code ' + String(d.error_code) + ')' : '') + '.';
+    if (d.status === 'unknown') return 'Twilio did not say whether it went out. It is not sent again.';
+    return 'Done.';
+  }
+  function outCancelProblem(r) {
+    var c = errCode(r);
+    if (r.status === 409 && c === 'not_a_draft') return 'That text is no longer a draft, so it was not cancelled.';
+    if (r.status === 503) return OUT_NEEDS_UPDATE;
+    if (r.status === 404) return 'That text was not found.';
+    if (r.status === 0) return 'No answer from the server, so the draft was not cancelled. Try again.';
+    return 'The draft could not be cancelled just now (error ' + r.status + ').';
+  }
+  function day(v) { var s = String(v == null ? '' : v); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; }
+
+  function renderOutbox(el) {
+    var phones = [], drawn = false;
+    function q(sel) { return el.querySelector(sel); }
+    function say(t) { var m = q('#tt-out-msg'); if (m) m.textContent = t || ''; }
+    function fillPicker() {
+      var sel = q('#tt-out-to'); if (!sel) return;
+      var active = phones.filter(function (n) { return n && n.id && n.active !== false; });
+      sel.innerHTML = active.length
+        ? active.map(function (n) {
+            return '<option value="' + esc(n.id) + '">' + esc(maskPhone(n.phone)) + (n.label ? ' · ' + esc(n.label) : '') + '</option>';
+          }).join('')
+        : '<option value="">No registered phone yet</option>';
+    }
+    function showOff() { var o = q('#tt-out-off'); if (o) { o.textContent = OUT_OFF; o.hidden = false; } }
+    function refreshList() {
+      return api('GET', '/api/sms/outbox?limit=25').then(function (r) {
+        var box = q('#tt-out-list'); if (!box) return;
+        if (!r.ok) {
+          box.innerHTML = '<div class="su-dim">' + esc(r.status === 503 ? OUT_NEEDS_UPDATE
+            : r.status === 0 ? 'No answer from the server, so the texts could not be loaded. Try again.'
+            : 'The texts could not be loaded just now (error ' + r.status + ').') + '</div>';
+          return;
+        }
+        var list = Array.isArray(r.data) ? r.data : [];
+        box.innerHTML = list.length
+          ? list.map(function (t) {
+              t = t || {};
+              var st = OUT_WORDS[t.status] || 'Status not known';
+              var draft = t.status === 'draft';
+              return '<div class="tt-out-row"><div><b>' + esc(st) + '</b> · ' + esc(maskPhone(t.to_phone))
+                + (day(t.sent_at || t.created_at) ? ' <span class="su-dim">' + esc(day(t.sent_at || t.created_at)) + '</span>' : '')
+                + (t.redirected ? ' <span class="su-dim">(went to the test number)</span>' : '') + '</div>'
+                + '<div class="su-dim">' + esc(t.body) + '</div>'
+                + (draft ? '<button type="button" class="echip on" data-out-send="' + esc(t.id) + '" data-out-to="'
+                    + esc(lastFour(t.to_phone)) + '">Send</button> <button type="button" class="echip" data-out-cancel="'
+                    + esc(t.id) + '">Cancel</button>' : '')
+                + '</div>';
+            }).join('')
+          : '<div class="su-dim">No texts written yet.</div>';
+        box.querySelectorAll('[data-out-send]').forEach(function (b) {
+          b.onclick = function () { return sendOne(b.getAttribute('data-out-send'), b.getAttribute('data-out-to')); };
+        });
+        box.querySelectorAll('[data-out-cancel]').forEach(function (b) {
+          b.onclick = function () { return cancelOne(b.getAttribute('data-out-cancel')); };
+        });
+      });
+    }
+    function refreshOptOuts() {
+      return api('GET', '/api/sms/opt-outs').then(function (r) {
+        var box = q('#tt-out-stops'); if (!box) return;
+        if (!r.ok) {
+          box.innerHTML = '<div class="su-dim">' + esc(r.status === 503 ? OUT_NEEDS_UPDATE
+            : r.status === 0 ? 'No answer from the server, so the opt-out list could not be loaded.'
+            : 'The opt-out list could not be loaded just now (error ' + r.status + ').') + '</div>';
+          return;
+        }
+        var list = (Array.isArray(r.data) ? r.data : []).filter(function (o) { return o && o.opted_out === true; });
+        box.innerHTML = list.length
+          ? list.map(function (o) {
+              return '<div class="tt-num">' + esc(maskPhone(o.phone)) + ' <span class="su-dim">replied STOP'
+                + (day(o.opted_out_at) ? ' on ' + esc(day(o.opted_out_at)) : '') + '</span></div>';
+            }).join('')
+          : '<div class="su-dim">No one has replied STOP.</div>';
+      });
+    }
+    async function sendOne(id, end) {
+      if (typeof window.confirm === 'function'
+          && !window.confirm('Send this text to the phone ending in ' + (end || '(hidden)') + '? A text cannot be called back.')) return;
+      say('Sending…');
+      var r = await api('POST', '/api/sms/outbox/' + encodeURIComponent(id) + '/send');
+      if (r.ok) say(outSent(r.data));
+      else {
+        say(outSendProblem(r));
+        if (r.status === 503 && (errCode(r) === 'sms_outbound_off' || errCode(r) === 'off')) showOff();
+      }
+      await refreshList();
+    }
+    async function cancelOne(id) {
+      say('Cancelling…');
+      var r = await api('POST', '/api/sms/outbox/' + encodeURIComponent(id) + '/cancel');
+      if (r.ok) say('Draft cancelled. Nothing was sent.');
+      else { say(outCancelProblem(r)); if (r.status !== 409) return; }
+      await refreshList();
+    }
+    function draw(s) {
+      drawn = true;
+      el.innerHTML = '<h4>Outbound texts</h4>'
+        + '<div class="tt-warn" id="tt-out-off"' + (s.outbound_enabled === true ? ' hidden' : '') + '>' + esc(OUT_OFF) + '</div>'
+        + (s.redirect_active === true ? '<div class="su-dim">' + esc(OUT_REDIRECT) + '</div>' : '')
+        + (s.telephony_configured === false ? '<div class="su-dim">Twilio is not set up yet (step 1), so a text cannot go out even when texting is on.</div>' : '')
+        + '<div class="tt-out-compose"><select class="setup-mini-in" id="tt-out-to"></select>'
+        + '<textarea class="setup-mini-in" id="tt-out-body" rows="3" placeholder="Your text"></textarea>'
+        + '<span class="su-dim" id="tt-out-count">0 / ' + OUT_MAX + '</span> '
+        + '<button type="button" class="echip" id="tt-out-save">Save as draft</button></div>'
+        + '<div class="su-dim">Nothing is sent until you press Send on a draft.</div>'
+        + '<div class="su-dim" id="tt-out-msg" role="status"></div>'
+        + '<div id="tt-out-list"></div>'
+        + '<h4>Phones that replied STOP</h4><div class="su-dim">Only the texter can opt back in, by replying START.</div>'
+        + '<div id="tt-out-stops"></div>';
+      fillPicker();
+      var ta = q('#tt-out-body'), cnt = q('#tt-out-count');
+      ta.oninput = function () { cnt.textContent = String(ta.value || '').length + ' / ' + OUT_MAX; };
+      q('#tt-out-save').onclick = async function () {
+        var to = String(q('#tt-out-to').value || ''), text = String(ta.value || '');
+        if (!to) { say('Register a phone first (step 2), then write the text.'); return; }
+        if (!text.trim()) { say('Write the text first.'); return; }
+        if (text.length > OUT_MAX) { say('That text is too long: ' + text.length + ' of ' + OUT_MAX + ' characters.'); return; }
+        say('Saving…');
+        var r = await api('POST', '/api/sms/outbox', { number_id: to, body: text, purpose: 'manual' });
+        if (!r.ok) { say(outDraftProblem(r)); return; }      // what was typed stays, to try again
+        ta.value = ''; cnt.textContent = '0 / ' + OUT_MAX;
+        say('Draft saved. Nothing is sent until you press Send.');
+        await refreshList();
+      };
+      refreshList();
+      refreshOptOuts();
+    }
+    el.hidden = true;
+    api('GET', '/api/sms/outbox/status').then(function (r) {
+      // 403: not the account owner (or not on the plan) — the section is not theirs. 404: the server
+      // predates outbound texts. Both: nothing is shown.
+      if (r.status === 403 || r.status === 404) { el.innerHTML = ''; el.hidden = true; return; }
+      el.hidden = false;
+      if (!r.ok) {
+        el.innerHTML = '<h4>Outbound texts</h4><div class="su-dim">' + esc(r.status === 0
+          ? 'No answer from the server, so outbound texts could not be checked. Try again.'
+          : 'Outbound texts could not be checked just now (error ' + r.status + ').') + '</div>';
+        return;
+      }
+      var s = (r.data && typeof r.data === 'object') ? r.data : {};
+      if (s.provisioned === false) {
+        el.innerHTML = '<h4>Outbound texts</h4><div class="su-dim">' + esc(OUT_NEEDS_UPDATE) + '</div>';
+        return;
+      }
+      draw(s);
+    });
+    return { phones: function (list) { phones = Array.isArray(list) ? list : []; if (drawn) fillPicker(); } };
   }
 
   function renderTest(el) {

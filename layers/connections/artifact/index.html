@@ -58,9 +58,9 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212a"></script>
-<script src="../../../shared/fl-api.js?v=20261212a"></script>
-<script src="../../../shared/fl-text-tars.js?v=20261212a"></script>
+<script src="../../../shared/fl-auth.js?v=20261212b"></script>
+<script src="../../../shared/fl-api.js?v=20261212b"></script>
+<script src="../../../shared/fl-text-tars.js?v=20261212b"></script>
 <script>
 /* Connections tile (W2-30). One read, GET /api/connections/status (W1-11), draws every section; the only
    writes are the person's own clicks: Google connect/disconnect and adding/removing an allow-listed phone,
@@ -268,13 +268,15 @@
 
   function bankCard(s){
     var pl = s.plaid, p = problem(pl), b;
+    // RC-3 / ruling A-3: the server refuses every bank action unless Plaid is in sandbox, so any other env is refused.
+    var refused = !!pl && typeof pl.env==='string' && pl.env!=='' && pl.env!=='sandbox';
     if(p) b = line(esc(PROBLEM[p]), 'dim');
     else if(!pl.visible) b = line('Bank connections are shown to the account owner.', 'dim');
     else {
       var items = Array.isArray(pl.items) ? pl.items : [];
       if(!items.length) b = state('off','No bank connected yet');
       else {
-        b = state(pl.env==='production' ? 'on' : 'part', items.length+' bank'+(items.length===1?'':'s')+' connected')
+        b = state(refused ? 'off' : 'part', items.length+' bank'+(items.length===1?'':'s')+' connected')
           + items.map(function(it){
               var n = num(it.accounts), r = num(it.needs_review);
               return '<div class="crow"><span class="lbl"><b>'+esc(it.institution_name||'Bank')+'</b>'
@@ -283,8 +285,9 @@
             }).join('');
         var nr = num(pl.needs_review);
         if(nr) b += line(nr+' account'+(nr===1?'':'s')+' will not count in any figure until you assign '+(nr===1?'it':'them')+' to a company.', 'small dim');
-        if(pl.env!=='production') b += line('The bank link is in test mode: these are not real bank accounts and no real money is shown.', 'small dim');
+        if(!refused) b += line('The bank link is in test mode: these are not real bank accounts and no real money is shown.', 'small dim');
       }
+      if(refused) b += line('Live bank links are not turned on: the server refuses every bank action outside test mode, so nothing can be linked or updated.', 'small dim');
     }
     return card('🏦 BANK LINKS', b + '<div>'+openBtn('accounts-banking','Open Accounts & Banking')+'</div>');
   }
@@ -556,8 +559,19 @@
     if(!(q && q.get('google'))){
       try{ if(window.parent && window.parent!==window) q = new URLSearchParams(window.parent.location.search||''); }catch(e){ q = null; }
     }
-    if(!(q && q.get('google'))) return;
-    PENDING.google = googleReturnText(q.get('google'), q.get('reason'));
+    if(q && q.get('google')){ PENDING.google = googleReturnText(q.get('google'), q.get('reason')); return; }
+    // The board root scrubs the query at start-up (app.js noticeGoogleReturn) and leaves the two slugs on its
+    // window instead: take them once, and only while fresh (an old return is never shown later).
+    try{
+      if(window.parent && window.parent!==window){
+        var R = window.parent.FL_GOOGLE_RETURN;
+        if(R && R.google){
+          try{ window.parent.FL_GOOGLE_RETURN = null; }catch(e){}
+          if(typeof R.at==='number' && Date.now()-R.at >= 0 && Date.now()-R.at < 10*60*1000)
+            PENDING.google = googleReturnText(R.google, R.reason);
+        }
+      }
+    }catch(e){}
   }
 
   function googleDisconnect(){
@@ -659,7 +673,7 @@
   load();
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212b"></script>
 <script>FLSettings.mount({tileId:'connections'});</script>
 </body>
 </html>

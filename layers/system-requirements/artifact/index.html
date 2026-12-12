@@ -42,8 +42,8 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212a"></script>
-<script src="../../../shared/fl-api.js?v=20261212a"></script>
+<script src="../../../shared/fl-auth.js?v=20261212b"></script>
+<script src="../../../shared/fl-api.js?v=20261212b"></script>
 <script>
 /* System Requirements tile (W2-30). Every status comes from the server: GET /api/connections/status (W1-11)
    for the caller's own account, and its genesis-only "host" block for the platform rows, which nobody else
@@ -116,8 +116,10 @@
           items.forEach(function(it){ accts += it.accounts||0; review += it.needs_review||0; });
           var note = plural(items.length,'bank')+' connected, '+plural(accts,'account');
           if(review) note += ' · '+review+' still need a company assigned';
-          if(p.env==='production') return { status:'live', note:note };
-          if(p.env) return { status:'partial', note:note+' · test mode: no real money' };
+          // RC-3 / ruling A-3: the server answers every bank action with a refusal unless Plaid is in sandbox (live
+          // Plaid is the owner's own separate step, which changes the server too), so any other env is refused, not live.
+          if(p.env==='sandbox') return { status:'partial', note:note+' · test mode: no real money' };
+          if(p.env) return { status:'off', note:note+' · refused: live bank links are not turned on, so these banks do not update' };
           return { status:'partial', note:note+' · we can\'t tell yet whether this is test mode' };
         }) },
       { nm:'Your documents', fr:'Formation papers, tax returns, insurance and the like', who:'You', req:'required',
@@ -184,8 +186,9 @@
         : h.stripe_mode==='none' ? { status:'off', note:'no key on the server', checked:true }
         : { status:'unknown', note:'we can\'t check this yet', checked:false } });
     rows.push({ nm:'Bank platform (Plaid)', fr:'The service customers link their banks through', who:'Host', req:'required',
-      v: h.plaid_env==='production' ? { status:'live', note:'real bank accounts', checked:true }
-        : h.plaid_env ? { status:'partial', note:'test mode ('+h.plaid_env+'): no real money', checked:true }
+      // RC-3 / ruling A-3: only sandbox works; the server refuses every Plaid call in any other env.
+      v: h.plaid_env==='sandbox' ? { status:'partial', note:'test mode (sandbox): no real money', checked:true }
+        : h.plaid_env ? { status:'off', note:'refused: live bank links are not turned on (the server allows test mode only)', checked:true }
         : { status:'unknown', note:'we can\'t check this yet', checked:false } });
     rows.push(keyRow('Google sign-in for customers', 'Lets customers connect their Google accounts', h.google_oauth_set, 'set up on the server', 'not set up on the server'));
     var smsKeys = known(h.sms_encryption_key_set) && known(h.sms_signing_key_set);
@@ -375,7 +378,7 @@
   load();
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212b"></script>
 <script>try{ FLSettings.mount({tileId:'system-requirements'}); }catch(e){}</script>
 </body>
 </html>

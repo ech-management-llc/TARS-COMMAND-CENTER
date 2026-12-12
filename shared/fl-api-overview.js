@@ -414,7 +414,9 @@
         var note = plural(items.length, 'bank') + ' connected' + (last ? ', last synced ' + niceDate(last) : '') + '.';
         var st = 'ok';
         if (review) { st = 'attention'; note += ' ' + plural(review, 'account') + (review === 1 ? ' still needs' : ' still need') + ' a company assigned.'; }
-        if (pl.env && pl.env !== 'production') { st = 'attention'; note += ' Test mode: these are not real bank accounts.'; }
+        // RC-3 / ruling A-3: only sandbox works; the server refuses every bank action in any other env.
+        if (pl.env === 'sandbox') { st = 'attention'; note += ' Test mode: these are not real bank accounts.'; }
+        else if (pl.env) { st = 'attention'; note += ' Live bank links are not turned on: the server refuses every bank action outside test mode, so these banks do not update.'; }
         rows.push(row('plaid', 'Bank links', st, note, ['accounts-banking', 'Accounts'], true));
       }
     }
@@ -488,11 +490,13 @@
     var notes = [];
     if (h.stripe_mode === 'unknown') notes.push('The billing key is not a kind the server recognises.');
     if (h.stripe_mode === 'test') notes.push('Billing runs in test mode.');
-    if (h.plaid_env && h.plaid_env !== 'production') notes.push('Bank links run in test mode.');
+    var plaidRefused = !!h.plaid_env && h.plaid_env !== 'sandbox';   // RC-3 / ruling A-3: the server works with sandbox only
+    if (h.plaid_env === 'sandbox') notes.push('Bank links run in test mode.');
+    else if (plaidRefused) notes.push('Bank links are set to a live mode the server refuses, so no bank action works.');
     if (!read) return row('host', 'Platform keys', 'unknown', 'The server did not say which platform keys it holds.', open);
-    var bad = missing.length || h.stripe_mode === 'unknown';
+    var bad = missing.length || h.stripe_mode === 'unknown' || plaidRefused;
     var lead = missing.length ? 'Not set on the server: ' + missing.join(', ') + '.'
-      : bad ? 'Every other platform key is set.' : 'Every platform key the server checks is set.';
+      : h.stripe_mode === 'unknown' ? 'Every other platform key is set.' : 'Every platform key the server checks is set.';
     return row('host', 'Platform keys', bad ? 'attention' : 'ok', [lead].concat(notes).join(' '), open);
   }
 

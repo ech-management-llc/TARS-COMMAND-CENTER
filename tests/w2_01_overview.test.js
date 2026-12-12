@@ -81,11 +81,15 @@ section('1. SYSTEM rows');
 
   // stale bank activity
   let s = Object.assign({}, OWNER_STATUS, { transactions: { available: true, latest_date: '2026-11-20' },
-    plaid: Object.assign({}, OWNER_STATUS.plaid, { env: 'production', needs_review: 0, items: [{ institution_name: 'x', accounts: 1, needs_review: 0 }] }) });
+    plaid: Object.assign({}, OWNER_STATUS.plaid, { env: undefined, needs_review: 0, items: [{ institution_name: 'x', accounts: 1, needs_review: 0 }] }) });
   r = byId(O.systemRows(s, NOW));
   eq(r.transactions.state, 'attention', 'transactions 14 days old need attention');
   ok(/more than a week ago/.test(r.transactions.note), 'stale bank activity said plainly');
-  eq(r.plaid.state, 'ok', 'a production bank with nothing to assign is working');
+  eq(r.plaid.state, 'ok', 'a bank with nothing to assign (no env given) is working');
+  // RC-3 / ruling A-3: the server refuses every bank action outside sandbox, so a production env is never "working"
+  const refusedRow = byId(O.systemRows(Object.assign({}, s, { plaid: Object.assign({}, s.plaid, { env: 'production' }) }), NOW)).plaid;
+  eq(refusedRow.state, 'attention', 'a production Plaid env (refused by the server) needs attention');
+  ok(/Live bank links are not turned on/.test(refusedRow.note) && !/Test mode/.test(refusedRow.note), 'and says live links are refused, not test mode (' + refusedRow.note + ')');
   s = Object.assign({}, s, { transactions: { available: true, latest_date: null } });
   eq(byId(O.systemRows(s, NOW)).transactions.note, 'No bank transactions have arrived yet.', 'no transactions yet');
   s = Object.assign({}, s, { plaid: { available: true, visible: true, env: 'production', items: [], needs_review: 0 } });
@@ -137,7 +141,7 @@ section('1. SYSTEM rows');
   ok(bare.word !== 'Everything checked is working' && /Platform keys/.test(bare.sub), 'missing keys never roll up to "everything checked is working" (' + bare.word + ': ' + bare.sub + ')');
   const ALL_KEYS = {};
   Object.keys(NO_KEYS).forEach((k) => { ALL_KEYS[k] = NO_KEYS[k] === false ? true : NO_KEYS[k]; });
-  Object.assign(ALL_KEYS, { stripe_mode: 'live', plaid_env: 'production' });
+  Object.assign(ALL_KEYS, { stripe_mode: 'live', plaid_env: undefined });   // RC-3: plaid env checked on its own below
   eq([O.hostRow(ALL_KEYS).state, O.hostRow(ALL_KEYS).note], ['ok', 'Every platform key the server checks is set.'], 'every key set: working');
   const oneOff = Object.assign({}, ALL_KEYS, { signup_code_set: false });
   eq([O.hostRow(oneOff).state, O.hostRow(oneOff).note], ['attention', 'Not set on the server: sign-up code.'], 'one key missing: named');
@@ -145,6 +149,12 @@ section('1. SYSTEM rows');
   const oldApi = Object.assign({}, ALL_KEYS, { github_app_set: false });
   eq([O.hostRow(oldApi).state, O.hostRow(oldApi).note], ['ok', 'Every platform key the server checks is set.'], 'a leftover github_app_set from an older API is ignored');
   ok(!/GitHub/.test(O.hostRow(genBare.host).note), 'GitHub is never named as a missing platform key');
+  // RC-3 / ruling A-3: a non-sandbox Plaid env is refused by the server: attention, and said; sandbox stays test mode
+  const liveEnv = O.hostRow(Object.assign({}, ALL_KEYS, { plaid_env: 'production' }));
+  eq(liveEnv.state, 'attention', 'a production Plaid env (refused by the server) needs attention');
+  ok(/^Every platform key the server checks is set\. Bank links are set to a live mode the server refuses/.test(liveEnv.note), 'and says so (' + liveEnv.note + ')');
+  const sbx = O.hostRow(Object.assign({}, ALL_KEYS, { plaid_env: 'sandbox' }));
+  eq([sbx.state, sbx.note], ['ok', 'Every platform key the server checks is set. Bank links run in test mode.'], 'sandbox Plaid: keys ok, test mode said');
   const oddBilling = Object.assign({}, ALL_KEYS, { stripe_mode: 'unknown' });
   eq(O.hostRow(oddBilling).state, 'attention', 'a billing key of an unknown kind needs attention');
   ok(/not a kind the server recognises/.test(O.hostRow(oddBilling).note), 'and says so');

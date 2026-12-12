@@ -188,6 +188,12 @@
     if (!known(me)) return true;
     return isOwner(me) || sameUser(me, d.requested_by);
   }
+  // W5-07: checking Google for a stuck draft is the requester's or the owner's (the server's same row rule)
+  function canCheckDraft(d, me) {
+    if (!d || (d.status !== 'failed' && d.status !== 'committing')) return false;
+    if (!known(me)) return true;
+    return isOwner(me) || sameUser(me, d.requested_by);
+  }
   // the subscribe link is the owner's to make and turn off
   function canManageFeed(me) { return !known(me) || isOwner(me); }
 
@@ -214,6 +220,61 @@
   function pendingDrafts(list) {
     return (Array.isArray(list) ? list : []).filter(function (d) { return d && d.status === 'pending'; })
       .sort(function (a, b) { var x = String(a.created_at || ''), y = String(b.created_at || ''); return x < y ? -1 : (x > y ? 1 : 0); });
+  }
+  // W5-07 (RC-4): a Google draft whose add was interrupted is parked 'failed', or left 'committing' by a crash; only
+  // POST /pending/{id}/reconcile settles it. The server keeps no difference between "parked for a check" and "closed
+  // after a check", so these are shown for STUCK_DAYS after they were asked for, newest first, then left out.
+  var STUCK_DAYS = 30, STUCK_STALE_MS = 10 * 60 * 1000;   // the server's reconcile window for 'committing' is 10 minutes
+  function stuckDrafts(list, now) {
+    var t = now instanceof Date ? now.getTime() : Number(now);
+    if (!isFinite(t)) t = Date.now();
+    return (Array.isArray(list) ? list : []).filter(function (d) {
+      if (!d || (d.status !== 'failed' && d.status !== 'committing')) return false;
+      var c = new Date(d.created_at).getTime();
+      return isNaN(c) || t - c <= STUCK_DAYS * 86400000;
+    }).sort(function (a, b) { var x = String(a.created_at || ''), y = String(b.created_at || ''); return x < y ? 1 : (x > y ? -1 : 0); });
+  }
+  // a 'committing' claim younger than the server's window is still being added: no check yet
+  function stillAdding(d, now) {
+    if (!d || d.status !== 'committing') return false;
+    var c = new Date(d.claimed_at).getTime(), t = now instanceof Date ? now.getTime() : Number(now);
+    if (isNaN(c) || !isFinite(t)) return false;
+    return t - c <= STUCK_STALE_MS;
+  }
+  function isGoogleDraft(d) { return ((d && d.target) || 'google') === 'google'; }
+  // GET /api/connections/status -> whether a Google draft can be approved now: 'unknown' (not readable: neutral words),
+  // 'off' (the calendar_write_enabled switch), 'not_connected', 'read_only' (no write scope granted), 'ready'.
+  var CAL_WRITE_SCOPES = ['https://www.googleapis.com/auth/calendar', 'https://www.googleapis.com/auth/calendar.events'];
+  function googleWriteState(s) {
+    if (!s || typeof s !== 'object' || !s.switches || typeof s.switches !== 'object') return 'unknown';
+    var sw = s.switches.calendar_write_enabled;
+    if (!sw || typeof sw.on !== 'boolean') return 'unknown';
+    if (sw.on !== true) return 'off';
+    var g = s.google;
+    if (!g || typeof g !== 'object' || g.available === false || g.state) return 'unknown';
+    if (g.connected !== true) return 'not_connected';
+    var have = Array.isArray(g.scopes) ? g.scopes.map(String) : String(g.scopes == null ? '' : g.scopes).split(/\s+/).filter(Boolean);
+    return CAL_WRITE_SCOPES.some(function (x) { return have.indexOf(x) >= 0; }) ? 'ready' : 'read_only';
+  }
+  var GOOGLE_DRAFT_WORDS = {
+    off: 'This one would go to Google Calendar, which is not turned on yet. Approving it will not work until it is.',
+    not_connected: 'This one would go to Google Calendar, but Google is not connected. Approving it will not work until Google is connected in Connections.',
+    read_only: 'This one would go to Google Calendar, but Google has only given read access. Approving it will not work until the account owner allows calendar writing in Connections.',
+    ready: 'Approving it adds it to your Google Calendar.',
+    unknown: 'This one would go to Google Calendar. Approving it works only once calendar writing is turned on and allowed in Connections.'
+  };
+  function googleDraftWords(state) { return GOOGLE_DRAFT_WORDS[state] || GOOGLE_DRAFT_WORDS.unknown; }
+  // the answer to POST /pending/{id}/reconcile, in plain words: {ok, settled, words}
+  function reconcileWords(r, name) {
+    name = String(name || 'this appointment');
+    var d = (r && r.data) || {};
+    if (r && r.ok && d.status === 'committed') return { ok: true, settled: 'committed', words: 'Found in Google: ' + name + '. It is marked as added.' };
+    if (r && r.ok && d.status === 'failed') return { ok: true, settled: 'failed', words: 'Google has no event for ' + name + ', so nothing was created. Propose it again if you still want it.' };
+    if (r && r.ok) return { ok: true, settled: '', words: 'Checked. Reload to see the latest.' };
+    if (r && r.status === 409 && detailText(d) === 'nothing to reconcile')
+      return { ok: false, settled: '', words: 'Nothing to check: it is not waiting on Google (it may still be being added). Reload to see the latest.' };
+    if (r && r.status === 409) return { ok: false, settled: '', words: errorWords(r) };
+    return { ok: false, settled: '', words: 'Not checked. ' + errorWords(r) };
   }
   function draftWhen(d) {
     var p = (d && d.proposed) || {};
@@ -348,9 +409,11 @@
     isMachineOwned: isMachineOwned, sourceInfo: sourceInfo, isDone: isDone, dedupe: dedupe,
     splitDeadlines: splitDeadlines,
     canChangeDeadline: canChangeDeadline, canDeleteMachineRow: canDeleteMachineRow,
-    canChangeEvent: canChangeEvent, canActOnDraft: canActOnDraft, canManageFeed: canManageFeed,
+    canChangeEvent: canChangeEvent, canActOnDraft: canActOnDraft, canCheckDraft: canCheckDraft, canManageFeed: canManageFeed,
     eventDay: eventDay, eventTimeWords: eventTimeWords, upcomingEvents: upcomingEvents,
     pendingDrafts: pendingDrafts, draftWhen: draftWhen, draftFrom: draftFrom,
+    stuckDrafts: stuckDrafts, stillAdding: stillAdding, isGoogleDraft: isGoogleDraft, googleWriteState: googleWriteState,
+    googleDraftWords: googleDraftWords, reconcileWords: reconcileWords,
     isoWithOffset: isoWithOffset, buildProposal: buildProposal, deadlinePatch: deadlinePatch,
     eventPatch: eventPatch, eventFormValues: eventFormValues, errorWords: errorWords
   };

@@ -16,6 +16,10 @@
      flCalendar.propose(body)            POST   /api/calendar/propose         (a draft only)
      flCalendar.approve(id)              POST   /api/calendar/pending/{id}/approve
      flCalendar.reject(id)               POST   /api/calendar/pending/{id}/reject
+     flCalendar.reconcile(id)            POST   /api/calendar/pending/{id}/reconcile  (W5-07: check Google for a
+                                                 Google draft whose add was interrupted; never creates anything)
+     flCalendar.writeState()             GET    /api/connections/status       (read only: the calendar_write_enabled
+                                                 switch and the Google grant, for the words on a Google draft)
      flCalendar.feedStatus()             GET    /api/calendar/feed            (owner only)
      flCalendar.feedMint()               POST   /api/calendar/feed            (owner; rotates)
      flCalendar.feedRevoke()             DELETE /api/calendar/feed            (owner)
@@ -47,6 +51,8 @@
     propose: function (body) { return callX('POST', '/api/calendar/propose', body); },
     approve: function (p) { return callX('POST', '/api/calendar/pending/' + id(p) + '/approve'); },
     reject: function (p) { return callX('POST', '/api/calendar/pending/' + id(p) + '/reject'); },
+    reconcile: function (p) { return callX('POST', '/api/calendar/pending/' + id(p) + '/reconcile'); },
+    writeState: function () { return callX('GET', '/api/connections/status'); },
     feedStatus: function () { return callX('GET', '/api/calendar/feed'); },
     feedMint: function () { return callX('POST', '/api/calendar/feed'); },
     feedRevoke: function () { return callX('DELETE', '/api/calendar/feed'); }

@@ -215,6 +215,42 @@ section('A8. words and escaping');
   eq(CL.eventTimeWords({ start_at: '2026-12-10T09:00:00', end_at: '2026-12-10T13:30:00' }), '9:00 AM to 1:30 PM', 'times in words');
 }
 
+section('A10. W5-07 (RC-4): Google drafts that were approved but not settled');
+{
+  const NOWD = new Date('2026-12-04T18:00:00Z');
+  const ds = [
+    { id: 'f-new', status: 'failed', target: 'google', created_at: '2026-12-03T10:00:00Z' },
+    { id: 'c-old', status: 'committing', target: 'google', created_at: '2026-12-02T10:00:00Z', claimed_at: '2026-12-02T10:01:00Z' },
+    { id: 'f-ancient', status: 'failed', target: 'google', created_at: '2026-10-01T10:00:00Z' },
+    { id: 'p', status: 'pending', target: 'google', created_at: '2026-12-03T09:00:00Z' },
+    { id: 'k', status: 'committed', target: 'google', created_at: '2026-12-03T09:00:00Z' },
+  ];
+  eq(CL.stuckDrafts(ds, NOWD).map((d) => d.id), ['f-new', 'c-old'], 'failed and committing drafts of the last 30 days, newest first; pending, committed and old ones left out');
+  ok(CL.stillAdding({ status: 'committing', claimed_at: '2026-12-04T17:55:00Z' }, NOWD), 'a claim under 10 minutes old is still being added');
+  ok(!CL.stillAdding({ status: 'committing', claimed_at: '2026-12-04T17:40:00Z' }, NOWD), 'a claim over 10 minutes old is stuck');
+  ok(!CL.stillAdding({ status: 'committing' }, NOWD), 'a claim with no time (before database update 079) is stuck');
+  const scopesRW = 'openid https://www.googleapis.com/auth/calendar.events';
+  eq(CL.googleWriteState(null), 'unknown', 'no status: unknown');
+  eq(CL.googleWriteState({ switches: {} }), 'unknown', 'no switch named: unknown');
+  eq(CL.googleWriteState({ switches: { calendar_write_enabled: { on: false, declared: true } } }), 'off', 'switch off: off');
+  eq(CL.googleWriteState({ switches: { calendar_write_enabled: { on: true } }, google: { connected: false } }), 'not_connected', 'switch on, Google not connected');
+  eq(CL.googleWriteState({ switches: { calendar_write_enabled: { on: true } }, google: { connected: true, scopes: 'https://www.googleapis.com/auth/calendar.readonly' } }), 'read_only', 'switch on, read-only grant');
+  eq(CL.googleWriteState({ switches: { calendar_write_enabled: { on: true } }, google: { connected: true, scopes: scopesRW } }), 'ready', 'switch on and write granted: ready');
+  eq(CL.googleWriteState({ switches: { calendar_write_enabled: { on: true } }, google: null }), 'unknown', 'switch on, Google section unreadable: unknown');
+  ok(/not turned on yet/.test(CL.googleDraftWords('off')) && !/not turned on yet/.test(CL.googleDraftWords('ready')) && !/not turned on yet/.test(CL.googleDraftWords('unknown')),
+    'only a switch that is off reads "not turned on yet"');
+  const me = { user_id: 'u1', role: 'user' };
+  ok(CL.canCheckDraft({ status: 'failed', requested_by: 'u1' }, me) && !CL.canCheckDraft({ status: 'failed', requested_by: 'u2' }, me)
+    && CL.canCheckDraft({ status: 'failed', requested_by: 'u2' }, { user_id: 'o', role: 'owner' }) && !CL.canCheckDraft({ status: 'pending', requested_by: 'u1' }, me),
+    'checking Google is the requester\'s or the owner\'s, for a stuck draft only');
+  eq(CL.reconcileWords({ ok: true, status: 200, data: { status: 'committed', outcome: 'found' } }, 'X').settled, 'committed', 'found: committed');
+  ok(/Google has no event for X/.test(CL.reconcileWords({ ok: true, status: 200, data: { status: 'failed', outcome: 'not_found' } }, 'X').words), 'not found: said');
+  ok(/^Nothing to check/.test(CL.reconcileWords({ ok: false, status: 409, data: { detail: 'nothing to reconcile' } }, 'X').words), '409 nothing to reconcile: plain');
+  ok(/^The event for this draft was deleted in Google/.test(CL.reconcileWords({ ok: false, status: 409, data: { detail: 'the event for this draft was deleted in Google, so it was not marked done' } }, 'X').words), 'other 409s: the server\'s reason');
+  ok(/^Not checked\. Could not check Google/.test(CL.reconcileWords({ ok: false, status: 502, data: { detail: 'could not check Google: timeout' } }, 'X').words), '502: not checked, with the reason');
+  ok(/^Not checked\. Not turned on yet/.test(CL.reconcileWords({ ok: false, status: 503, data: { detail: 'calendar event creation is not enabled' } }, 'X').words), '503: not turned on');
+}
+
 section('A9. the API seam');
 {
   const calls = [];
@@ -227,6 +263,10 @@ section('A9. the API seam');
   A.events(); A.updateEvent('e1', { summary: 'y' }); A.cancelEvent('e1');
   A.pending(); A.propose({ summary: 'z' }); A.approve('p1'); A.reject('p1');
   A.feedStatus(); A.feedMint(); A.feedRevoke();
+  A.reconcile('p/1'); A.writeState();
+  eq(JSON.parse(JSON.stringify(calls.slice(-2))), [['POST', '/api/calendar/pending/p%2F1/reconcile', null], ['GET', '/api/connections/status', null]],
+    'RC-4: reconcile posts to the reconcile route (no body); the write state is a read of the status route');
+  calls.length = calls.length - 2;
   eq(JSON.parse(JSON.stringify(calls)), [
     ['GET', '/api/deadlines', null], ['PATCH', '/api/deadlines/d%2F1', { item: 'x' }],
     ['PATCH', '/api/deadlines/d1', { completed_at: '2026-12-04T12:00:00.000Z' }], ['PATCH', '/api/deadlines/d1', { completed_at: null }],
@@ -303,6 +343,8 @@ async function boot(opts) {
     if (m === 'GET' && p === '/api/calendar/events') return answer(200, clone(state.events));
     if (m === 'GET' && p === '/api/calendar/pending') return answer(200, clone(state.drafts));
     if (m === 'GET' && p === '/api/calendar/feed') return answer(200, clone(state.feed));
+    if (m === 'GET' && p === '/api/connections/status') return opts.connStatus === null ? answer(404, { detail: 'Not Found' })
+      : answer(200, clone(opts.connStatus || { switches: { calendar_write_enabled: { on: false, declared: true } }, google: { connected: true, scopes: 'https://www.googleapis.com/auth/calendar.readonly' } }));
     if (m === 'POST' && p === '/api/calendar/feed') return answer(201, { url: 'https://api.example.test/api/calendar/feed/tok-SAMPLE.ics', note: 'Save this URL now' });
     if (m === 'DELETE' && p === '/api/calendar/feed') return answer(204, {});
     if ((x = /^\/api\/deadlines\/([^/]+)$/.exec(p)) && m === 'PATCH') {
@@ -542,6 +584,83 @@ const named = (rows, name) => rows.filter((r) => r.name === name);
 
     const m = await boot({ me: { user_id: 'u-x', role: 'user', is_genesis: false } });
     ok(m.pending().every((r) => !r.approve) && /Waiting for the person who asked for it, or the owner/.test(m.text('cal-pending')), 'someone else\'s draft has no buttons and says who can act');
+  }
+
+  section('B5b. W5-07 (RC-4): Google drafts follow the switch and the grant; stuck drafts can be checked');
+  {
+    const RW = { switches: { calendar_write_enabled: { on: true, declared: true } }, google: { connected: true, scopes: 'https://www.googleapis.com/auth/calendar.events' } };
+    let t = await boot({ connStatus: RW });
+    let g = t.pending()[1].subs.join(' ');
+    ok(!/not turned on yet/.test(g) && /Approving it adds it to your Google Calendar\./.test(g), 'switch on and write granted: no "not turned on" line (' + g + ')');
+    t = await boot({ connStatus: Object.assign({}, RW, { google: { connected: true, scopes: 'https://www.googleapis.com/auth/calendar.readonly' } }) });
+    ok(/only given read access/.test(t.pending()[1].subs.join(' ')), 'switch on, read-only grant: says so');
+    t = await boot({ connStatus: null });
+    g = t.pending()[1].subs.join(' ');
+    ok(!/not turned on yet/.test(g) && /works only once calendar writing is turned on and allowed/.test(g), 'status not readable: neutral words, never "off" (' + g + ')');
+    ok(t.calls.some((c) => c[0] === 'GET' && c[1] === '/api/connections/status'), 'the tile reads the status route');
+
+    const STUCK = DRAFTS.concat([
+      { id: 'pd-fail', status: 'failed', target: 'google', requested_by: 'u-owner', created_at: '2026-12-03T12:00:00Z',
+        proposed: { summary: 'Roof estimate (SAMPLE)', start_iso: '2026-12-12T10:00:00', end_iso: '2026-12-12T11:00:00' } },
+      { id: 'pd-stuck', status: 'committing', target: 'google', requested_by: 'u-mem', created_at: '2026-12-02T12:00:00Z', claimed_at: '2026-12-02T12:00:05Z',
+        proposed: { summary: 'Gutter cleaning (SAMPLE)', start_iso: '2026-12-13T10:00:00', end_iso: '2026-12-13T11:00:00' } },
+      { id: 'pd-now', status: 'committing', target: 'google', requested_by: 'u-owner', created_at: '2026-12-04T17:50:00Z', claimed_at: new Date(NOW - 60000).toISOString(),
+        proposed: { summary: 'Being added (SAMPLE)', start_iso: '2026-12-14T10:00:00', end_iso: '2026-12-14T11:00:00' } },
+      { id: 'pd-flfail', status: 'failed', target: 'fl', requested_by: 'u-owner', created_at: '2026-12-01T12:00:00Z',
+        proposed: { summary: 'FL failed (SAMPLE)', start_iso: '2026-12-15T10:00:00', end_iso: '2026-12-15T11:00:00' } },
+      { id: 'pd-ancient', status: 'failed', target: 'google', requested_by: 'u-owner', created_at: '2026-09-01T12:00:00Z',
+        proposed: { summary: 'Long ago (SAMPLE)', start_iso: '2026-09-02T10:00:00', end_iso: '2026-09-02T11:00:00' } },
+    ]);
+    const stuckRows = (b) => Array.from(b.$('cal-pending').querySelectorAll('.cal-stuck')).map((el) => ({
+      el, name: el.querySelector('.cal-item b').textContent, text: el.textContent, check: el.querySelector('[data-reconcile]') }));
+    let reconcileAnswer = [200, { pending_id: 'pd-fail', status: 'committed', outcome: 'found' }];
+    const over = (m, p) => (/\/reconcile$/.test(p) ? reconcileAnswer : null);
+    t = await boot({ drafts: STUCK, connStatus: RW, override: over });
+    eq(t.pending().filter((r) => !r.el.classList.contains('cal-stuck')).map((r) => r.name), ['Meet the plumber (SAMPLE)', 'Call the lender (SAMPLE)'], 'waiting drafts are unchanged');
+    let sr = stuckRows(t);
+    eq(sr.map((r) => r.name), ['Being added (SAMPLE)', 'Roof estimate (SAMPLE)', 'Gutter cleaning (SAMPLE)', 'FL failed (SAMPLE)'], 'failed and stuck drafts no longer disappear (newest first; a months-old one is left out)');
+    ok(/NEEDS CHECKING/.test(t.text('cal-pending')), 'under their own heading');
+    ok(!!sr[1].check && !!sr[2].check, 'a parked failed and a stuck committing Google draft each offer Check Google');
+    ok(!sr[0].check && /being added right now/.test(sr[0].text), 'a claim still in flight offers no check yet');
+    ok(!sr[3].check && /could not be confirmed that it was added/.test(sr[3].text), 'an FL draft that failed has no Google check, and plain words');
+    ok(/WAITING<\/div><div class="rv">2</.test(t.$('cal-kpis').innerHTML), 'the WAITING count still counts only drafts waiting for an OK');
+    sr[1].check.click(); await settle();
+    eq(t.writes(), [['POST', '/api/calendar/pending/pd-fail/reconcile', null]], 'Check Google posts to the reconcile route, no body, and nothing else');
+    ok(/Found in Google: Roof estimate \(SAMPLE\)\. It is marked as added\./.test(t.text('cal-pending-msg')), 'found: said');
+    ok(!stuckRows(t).some((r) => r.name === 'Roof estimate (SAMPLE)'), 'and it leaves NEEDS CHECKING');
+
+    reconcileAnswer = [200, { pending_id: 'pd-stuck', status: 'failed', outcome: 'not_found', message: 'x' }];
+    stuckRows(t).filter((r) => r.name === 'Gutter cleaning (SAMPLE)')[0].check.click(); await settle();
+    ok(/Google has no event for Gutter cleaning \(SAMPLE\), so nothing was created\. Propose it again/.test(t.text('cal-pending-msg')), 'not found: said');
+    const gut = stuckRows(t).filter((r) => r.name === 'Gutter cleaning (SAMPLE)')[0];
+    ok(gut && !gut.check && /Propose it again/.test(gut.text), 'and its row says so, with no second check offered');
+
+    for (const [ans, re] of [
+      [[409, { detail: 'the event for this draft was deleted in Google, so it was not marked done. The draft is closed as failed; propose the event again if you still want it' }], /^The event for this draft was deleted in Google/],
+      [[409, { detail: 'nothing to reconcile' }], /^Nothing to check/],
+      [[502, { detail: 'could not check Google: timeout' }], /^Not checked\. Could not check Google: timeout\./],
+      [[503, { detail: 'calendar event creation is not enabled' }], /^Not checked\. Not turned on yet/],
+    ]) {
+      reconcileAnswer = ans;
+      const b = await boot({ drafts: STUCK, connStatus: RW, override: over });
+      stuckRows(b).filter((r) => r.name === 'Roof estimate (SAMPLE)')[0].check.click(); await settle();
+      ok(re.test(b.text('cal-pending-msg')), 'reconcile ' + ans[0] + ' reads ' + re + ' (got ' + JSON.stringify(b.text('cal-pending-msg')) + ')');
+      ok(stuckRows(b).some((r) => r.name === 'Roof estimate (SAMPLE)'), 'reconcile ' + ans[0] + ': the draft stays under NEEDS CHECKING');
+    }
+
+    const mem = await boot({ drafts: STUCK, connStatus: RW, me: { user_id: 'u-x', role: 'user', is_genesis: false } });
+    ok(stuckRows(mem).every((r) => !r.check), 'someone else\'s stuck draft offers no check');
+
+    // a 502 on a Google approve may park the draft 'failed': the list is read again so it moves to NEEDS CHECKING
+    let parked = false;
+    const ap = await boot({ connStatus: RW, override: (m, p) => {
+      if (/pd-g\/approve$/.test(p)) { parked = true; return [502, { detail: 'could not confirm the event was created' }]; }
+      if (m === 'GET' && p === '/api/calendar/pending' && parked) return [200, DRAFTS.map((d) => (d.id === 'pd-g' ? Object.assign({}, d, { status: 'failed' }) : d))];
+      return null;
+    } });
+    ap.pending()[1].el.querySelector('[data-approve]').click(); await settle();
+    ok(/^Not approved\./.test(ap.text('cal-pending-msg')), 'the 502 is said');
+    ok(stuckRows(ap).some((r) => r.name === 'Call the lender (SAMPLE)' && r.check), 'and the parked draft now sits under NEEDS CHECKING with Check Google');
   }
 
   section('B6. Add appointment: propose, then approve');

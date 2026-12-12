@@ -109,11 +109,32 @@ function noticeGoogleReturn(){
     userinfo_failed: 'could not read the account identity from Google',
     missing_params: 'the callback arrived incomplete — try again',
     server_config: 'the server is missing its Google/encryption config',
+    // W5-07: the calendar-writing upgrade's refusals (the API's callback upgrade branch)
+    write_not_granted: 'calendar writing was not allowed at the Google screen, so the connection stays read-only',
+    account_mismatch: 'a different Google account answered; the connected account is unchanged',
+    writes_off: 'calendar writing is turned off on the server',
+    not_connected: 'Google is not connected; connect it first',
+    needs_update: 'this needs a database update that has not been applied yet',
   };
-  const ok = g === 'connected';
-  const msg = ok
+  const reason = q.get('reason') || '';
+  const WRITE_REASONS = { write_not_granted:1, account_mismatch:1, writes_off:1, not_connected:1, needs_update:1 };
+  const ok = g === 'connected' || g === 'write_granted';
+  const known = Object.prototype.hasOwnProperty.call(REASONS, reason);
+  const msg = g === 'write_granted'
+    ? '✅ Calendar writing is allowed. An item you approve in the app can now be added to your Google Calendar.'
+    : ok
     ? '✅ Google connected — the Inbox tile, Calendar rows, and the brief Email section are live.'
-    : '⚠️ Google connect failed — ' + (REASONS[q.get('reason')] || 'try again from System Requirements') + '.';
+    // RC-2: the shared reasons (consent_denied, bad_state, exchange_failed, ...) come back from BOTH the first connect and
+    // the calendar-writing upgrade, with no word of which. Every refusal returns before the stored connection is touched,
+    // so the general prefix must not suggest an existing connection was lost.
+    : (known && WRITE_REASONS[reason] ? '⚠️ Calendar writing was not turned on — ' : '⚠️ Google did not finish — ')
+      + (known ? REASONS[reason] : 'try again from System Requirements') + '.'
+      + (known && WRITE_REASONS[reason] ? '' : ' Nothing already connected was changed.');
+  // W5-07: the Connections tile shows the same return in its Google card. The query is scrubbed below (so a reload
+  // doesn't repeat the banner), so hand the tile the two slugs first — slugs only, never free text from the address,
+  // and for a few minutes only; the tile takes it once.
+  const slug = s => (/^[a-z_]{1,40}$/.test(String(s || '')) ? String(s) : '');
+  try { window.FL_GOOGLE_RETURN = { google: slug(g), reason: slug(reason), at: Date.now() }; } catch(e){}
   const bar = document.createElement('div');
   bar.setAttribute('role','status');
   bar.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;'+
@@ -2533,7 +2554,8 @@ function sysScreenRows(s, now){
   else {
     const items = Array.isArray(pl.items) ? pl.items : [];
     if (!items.length) plState = 'attention';
-    else plState = (cNum(pl.needs_review) && pl.needs_review) || (pl.env && pl.env !== 'production') ? 'attention' : 'ok';
+    // RC-3 / ruling A-3: sandbox is test mode and any other env is refused by the server, so neither is 'ok'.
+    else plState = (cNum(pl.needs_review) && pl.needs_review) || pl.env ? 'attention' : 'ok';
   }
   rows.push(sysRow('plaid', 'Bank links', plState));
   const tx = s.transactions;

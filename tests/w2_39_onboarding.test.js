@@ -239,6 +239,14 @@ function makeWizard(opts) {
     const down = w.run('connectorRows')({ bank: { ok: false, status: 0 }, google: { ok: false, status: 0 }, telephony: { ok: false, status: 0 } });
     eq(down.slice(0, 4).map((r) => r.pill), ['UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'], 'an unreachable server is "couldn\'t check", never "not connected"');
     eq(w.run('connectorRows')({ bank: { ok: false, status: 403 } })[0].pill, 'OWNER ONLY', 'a member is told bank connections are the owner\'s');
+    // W5-01b: the connection's state at the bank (GET /plaid/items status / new_accounts_available, patch 075)
+    const st = (items) => w.run('connectorRows')({ bank: { ok: true, status: 200, data: items } })[0].detail;
+    ok(!/sign in at the bank|ended at the bank|new accounts/.test(st([{ id: 'i1', status: 'active', accounts: [] }, { id: 'i2', accounts: [] }])), 'an active item (or one with no status: patch 075 missing) adds nothing');
+    ok(/1 connection needs you to sign in at the bank again/.test(st([{ id: 'i1', status: 'login_required', accounts: [] }])), 'login_required is said plainly');
+    ok(/2 connections need you to sign in at the bank again/.test(st([{ id: 'i1', status: 'login_required', accounts: [] }, { id: 'i2', status: 'pending_expiration', accounts: [] }])), 'pending_expiration counts as a sign-in too');
+    ok(/1 connection was ended at the bank — connect it again as new/.test(st([{ id: 'i1', status: 'permission_revoked', accounts: [] }])), 'permission_revoked is said plainly');
+    ok(/the bank has new accounts that are not linked yet/.test(st([{ id: 'i1', status: 'active', new_accounts_available: true, accounts: [] }])), 'new_accounts_available is said');
+    ok(!/undefined|null/.test(st([{ id: 'i1', status: '<b>x</b>', accounts: [] }])), 'an unknown status adds nothing');
   }
   {
     const w = makeWizard({ conn: { google: { ok: true, status: 200, data: { connected: true, google_email: '<script>x</script>@e.test' } }, bank: { ok: true, status: 200, data: [] }, telephony: { ok: false, status: 404 } } });

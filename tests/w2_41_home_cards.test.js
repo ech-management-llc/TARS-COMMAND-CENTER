@@ -132,7 +132,8 @@ const OWNER = { session: { name: 'owner', role: 'owner', contact: ME, supabase: 
   token: { sub: 'u-owner', email: ME }, storage: { fl_explored: 'true' } };
 const CONN_OK = { tenant_id: 't-1', db: { ok: true }, agent: { checked: true, reachable: true },
   google: { available: true, connected: false }, text_tars: { available: true, entitled: false, configured: false },
-  plaid: { available: true, visible: true, env: 'production', items: [{ id: 'i1', accounts: 2, needs_review: 0, last_synced: day(-1) }], needs_review: 0 },
+  // RC-3 / ruling A-3: no env given (sandbox is test mode and any other env is refused, so neither reads as working)
+  plaid: { available: true, visible: true, items: [{ id: 'i1', accounts: 2, needs_review: 0, last_synced: day(-1) }], needs_review: 0 },
   documents: { available: true, count: 7 }, team: { available: true, visible: true, total: 2, active: 2 },
   transactions: { available: true, latest_date: day(-2) },
   switches: { a_enabled: { on: false, declared: true }, b_enabled: { on: true, declared: true }, c_enabled: { on: false, declared: true } } };
@@ -388,6 +389,7 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
       healthy: CONN_OK,
       reviewer_probe: probe,
       plaid_hidden: Object.assign({}, CONN_OK, { plaid: { available: true, visible: false } }),
+      plaid_refused: Object.assign({}, CONN_OK, { plaid: Object.assign({}, CONN_OK.plaid, { env: 'production' }) }),
       no_bank: Object.assign({}, CONN_OK, { plaid: { available: true, visible: true, env: 'production', items: [], needs_review: 0 } }),
       team_hidden: Object.assign({}, CONN_OK, { team: { available: true, visible: false } }),
       docs_failed: Object.assign({}, CONN_OK, { documents: { available: false, state: 'error' } }),
@@ -407,6 +409,12 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
       eq(tile, screen, name + ': the tile\'s rows are the System screen\'s rows');
       eq(b.win.TCC.systemVerdict(r).badge, TONE[ov.systemOverall(ov.systemRows(JSON.parse(JSON.stringify(d)), now)).tone],
         name + ': the tile\'s verdict is the System screen\'s verdict');
+    }
+    // RC-3: a production env is refused by the server (ruling A-3), so the bank row is never "working"
+    {
+      const rb = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': payloads.plaid_refused })) }, OWNER));
+      const rr = rb.win.TCC.systemRollup(new Date()).rows.filter((x) => x.id === 'plaid')[0];
+      eq(rr && rr.state, 'attention', 'a production Plaid env (refused by the server) needs attention, never ok');
     }
     // the reviewer's probe: never green
     const pb = await makeBoard(Object.assign({ api: answerFrom(Object.assign({}, DATA, { '/api/connections/status': probe })) }, OWNER));
