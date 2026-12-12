@@ -10,14 +10,27 @@
 <div class="art-wrap">
   <div class="art-head">💳 Plans &amp; Billing</div>
 
-  <div class="preview-banner">
-    <b>How you pay ECH:</b> a <b>Foundation</b> base plus the layers you add. <b>Online payment is not turned on yet</b>, so nothing on this page charges a card. To add a layer, send a request below and ECH sets it up for your account.
+  <div class="preview-banner" id="pay-banner">
+    <b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is not turned on yet</b>, so nothing on this page charges a card. To add a layer, send a request below and ECH sets it up for your account.
   </div>
+
+  <div class="wire-note" id="return-note" role="status" aria-live="polite"></div>
 
   <div class="ruleg">
     <div class="rule rg"><div class="rn">LAYERS ON</div><div class="rv" id="o-count">—</div><div class="rt">on your account</div></div>
     <div class="rule"><div class="rn">MORE LAYERS</div><div class="rv" id="o-market">—</div><div class="rt">you can request</div></div>
-    <div class="rule"><div class="rn">ONLINE PAYMENT</div><div class="rv" style="font-size:15px">Not on yet</div><div class="rt">nothing is charged here</div></div>
+    <div class="rule"><div class="rn">ONLINE PAYMENT</div><div class="rv" style="font-size:15px" id="o-pay">Not on yet</div><div class="rt" id="o-pay-t">nothing is charged here</div></div>
+  </div>
+
+  <div class="card">
+    <div class="section-label">YOUR PLAN</div>
+    <div id="plan-name" style="font-size:16px;font-weight:700">loading…</div>
+    <div class="small muted" id="plan-note"></div>
+  </div>
+
+  <div class="card">
+    <div class="section-label">ADD-ONS ON YOUR ACCOUNT</div>
+    <div class="card flush" style="margin-top:8px"><table><tbody id="addons"><tr><td class="muted">loading…</td></tr></tbody></table></div>
   </div>
 
   <div class="card">
@@ -34,36 +47,137 @@
 
   <div class="card">
     <div class="section-label">INVOICES</div>
-    <div class="small muted">No invoices yet. Online payment is not turned on, so there is nothing to bill here.</div>
+    <div class="small muted" id="invoices">No invoices yet. Online payment is not turned on, so there is nothing to bill here.</div>
+    <div id="manage"></div>
   </div>
 
   <div class="wire-note" style="text-align:center">This is what you pay ECH for the Command Center, not your tenants' rent.</div>
 </div>
 
+<script src="../../../shared/fl-auth.js?v=20261212b"></script>
+<script src="../../../shared/fl-api.js?v=20261212b"></script>
+<script src="../../../shared/fl-state.js?v=20261212b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212b"></script>
+<script src="../../../shared/fl-api-billing.js?v=20261212b"></script>
+<script>FLSettings.mount({tileId:'plans-billing'});</script>
 <script>
 (function(){
   'use strict';
   // W1-13: no free browser-side grants. This page used to flip a layer ON by writing
-  // localStorage 'tcc_entitlements' (anyone could switch on any locked layer for free). It now
-  // shows only what the registry says is on, and "Request this layer" files a request with ECH
-  // (POST /api/feedback, severity 'idea', context 'add-layer'). Any grant an older build left in
-  // this browser is removed here so the board stops honouring it.
+  // localStorage 'tcc_entitlements' (anyone could switch on any locked layer for free). Any grant an
+  // older build left in this browser is removed here so the board stops honouring it.
+  // W5-04: the plan and the add-ons come from the SERVER (window.flPlan: GET /api/billing/plan, or
+  // GET /api/entitlements when the plan route is not deployed), never from this browser. No price is
+  // shown: the server returns none, so a layer says "ECH sets the price when you ask". The default
+  // action is "Request this layer" (POST /api/feedback, severity 'idea', context 'add-layer').
+  // Paying online (Subscribe, Manage billing) is KEEP-GATED: the buttons exist only when ALL hold —
+  //   window.FL_BILLING_LIVE === true (set nowhere in this repo; the owner sets it),
+  //   the server's checkout_enabled (billing_checkout_enabled, off by default),
+  //   the feature is offered by the server,
+  //   and, for any add-on except Text-TARS, the server's layer_billing_enabled (read from
+  //   GET /api/billing/catalog's layer_checkout_enabled; unread or missing counts as off).
+  // The server's owner-only 403 is the only who-may-buy gate; this page words it. The page moves only
+  // to the exact https://checkout.stripe.com or https://billing.stripe.com origin.
   var OLD_GRANT_KEY = 'tcc_entitlements';
   var hadOldGrant = false;
   try { hadOldGrant = localStorage.getItem(OLD_GRANT_KEY) !== null; localStorage.removeItem(OLD_GRANT_KEY); } catch(e){}
-  // The board re-draws its home on 'tcc:purchase'; ask it to, so a removed grant's tile goes away.
+  // The board re-reads the add-ons and re-draws its home on 'tcc:purchase' (the same as 'tcc:entitlements-changed').
   // Same origin only: the board shell is this site, and no other window gets the message.
   if (hadOldGrant){
     try { if (window.parent && window.parent !== window) window.parent.postMessage({ type:'tcc:purchase', layer:null }, window.location.origin); } catch(e){}
   }
 
   var LAYERS = [];
-  var requested = {};   // layer id -> true once ECH has the request (this visit)
+  var PLAN = null;          // flPlan.normalize(...) once the server answered; null before (or signed out)
+  var planProblem = '';     // plain words when the plan could not be read
+  var requested = {};       // layer id -> true once ECH has the request (this visit)
+  var busy = false;         // one checkout / portal press at a time
+
+  var OFF_WORDS = 'Paying online is not turned on yet. Nothing was charged.';
+  var NO_PRICE = 'ECH sets the price when you ask';
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-  function isOwned(l){ return l.entitled !== false; }
+  function $(id){ return document.getElementById(id); }
+  function P(){ return window.flPlan || null; }
+  function signedIn(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+  function featureOf(l){ var p = P(); return (p && PLAN) ? p.featureFor(l, PLAN) : null; }
+  function featureRow(f){ return (PLAN && f && Object.prototype.hasOwnProperty.call(PLAN.features, f)) ? PLAN.features[f] : null; }
+  // the same rule as the board's Entitlement.isEntitled: base tiles always on; a paid tile only when the server says active
+  function isOwned(l){
+    if (l.entitled !== false) return true;
+    var row = featureRow(featureOf(l));
+    return !!(row && row.status === 'active');
+  }
   function byId(id){ for (var i=0;i<LAYERS.length;i++){ if (LAYERS[i].id === id) return LAYERS[i]; } return null; }
-  function note(text){ var n = document.getElementById('buynote'); if (n) n.textContent = text; }
+  function note(text){ var n = $('buynote'); if (n) n.textContent = text; }
+  function billingLive(){ return window.FL_BILLING_LIVE === true && !!(PLAN && PLAN.checkoutEnabled === true); }
+  // the server refuses checkout of an add-on other than Text-TARS while layer_billing_enabled is off
+  function layerSwitchOk(f){
+    var p = P();
+    return !!p && (!p.needsLayerSwitch(f) || !!(PLAN && PLAN.layerCheckoutEnabled === true));
+  }
+  function canSubscribe(f){
+    var row = featureRow(f);
+    return billingLive() && !!row && row.offered === true && row.status !== 'active' && layerSwitchOk(f);
+  }
+  function canManage(){
+    if (!billingLive() || !PLAN || PLAN.portalEnabled !== true) return false;
+    return PLAN.order.some(function(f){ var r = PLAN.features[f]; return r.offered === true && r.status !== 'inactive'; });
+  }
+  function tellBoard(){
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type:'tcc:entitlements-changed' }, window.location.origin); } catch(e){}
+  }
+  function openLayerInBoard(id){
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type:'tcc:open-layer', layer:id }, window.location.origin); } catch(e){}
+  }
+  function go(url){
+    var w = window.top || window;
+    try { w.location.href = url; } catch(e){ window.location.href = url; }
+  }
+  function titleCase(s){ s = String(s||''); return s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g,' ') : s; }
+  function statusTag(st){
+    var p = P();
+    var words = p ? p.statusWords(st) : st;
+    var cls = st === 'active' ? 'b-green' : st === 'past_due' ? 'b-red' : 'b-gray';
+    return '<span class="tag '+cls+'">'+esc(words)+'</span>';
+  }
+
+  function renderPlan(){
+    var name = $('plan-name'), pn = $('plan-note');
+    if (!signedIn()){
+      name.textContent = 'Sign in to see your plan';
+      pn.textContent = 'Your plan and add-ons are read from your account once you sign in.';
+      return;
+    }
+    if (!PLAN){ name.textContent = planProblem ? 'No plan on file yet' : 'loading…'; pn.textContent = planProblem; return; }
+    if (PLAN.source === 'server' && PLAN.plan){
+      name.textContent = titleCase(PLAN.plan);
+      pn.textContent = PLAN.note || 'This is the plan your account has on the server.';
+    } else {
+      name.textContent = 'No plan on file yet';
+      pn.textContent = PLAN.source === 'entitlements'
+        ? 'The add-ons below are what your account has on the server.'
+        : (PLAN.problem || PLAN.note || '');
+    }
+  }
+
+  function renderAddons(){
+    var tb = $('addons');
+    if (!signedIn()){ tb.innerHTML = '<tr><td class="muted">Sign in to see your add-ons.</td></tr>'; return; }
+    if (!PLAN || PLAN.source === 'none'){
+      tb.innerHTML = '<tr><td class="muted">'+esc(PLAN ? (PLAN.problem || 'No add-ons on file yet.') : (planProblem || 'loading…'))+'</td></tr>';
+      return;
+    }
+    if (!PLAN.order.length){ tb.innerHTML = '<tr><td class="muted">No add-ons on file yet.</td></tr>'; return; }
+    tb.innerHTML = PLAN.order.map(function(f){
+      var r = PLAN.features[f];
+      var seats = r.seats > 0 ? '<div class="small muted">'+esc(r.seats)+(r.seats === 1 ? ' seat' : ' seats')+'</div>' : '';
+      var offered = (PLAN.source === 'server' && !r.offered && r.status !== 'active') ? '<div class="small muted">not offered right now</div>' : '';
+      var extra = f === 'text_tars'
+        ? ' <button type="button" class="btn" data-open="connections">Set up in Connections</button>' : '';
+      return '<tr><td>'+esc(r.label)+seats+offered+'</td><td style="text-align:right">'+statusTag(r.status)+extra+'</td></tr>';
+    }).join('');
+  }
 
   function render(layers){
     LAYERS = layers;
@@ -71,23 +185,59 @@
     var owned = real.filter(isOwned);
     var market = real.filter(function(l){ return !isOwned(l); });
 
-    document.getElementById('owned').innerHTML = owned.map(function(l){
+    $('owned').innerHTML = owned.map(function(l){
       return '<tr><td>'+esc(l.icon)+' '+esc(l.title)+'</td><td style="text-align:right"><span class="tag b-green">on</span></td></tr>';
     }).join('') || '<tr><td class="muted">none</td></tr>';
 
-    document.getElementById('market').innerHTML = market.length ? market.map(function(l){
+    $('market').innerHTML = market.length ? market.map(function(l){
       var done = requested[l.id] === true;
-      return '<tr><td>'+esc(l.icon)+' '+esc(l.title)+'<div class="small muted">'+esc(l.desc||'')+'</div></td>'+
-        '<td style="text-align:right"><button type="button" class="btn primary" data-req="'+esc(l.id)+'"'+(done?' disabled':'')+'>'+
+      var f = featureOf(l), row = featureRow(f);
+      var state = (row && row.status !== 'inactive') ? '<div class="small muted">Your add-on: '+esc(P() ? P().statusWords(row.status) : row.status)+'</div>' : '';
+      var buy = (f && canSubscribe(f)) ? '<button type="button" class="btn primary" data-buy="'+esc(f)+'">Subscribe</button> ' : '';
+      return '<tr><td>'+esc(l.icon)+' '+esc(l.title)+'<div class="small muted">'+esc(l.desc||'')+'</div>'+
+        '<div class="small muted">'+esc(NO_PRICE)+'</div>'+state+'</td>'+
+        '<td style="text-align:right">'+buy+'<button type="button" class="btn'+(buy ? '' : ' primary')+'" data-req="'+esc(l.id)+'"'+(done?' disabled':'')+'>'+
         (done ? 'Requested' : 'Request this layer')+'</button></td></tr>';
     }).join('') : '<tr><td class="muted">You already have every layer there is today.</td></tr>';
 
-    document.getElementById('o-count').textContent = owned.length;
-    document.getElementById('o-market').textContent = market.length;
+    $('o-count').textContent = owned.length;
+    $('o-market').textContent = market.length;
+
+    renderPlan();
+    renderAddons();
+    renderPayment();
 
     [].forEach.call(document.querySelectorAll('[data-req]'), function(btn){
-      btn.onclick = function(){ requestLayer(btn.getAttribute('data-req'), btn); };
+      btn.onclick = function(){ return requestLayer(btn.getAttribute('data-req'), btn); };
     });
+    [].forEach.call(document.querySelectorAll('[data-buy]'), function(btn){
+      btn.onclick = function(){ return subscribe(btn.getAttribute('data-buy'), btn); };
+    });
+    [].forEach.call(document.querySelectorAll('[data-open]'), function(btn){
+      btn.onclick = function(){ openLayerInBoard(btn.getAttribute('data-open') === 'connections' ? 'connections' : ''); };
+    });
+  }
+
+  function renderPayment(){
+    var live = billingLive();
+    var layersLive = live && !!(PLAN && PLAN.layerCheckoutEnabled === true);
+    var banner = $('pay-banner');
+    if (banner) banner.innerHTML = layersLive
+      ? '<b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is on</b>: Subscribe opens Stripe\'s own checkout page, and only the account owner can pay. You can still send a request instead.'
+      : live
+      ? '<b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is on for Text-TARS only</b> (set it up in Connections). Paying online for a layer is not turned on yet, so nothing on this page charges a card for one. To add a layer, send a request below and ECH sets it up for your account.'
+      : '<b>How you pay ECH:</b> a base plan plus the add-ons on your account. <b>Online payment is not turned on yet</b>, so nothing on this page charges a card. To add a layer, send a request below and ECH sets it up for your account.';
+    $('o-pay').textContent = layersLive ? 'On' : live ? 'Text-TARS only' : 'Not on yet';
+    $('o-pay-t').textContent = layersLive ? 'paid through Stripe' : live ? 'layers: not on yet' : 'nothing is charged here';
+    var inv = $('invoices'), m = $('manage');
+    if (canManage()){
+      inv.textContent = 'Invoices, your card and cancelling are on the billing page.';
+      m.innerHTML = '<button type="button" class="btn primary" id="manage-btn">Manage billing</button>';
+      var b = $('manage-btn'); if (b) b.onclick = function(){ return manage(b); };
+    } else {
+      inv.textContent = 'No invoices yet. Online payment is not turned on, so there is nothing to bill here.';
+      m.innerHTML = '';
+    }
   }
 
   function requestLayer(id, btn){
@@ -118,21 +268,93 @@
     });
   }
 
+  // KEEP-GATED: asks the server only when every switch is on; follows only an exact Stripe Checkout link.
+  function subscribe(feature, btn){
+    var p = P();
+    if (busy) return Promise.resolve(false);
+    if (!p || !canSubscribe(feature)){ note(OFF_WORDS); return Promise.resolve(false); }
+    busy = true; if (btn){ btn.disabled = true; btn.textContent = 'Opening…'; } note('');
+    return Promise.resolve(p.checkout(feature)).then(function(r){
+      busy = false;
+      if (btn){ btn.disabled = false; btn.textContent = 'Subscribe'; }
+      if (r && r.ok){
+        var target = p.safeTarget(r.data && r.data.checkout_url, p.CHECKOUT_ORIGIN);
+        if (target){ go(target); return true; }
+        note(OFF_WORDS);
+        return false;
+      }
+      note(p.problem(r, 'checkout'));
+      if (r && r.status === 409){ loadPlan().then(tellBoard); }
+      return false;
+    }, function(){ busy = false; if (btn){ btn.disabled = false; btn.textContent = 'Subscribe'; } note(OFF_WORDS); return false; });
+  }
+
+  function manage(btn){
+    var p = P();
+    if (busy) return Promise.resolve(false);
+    if (!p || !canManage()){ note(OFF_WORDS); return Promise.resolve(false); }
+    busy = true; if (btn) btn.disabled = true;
+    return Promise.resolve(p.portal()).then(function(r){
+      busy = false; if (btn) btn.disabled = false;
+      if (r && r.ok){
+        var target = p.safeTarget(r.data && r.data.portal_url, p.PORTAL_ORIGIN);
+        if (target){ go(target); return true; }
+        note(OFF_WORDS);
+        return false;
+      }
+      note(p.problem(r, 'portal'));
+      return false;
+    }, function(){ busy = false; if (btn) btn.disabled = false; note(OFF_WORDS); return false; });
+  }
+
+  // reads the plan from the server (no call when signed out or when the helper is missing)
+  function loadPlan(){
+    var p = P();
+    if (!p || !signedIn()){ PLAN = null; planProblem = ''; render(LAYERS); return Promise.resolve(null); }
+    return Promise.resolve(p.read()).then(function(r){
+      if (r && r.status === 404) return Promise.resolve(p.entitlements()).then(function(e){ return p.normalize(r, e, { layers: LAYERS }); });
+      return p.normalize(r, null, { layers: LAYERS });
+    }).then(function(n){
+      // the layer switch is read only when paying online could be on at all (no extra call on the off path)
+      if (!n || window.FL_BILLING_LIVE !== true || n.checkoutEnabled !== true) return n;
+      return Promise.resolve(p.layerCheckout()).then(function(lc){
+        n.layerCheckoutEnabled = !!(lc && lc.ok && lc.data && lc.data.layer_checkout_enabled === true);
+        return n;
+      }, function(){ n.layerCheckoutEnabled = false; return n; });
+    }).then(function(n){
+      PLAN = n; planProblem = n && n.source === 'none' ? (n.problem || n.note || '') : '';
+      render(LAYERS);
+      return n;
+    }, function(){ PLAN = null; planProblem = 'Could not read your plan just now.'; render(LAYERS); return null; });
+  }
+
+  // back from Stripe: the board opens this page with #return-success / #return-cancel / #return-portal
+  function returnFromHash(){
+    var h = String((window.location && window.location.hash) || '');
+    var m = /^#return[-=](success|cancel|portal)$/.exec(h);
+    return m ? m[1] : '';
+  }
+  var RETURN_WORDS = {
+    // a ?billing=success link proves nothing (anyone can make one): never claim a payment here;
+    // the add-on rows below are the server's word on what is on
+    success: 'Back from checkout. If the payment went through, the add-on turns on within a minute.',
+    cancel: 'Checkout canceled. Nothing was charged.',
+    portal: 'Back from the billing page. A change there can take a minute to show here.'
+  };
+
   fetch('../../../config/layers.json', {cache:'no-store'})
     .then(function(r){ return r.json(); })
     .then(function(reg){
       render(reg.layers||[]);
+      var ret = returnFromHash();
+      if (ret){ var rn = $('return-note'); if (rn) rn.textContent = RETURN_WORDS[ret]; }
       if (location.hash === '#marketplace' || location.hash === '#add'){
-        var m = document.getElementById('marketplace'); if (m) m.scrollIntoView({behavior:'smooth', block:'start'});
+        var m = $('marketplace'); if (m) m.scrollIntoView({behavior:'smooth', block:'start'});
       }
+      return loadPlan().then(function(){ if (ret === 'success' || ret === 'portal') tellBoard(); });
     })
-    .catch(function(){ document.getElementById('market').innerHTML='<tr><td class="muted">Could not load the layer list.</td></tr>'; });
+    .catch(function(){ $('market').innerHTML='<tr><td class="muted">Could not load the layer list.</td></tr>'; });
 })();
 </script>
-<script src="../../../shared/fl-auth.js?v=20261212b"></script>
-<script src="../../../shared/fl-api.js?v=20261212b"></script>
-<script src="../../../shared/fl-state.js?v=20261212b"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212b"></script>
-<script>FLSettings.mount({tileId:'plans-billing'});</script>
 </body>
 </html>

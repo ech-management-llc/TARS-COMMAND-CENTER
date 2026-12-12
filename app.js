@@ -72,6 +72,7 @@ async function boot(){
   }
   applyBranding();
   noticeGoogleReturn();
+  noticeBillingReturn();
   // Login gates the app (productized). If no session, show the light sign-in.
   // A real account's session with no live API token is not a session (see Auth below): end it and say so.
   // A stored token past its hour is settled HERE, before the board is drawn, so a session the sign-in service
@@ -87,9 +88,30 @@ async function boot(){
   } catch(e){}
   endDeadSession();
   followToken();   // a live token with no record (signed in on "Get set up", or in another tab) is a sign-in: the record is built from it
-  const begin = () => { followToken(); startApp(); };
+  const begin = () => { followToken(); startApp(); openBillingReturn(); };
   if (!Auth.session()) { renderLoginGate({ onSignedIn: begin }); return; }
   begin();
+}
+
+/* ── W5-04: back from Stripe (?billing=success|cancel|portal, W5-03b's success_url / cancel_url / portal return_url).
+   The query is scrubbed at once (a reload must not repeat it) and, once the board is up, Plans & Billing opens with
+   the return in its hash (#return-success / #return-cancel / #return-portal: the shape openDrill accepts). The tile
+   says what happened and reads the plan again; the address itself never turns anything on. ── */
+let billingReturn = null;
+function noticeBillingReturn(){
+  let q;
+  try { q = new URLSearchParams(location.search); } catch(e){ return; }
+  const b = q.get('billing');
+  if (!b) return;
+  billingReturn = (b === 'success' || b === 'cancel' || b === 'portal') ? b : null;
+  try { history.replaceState(null, '', location.pathname); } catch(e){}
+}
+function openBillingReturn(){
+  const b = billingReturn;
+  billingReturn = null;
+  if (!b) return;
+  const pb = layerById('plans-billing');
+  if (pb && pb.drilldown) openLayer('plans-billing', { hash: '#return-' + b });
 }
 
 /* ── post-callback landing (?google=connected|error&reason=…) from the Google connect flow.
@@ -1184,15 +1206,63 @@ function openApprovals(){
   openLayer('employees', { hash:'#approvals' });
 }
 
-/* ── entitlement: the registry flag only (wave 1 integration, W1-13) ──
-   A grant saved in this browser ('tcc_entitlements', written by older Plans & Billing builds) no longer turns a layer
-   on: paid layers come from the registry, later from GET /api/entitlements. Any leftover copy is removed on load. */
+/* ── entitlement: the server's answer (W5-04; the registry flag alone since W1-13) ──
+   A grant saved in this browser ('tcc_entitlements', written by older Plans & Billing builds) never turns a layer on;
+   any leftover copy is removed on load. A tile the registry marks entitled:true is ALWAYS shown (a server answer
+   never hides a base tile). A paid tile (entitled:false: Investor Reporting, Tenant Portal) is shown only when the
+   server says its feature is 'active' for the account signed in now: GET /api/billing/plan, or GET /api/entitlements
+   when the plan route is not deployed (shared/fl-api-billing.js, window.flPlan). The answer is kept in memory only
+   (STATE.entitlements: {account, at, features}), never in browser storage, and only for the account it was read for.
+   past_due, canceled, inactive, a failed read, signed out, or no flPlan on the page: the paid tile stays hidden, as
+   before. This is display only: the server's own gates (require_entitlement, investor_gate) decide every read. */
 const ENT_KEY = 'tcc_entitlements';
 try { localStorage.removeItem(ENT_KEY); } catch(e){}
+let entSeq = 0;
+// (typeof guards: tests/w113_boot_guard.test.js runs this block on its own, with no window, STATE or Auth)
+function entAnswer(){ return typeof STATE !== 'undefined' ? (STATE.entitlements || null) : null; }
+function entHelper(){ return typeof window !== 'undefined' ? (window.flPlan || null) : null; }
+function entAccount(){ return typeof Auth !== 'undefined' ? Auth.tokenAddr() : ''; }
+function entSignature(e){
+  if (!e) return '';
+  return e.account + '|' + Object.keys(e.features).sort().map(f => f + ':' + e.features[f].status).join(',');
+}
 const Entitlement = {
   overrides(){ return {}; },
-  has(){ return false; },
-  isEntitled(l){ return l.entitled !== false; }
+  has(feature){
+    const e = entAnswer(), who = e ? entAccount() : '';
+    if (!e || !who || e.account !== who || typeof feature !== 'string') return false;
+    return Object.prototype.hasOwnProperty.call(e.features, feature) && e.features[feature].status === 'active';
+  },
+  isEntitled(l){
+    if (!l) return false;
+    if (l.entitled !== false) return true;
+    const P = entHelper(), e = entAnswer();
+    if (!P || !e) return false;
+    const f = P.featureFor(l, e.norm);
+    return !!f && Entitlement.has(f);
+  },
+  // Reads the account's add-ons again. Resolves to true when what the board shows changed (and re-draws the home).
+  load(){
+    const seq = ++entSeq;
+    const before = entSignature(STATE.entitlements);
+    const done = (next) => {
+      if (seq !== entSeq) return false;           // an older read landing after a newer one is dropped
+      STATE.entitlements = next;
+      const changed = entSignature(next) !== before;
+      if (changed && STATE.registry && $('home')) renderHome();
+      return changed;
+    };
+    const who = entAccount();
+    if (!window.flPlan || !Auth.isReal(STATE.user) || !boardSignedIn() || !who) return Promise.resolve(done(null));
+    return Promise.resolve(flPlan.read()).then(r => {
+      if (r && r.status === 404) return Promise.resolve(flPlan.entitlements()).then(e => flPlan.normalize(r, e, STATE.registry));
+      return flPlan.normalize(r, null, STATE.registry);
+    }).then(norm => {
+      if (!norm || norm.source === 'none') return done(null);       // fail closed: a failed read shows no paid tile
+      if (entAccount() !== who) return done(null);                   // the account changed while asking
+      return done({ account: who, at: Date.now(), features: norm.features, norm: norm });
+    }, () => done(null));
+  }
 };
 
 /* ── enabled + entitlement + role-scope filter (the licensing/role boundary) ── */
@@ -3289,7 +3359,8 @@ function openSoon(l){
   showOverlay('ov');
 }
 
-// "+ Add a layer" → the Plans & Billing marketplace (buying flips entitlement ON)
+// "+ Add a layer" → the Plans & Billing marketplace. A layer is turned on by the SERVER (an approved request, or a paid
+// checkout the server confirms); the browser never turns one on. The board shows it once the server says it is active.
 function openAddLayer(){
   const pb = layerById('plans-billing');
   const url = (pb && pb.drilldown) ? pb.drilldown + '#marketplace' : null;
@@ -3328,6 +3399,7 @@ function recheckAccess(){   // every caller is wired by startApp() or lives on t
   const was = STATE.accessKind, sigWas = accessSignature();
   if (window.flAccess && flAccess.forget) flAccess.forget();   // (also forgets the /api/me answer, shared/fl-access.js)
   const role = Promise.resolve(loadRole()).catch(() => {});    // the server role is read again with the access fact
+  Entitlement.load().catch(() => {});                           // W5-04: and the account's add-ons (paid tiles), from the server
   const check = Promise.all([role, Promise.resolve(checkNewOperator()).catch(() => {})]);
   accessCheck = Promise.race([check, new Promise(res => setTimeout(res, ACCESS_CHECK_MS))]).then(() => {
     accessCheck = null;
@@ -3375,8 +3447,12 @@ function wireGlobalControls(){
   window.addEventListener('message', e => {
     if (!isOwnOrigin(e)) return;
     const d = e.data || {};
-    // Plans & Billing removed an old browser grant (or a plan changed) → re-draw the home
-    if (d && d.type === 'tcc:purchase') renderHome();
+    // W5-04: a tile changed the account's plan (Plans & Billing after a checkout return, an add-on turned on) -> the
+    // add-ons are read again from the server and the home re-drawn. 'tcc:purchase' (older Plans & Billing builds, and
+    // the removal of an old browser grant) is the same message. Nothing in the message itself turns a tile on.
+    if (d && (d.type === 'tcc:entitlements-changed' || d.type === 'tcc:purchase')){
+      Entitlement.load().then(changed => { if (!changed) renderHome(); }, () => renderHome());
+    }
     // the Entities tile just created a first company for a new operator -> drop the hero card
     if (d && d.type === 'tcc:newop-created'){
       if (STATE.newOperator){ STATE.newOperator = false; renderHome(); }
