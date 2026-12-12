@@ -46,7 +46,7 @@ function genesisStatus(host) {
     mail_sender: { configured: true, sending_on: false }, switches: {},
     host: Object.assign({ plaid_env: 'sandbox', anthropic_key_set: true, mail_key_set: true, stripe_mode: 'test',
       stripe_webhook_secret_set: false, twilio_platform_set: false, sms_encryption_key_set: true, sms_signing_key_set: false,
-      google_oauth_set: false, signup_code_set: true, github_app_set: false, security_switches: {} }, host || {}) };
+      google_oauth_set: false, signup_code_set: true, security_switches: {} }, host || {}) };
 }
 function responder(status, extra) {
   return function (m, p, b) {
