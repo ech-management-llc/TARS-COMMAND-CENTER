@@ -19,8 +19,13 @@
    It sets window.FL_SUPABASE {url, anon}, window.FL_API_BASE, window.FL_AGENT_BASE and window.FL_ENV
    {name, configured, apiBase, agentBase, supabaseUrl, boardHost}. When the chosen copy differs from
    the last one this browser used (localStorage 'fl_env_last'), the sign-in keys are removed so a
-   token from one copy is never sent to another. Off production a small, non-interactive notice
-   (#fl-env-banner, role=status) says which copy this is.
+   token from one copy is never sent to another. On a developer address two tabs can be on two
+   copies at once while sharing one localStorage, so there every later read of a sign-in key also
+   re-checks that 'fl_env_last' is still this tab's copy (otherwise the read finds nothing), and a
+   sign-in written from such a tab first claims the browser for its copy, removing the other copy's
+   keys. A tab whose copy is no longer the current one shows a notice (#fl-env-stale) asking for a
+   reload. Off production a small,
+   non-interactive notice (#fl-env-banner, role=status) says which copy this is.
 
    Load it as the FIRST script on a page, before shared/fl-auth.js, with no ?v= (config/ is
    network-first in sw.js). Plain ES5, no network calls, no secrets: the publishable (anon) key is
@@ -137,13 +142,76 @@
     boardHost: name === 'production' ? PROD_BOARD_HOST : host
   };
 
+  // The sign-in keys: the five fl-auth.js writes, plus any supabase-js session blob
+  // (sb-<ref>-auth-token), which shared/fl-api.js reads as a fallback.
+  function isTokenKey(k) {
+    k = String(k);
+    return inList(TOKEN_KEYS, k) || (k.indexOf('sb-') === 0 && endsWith(k, '-auth-token'));
+  }
+  function clearTokens() {
+    var doomed = TOKEN_KEYS.slice();
+    try {
+      var ls = window.localStorage;
+      for (var i = 0; ls && i < ls.length; i++) {
+        var k = ls.key(i);
+        if (k && isTokenKey(k) && !inList(doomed, k)) doomed.push(k);
+      }
+    } catch (e) {}
+    for (var j = 0; j < doomed.length; j++) localDel(doomed[j]);
+  }
+
   // A token from one copy must never be sent to another. A browser with no record has only ever
   // used production (the only copy before this file), so its sign-in is kept.
   var last = localGet(LAST_KEY) || 'production';
-  if (last !== name) {
-    for (var i = 0; i < TOKEN_KEYS.length; i++) localDel(TOKEN_KEYS[i]);
-  }
+  if (last !== name) clearTokens();
   localSet(LAST_KEY, name);
+
+  // Developer addresses only (production hosts are always production, so every tab there agrees).
+  // localStorage is shared by every tab on the origin but the copy is chosen per tab, so the check
+  // above is re-made on every use: a sign-in key read while this browser's current copy
+  // (fl_env_last) is another tab's reads as absent, and a sign-in key written from this tab first
+  // claims the browser for this copy (the other copy's keys are removed before the write).
+  function staleNotice() {
+    var doc = window.document;
+    if (!doc || !doc.body || doc.getElementById('fl-env-stale')) return;
+    var el = doc.createElement('div');
+    el.id = 'fl-env-stale';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('style', 'position:fixed;left:0;right:0;top:0;z-index:2147483647;' +
+      'pointer-events:none;background:#7a1f00;color:#fff;font:600 12px/1.6 system-ui,sans-serif;' +
+      'text-align:center;padding:2px 8px');
+    el.textContent = 'Another tab switched this browser to a different copy. Reload this page to continue.';
+    doc.body.appendChild(el);
+  }
+  function guardStorage() {
+    var ls = null;
+    try { ls = window.localStorage; } catch (e) { return; }
+    if (!ls || typeof Object.getPrototypeOf !== 'function') return;
+    var proto = Object.getPrototypeOf(ls);
+    var own = Object.prototype.hasOwnProperty;
+    if (!proto || proto === Object.prototype || !own.call(proto, 'getItem') || !own.call(proto, 'setItem')) return;
+    var origGet = proto.getItem;
+    var origSet = proto.setItem;
+    function current() { return origGet.call(ls, LAST_KEY) || 'production'; }
+    proto.getItem = function (k) {
+      if (this === ls && isTokenKey(k) && current() !== name) return null;
+      return origGet.apply(this, arguments);
+    };
+    proto.setItem = function (k, v) {
+      if (this === ls && isTokenKey(k) && current() !== name) {
+        clearTokens();
+        origSet.call(ls, LAST_KEY, name);
+      }
+      return origSet.apply(this, arguments);
+    };
+    if (window.addEventListener) {
+      window.addEventListener('storage', function (ev) {
+        if (ev && (ev.key === LAST_KEY || ev.key === null) && current() !== name) staleNotice();
+      });
+    }
+  }
+  if (isDevHost(hostname)) guardStorage();
 
   // Off production: a small notice that this is not the live service. Read-only, never clickable.
   function banner() {

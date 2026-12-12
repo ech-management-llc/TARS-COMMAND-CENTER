@@ -17,7 +17,10 @@
      6  a change of copy removes the five sign-in keys; the same copy (or a first visit on production) keeps them
      7  the #fl-env-banner notice: only off production, role=status, not clickable, added on DOMContentLoaded
      8  the source: no network calls and nothing secret-shaped
-     9  the three pages W6-01 owns load config/env.js first, with no ?v=, before shared/fl-auth.js */
+     9  the three pages W6-01 owns load config/env.js first, with no ?v=, before shared/fl-auth.js
+    10  two tabs on one developer origin on two copies: a sign-in key is read only by the tab whose copy is current,
+        a sign-in written from the other tab claims the browser first, the stale tab is told, sb-*-auth-token
+        blobs count as sign-in keys, and production hosts are left alone */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -54,17 +57,22 @@ function filledSource() {
     SRC.slice(i + STAGING_BLANK.length);
 }
 
-function store(seed) {
-  const m = new Map(Object.entries(seed || {}));
-  return {
-    map: m,
-    getItem(k) { return m.has(k) ? m.get(k) : null; },
-    setItem(k, v) { m.set(k, String(v)); },
-    removeItem(k) { m.delete(k); },
-    key(i) { return Array.from(m.keys())[i] ?? null; },
-    get length() { return m.size; },
-  };
+/* A fake Storage. Like the real one its methods live on a prototype (env.js guards them there on developer
+   hosts); each call makes a fresh class, as each browser tab has its own Storage.prototype. view(s) is a second
+   tab's handle on the same data (one origin's localStorage seen from another tab). */
+function makeStore(m) {
+  class FakeStorage {
+    get map() { return m; }
+    getItem(k) { return m.has(k) ? m.get(k) : null; }
+    setItem(k, v) { m.set(k, String(v)); }
+    removeItem(k) { m.delete(k); }
+    key(i) { return Array.from(m.keys())[i] ?? null; }
+    get length() { return m.size; }
+  }
+  return new FakeStorage();
 }
+function store(seed) { return makeStore(new Map(Object.entries(seed || {}))); }
+function view(s) { return makeStore(s.map); }
 
 /* run env.js once. opts: {hostname, port, search, session (store), local (store), src, readyState} */
 function load(opts) {
@@ -74,7 +82,10 @@ function load(opts) {
   const doc = createDocument('<div id="page"></div>');
   if (opts.readyState) doc.readyState = opts.readyState;
   const warnings = [];
+  const listeners = {};
   const win = {
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    _fire(type, ev) { (listeners[type] || []).forEach((fn) => fn(ev)); },
     location: { hostname, host, search: opts.search || '', href: 'http://' + host + '/' + (opts.search || '') },
     sessionStorage: opts.session || store(),
     localStorage: opts.local || store(),
@@ -310,6 +321,66 @@ section('9. the pages W6-01 owns load it first');
   ok(envAt >= 0 && blocks[envAt].attrs.every((a) => a.name !== 'defer' && a.name !== 'async'), rel + ': loaded plainly (no defer or async), so it runs before the rest');
   if (authAt >= 0) ok(envAt < authAt, rel + ': before ../shared/fl-auth.js');
 });
+
+section('10. two tabs on two copies share one localStorage');
+{
+  const shared = store({ fl_env_last: 'production' });
+  // tab A on staging (set up), then tab B on production: B's load removes the keys and records production
+  const FILLED = filledSource() || SRC;
+  const A = load({ hostname: 'localhost', port: 3000, search: '?env=staging', src: FILLED, local: view(shared) });
+  const B = load({ hostname: 'localhost', port: 3000, local: view(shared) });
+  eq([A.env.name, B.env.name], ['staging', 'production'], 'tab A is staging, tab B is production');
+  eq(shared.map.get('fl_env_last'), 'production', 'the browser is on production after B loads');
+  // B signs in (fl-auth.js writes through B's localStorage): a production token
+  B.win.localStorage.setItem('fl_auth_token', 'made-up-production-token');
+  B.win.localStorage.setItem('fl_auth_refresh', 'made-up-production-refresh');
+  eq(B.win.localStorage.getItem('fl_auth_token'), 'made-up-production-token', 'B reads its own sign-in');
+  eq(A.win.localStorage.getItem('fl_auth_token'), null, 'A (staging) does not get the production token');
+  eq(A.win.localStorage.getItem('fl_auth_refresh'), null, 'nor the production refresh token');
+  eq(A.win.localStorage.getItem('fl_other'), null, 'other keys read normally (absent here)');
+  shared.map.set('fl_other', 'stays');
+  eq(A.win.localStorage.getItem('fl_other'), 'stays', 'a key that is not a sign-in key is read normally');
+  // A tells the owner it is stale when the storage event arrives
+  ok(A.doc.getElementById('fl-env-stale') === null, 'no stale notice before the event');
+  A.win._fire('storage', { key: 'fl_env_last', newValue: 'production', oldValue: 'staging' });
+  const n = A.doc.getElementById('fl-env-stale');
+  ok(n !== null, 'tab A shows #fl-env-stale once the browser moved to another copy');
+  if (n) {
+    eq(n.getAttribute('role'), 'status', 'the stale notice is role=status');
+    ok(String(n.getAttribute('style')).indexOf('pointer-events:none') >= 0, 'and never takes a click');
+    ok(n.textContent.indexOf('Reload this page') >= 0, 'and asks for a reload');
+  }
+  B.win._fire('storage', { key: 'fl_env_last', newValue: 'production', oldValue: 'staging' });
+  ok(B.doc.getElementById('fl-env-stale') === null, 'tab B (current copy) shows no stale notice');
+  // A signs in again without reloading: it claims the browser for staging first
+  A.win.localStorage.setItem('fl_auth_token', 'made-up-staging-token');
+  eq(shared.map.get('fl_env_last'), 'staging', 'a sign-in written from A claims the browser for staging');
+  eq(shared.map.get('fl_auth_refresh'), undefined, 'the production refresh token was removed before the write');
+  eq(A.win.localStorage.getItem('fl_auth_token'), 'made-up-staging-token', 'A reads its staging token');
+  eq(B.win.localStorage.getItem('fl_auth_token'), null, 'B (production) never gets the staging token');
+  eq(B.win.localStorage.getItem('fl_auth_refresh'), null, 'nor any refresh token');
+  // sessionStorage is not guarded; a production host installs no guard
+  const ss = A.win.sessionStorage;
+  ss.setItem('fl_auth_token', 'x');
+  eq(ss.getItem('fl_auth_token'), 'x', 'sessionStorage is untouched');
+  const p = store({ fl_env_last: 'production', fl_auth_token: 'made-up-production-token' });
+  const P = load({ hostname: 'tcc.echmanagement.services', local: p });
+  p.map.set('fl_env_last', 'staging');
+  eq(P.win.localStorage.getItem('fl_auth_token'), 'made-up-production-token', 'production hosts read storage unguarded');
+}
+{
+  // supabase-js session blobs count as sign-in keys: removed on a change of copy and guarded across tabs
+  const s = store({ fl_env_last: 'production', 'sb-made-up-auth-token': '{"access_token":"made-up"}', 'sb-other': 'stays' });
+  load({ hostname: 'localhost', search: '?env=staging', local: s });
+  eq(s.map.has('sb-made-up-auth-token'), false, 'a change of copy removes sb-*-auth-token');
+  eq(s.map.get('sb-other'), 'stays', 'but not other sb- keys');
+  const t = store({ fl_env_last: 'staging' });
+  const X = load({ hostname: 'localhost', search: '?env=staging', local: view(t) });
+  const Y = load({ hostname: 'localhost', local: view(t) });
+  t.map.set('sb-made-up-auth-token', '{"access_token":"made-up-production"}');
+  eq(X.win.localStorage.getItem('sb-made-up-auth-token'), null, 'a stale tab cannot read an sb-*-auth-token blob');
+  eq(Y.win.localStorage.getItem('sb-made-up-auth-token'), '{"access_token":"made-up-production"}', 'the current tab can');
+}
 
 console.log((failed ? 'FAILED ' : 'ok ') + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
