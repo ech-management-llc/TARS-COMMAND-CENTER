@@ -2511,7 +2511,7 @@ function sysDaysSince(iso, now){   // = fl-api-overview.js daysSince: a bare dat
 }
 function sysUnreadable(sec){ return sec === null || sec === undefined || sec.available === false; }
 const SYS_HOST_KEYS = ['anthropic_key_set', 'mail_key_set', 'stripe_webhook_secret_set', 'twilio_platform_set',
-  'sms_encryption_key_set', 'sms_signing_key_set', 'google_oauth_set', 'signup_code_set', 'github_app_set'];
+  'sms_encryption_key_set', 'sms_signing_key_set', 'google_oauth_set', 'signup_code_set'];
 function sysHostState(h){   // = fl-api-overview.js hostRow's state
   let read = 0, missing = 0;
   if (h.stripe_mode === 'none'){ read++; missing++; }

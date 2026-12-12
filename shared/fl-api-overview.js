@@ -474,7 +474,7 @@
     ['anthropic_key_set', 'AI key'], ['mail_key_set', 'email key'],
     ['stripe_webhook_secret_set', 'billing webhook secret'], ['twilio_platform_set', 'texting account'],
     ['sms_encryption_key_set', 'texting encryption key'], ['sms_signing_key_set', 'texting signing key'],
-    ['google_oauth_set', 'Google sign-in'], ['signup_code_set', 'sign-up code'], ['github_app_set', 'GitHub app']
+    ['google_oauth_set', 'Google sign-in'], ['signup_code_set', 'sign-up code']
   ];
   function hostRow(h) {
     var open = ['system-requirements', 'System Requirements'];
