@@ -169,6 +169,14 @@ async function main() {
     const w = await openFinder(base({ [LIST_NEW]: { status: 500, body: { detail: 'something went wrong on our side' } } }));
     eq(w.card().textContent, 'Listings could not be loaded: Something went wrong on our side.', 'an error in the server\'s words');
   }
+  {
+    const w = await openFinder(base({ [LIST_NEW]: { status: 403, body: { detail: 'listing candidates belong to a company account, and this account has none' } } }));
+    eq(w.card().textContent, 'Listing candidates belong to a company account, and this account has none.', 'a 403 is a plain sentence, not a load error');
+  }
+  {
+    const w = await openFinder(base({ [LIST_NEW]: { status: 403, body: {} } }));
+    eq(w.card().textContent, 'Listings are not available to this account.', 'a 403 with no words has a plain fallback');
+  }
 
   // ── 2. rows ────────────────────────────────────────────────────────
   section('2. rows');
@@ -203,6 +211,23 @@ async function main() {
     card.querySelector('[data-chip="dismissed"]').click();
     await settle();
     eq(callsTo(w, /deal-candidates\?status=dismissed/).map(c => c.path), ['/api/deal-candidates?status=dismissed&limit=50'], 'a chip lists that status');
+  }
+
+  {
+    // a send cut off before its deal was made: 'sent' with no deal can be restored
+    let patched = null;
+    const w = await openFinder(base({
+      [LIST_NEW]: { status: 200, body: listBody({ candidates: [cand({ status: 'sent', deal_id: null }), cand({ id: C2, status: 'sent', deal_id: OLDDEAL })] }) },
+      ['PATCH /api/deal-candidates/' + C1]: b => { patched = b; return { status: 200, body: cand({ status: 'new' }) }; },
+    }));
+    const stuck = w.card().querySelector('[data-row="' + C1 + '"]');
+    ok(/Sent, but no deal was made\. Restore it to try again\./.test(stuck.textContent) && !!stuck.querySelector('[data-act="restore"]') &&
+      !stuck.querySelector('[data-act="send"]'), 'a sent row with no deal says so and offers Restore');
+    const done = w.card().querySelector('[data-row="' + C2 + '"]');
+    ok(/Sent to Your deals/.test(done.textContent) && !done.querySelector('[data-act]'), 'a sent row with its deal offers nothing to change');
+    stuck.querySelector('[data-act="restore"]').click();
+    await settle();
+    eq(patched, { status: 'new' }, 'Restore sends status new');
   }
 
   // ── 3. send, dismiss, restore ──────────────────────────────────────
@@ -306,6 +331,8 @@ async function main() {
   ok(!/fetch\(/.test(CAND_SRC) && /flApi\.callX\(/.test(CAND_SRC), 'every call goes through flApi.callX');
   ok(!/data-addr=|df-analyze|Zillow|Redfin|Craigslist|Realtor\.com|Facebook/.test(CAND_SRC) && !/data-addr=|df-analyze/.test(FINDER),
     'no sample rows, and candidates.js names no scraped site');
+  ok(/Where \(ZIP codes or City, ST, separated by ; — up to 5\)/.test(FINDER) && !/Zillow|a county/.test(FINDER),
+    'the Where hint asks only for what the search accepts');
   ok(/id="df-candidates"/.test(FINDER) && FINDER.indexOf(NOT_CONNECTED) >= 0, 'the card is a mount that starts with the honest words');
   ok(/innerHTML/.test(CAND_SRC) && !/innerHTML\s*=\s*[^;]*\bc\.(address|source_url|city)\b/.test(CAND_SRC), 'no raw value is put into markup');
   ok(/Scout can read the candidates/.test(read('layers/deal-finder/learning/EMPLOYEE.md')) &&

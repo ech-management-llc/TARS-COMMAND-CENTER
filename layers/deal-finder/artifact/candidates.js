@@ -36,6 +36,8 @@
       'Your buy box is saved. When a listing source is connected, Scout will search it with this buy box and show real matches ' +
       'here, each with a link and the date it was found. For now, enter a property by hand.',
     rate: 'Searched recently; try again in a while',
+    noAccess: 'Listings are not available to this account.',
+    sentNoDeal: 'Sent, but no deal was made. Restore it to try again.',
     failed: 'The listing source did not answer, so nothing was changed. Try again later.'
   };
   var PROVIDERS = { rentcast: 'RentCast' };
@@ -96,8 +98,12 @@
     if (c.in_deals_deal_id) {
       html += '<span class="dfc-note">Already in Your deals</span>' +
         '<button type="button" class="df-btn ghost dfc-btn" data-act="open" data-id="' + id + '">Open</button>';
-    } else if (c.status === 'sent') {
+    } else if (c.status === 'sent' && c.deal_id) {
       html += '<span class="dfc-note">Sent to Your deals</span>';
+    } else if (c.status === 'sent') {
+      // A send that was cut off before its deal was made: the server lets it be restored.
+      html += '<span class="dfc-note">' + esc(T.sentNoDeal) + '</span>' +
+        '<button type="button" class="df-btn ghost dfc-btn" data-act="restore" data-id="' + id + '">Restore</button>';
     } else {
       html += '<button type="button" class="df-btn primary dfc-btn" data-act="send" data-id="' + id + '">Send to Your deals</button>';
       html += c.status === 'dismissed'
@@ -172,6 +178,10 @@
           S.body = r.data; S.view = 'list';
           S.list = Array.isArray(r.data.candidates) ? r.data.candidates : [];
           setTag(r.data.connected === true);
+        } else if (r && r.status === 403) {
+          // Not an outage: this account cannot have a candidate list (no company, or disabled).
+          S.body = null; S.list = []; S.view = 'error';
+          S.err = sentence(detail(r)) || T.noAccess;
         } else {
           S.body = null; S.list = []; S.view = 'error';
           S.err = detail(r) ? 'Listings could not be loaded: ' + sentence(detail(r)) : 'Listings could not be loaded just now.';
