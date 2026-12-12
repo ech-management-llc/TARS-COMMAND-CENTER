@@ -76,7 +76,11 @@
     propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts', propose_tax_record: 'taxes',
     propose_intake_payable: 'vendors-payables', propose_intake_insurance: 'insurance',
     propose_intake_compliance: 'compliance',
-    propose_lp_update: 'investor-reporting', propose_inbox_route: 'inbox' };
+    propose_lp_update: 'investor-reporting', propose_inbox_route: 'inbox',
+    // Margo's 1031 record (W4-10, wired at W4-INT): the board has no 1031 screen (Sell / Exit stays static under A-7),
+    // and an exchange shows only as its 45-day and 180-day dates on the Calendar, so that is the tile it opens. A change
+    // to one (propose_exchange_1031_update) moves the same dates, so it opens the same tile.
+    propose_exchange_1031: 'calendar', propose_exchange_1031_update: 'calendar' };
   // An admin record change opens the tile of the record's own kind when the draft names it (proposed_diff.target.kind).
   var TOOL_ADMIN_CHANGE = { propose_admin_record_update: 'y', propose_admin_record_delete: 'y' };
   // Tools whose server never takes a company change at approval (W4-02a, W4-03, W4-05b): the edit form shows the
@@ -186,9 +190,11 @@
   function aiTitle(row, args) {
     if (typeof row.summary === 'string' && row.summary.trim()) return row.summary.trim();
     if (row.tool === TOOL_ADMIN) return 'File a ' + kindLabel(args.kind) + ' record';
-    if (row.tool === TOOL_LINK) return 'Link a document';
-    // the committer's own card title (W4-03): plain text, drawn escaped like every other title
+    // the committer's own card title (W4-03, W4-INT): plain text, drawn escaped like every other title. It comes before
+    // every generic wording (a document link's card names what it links to); only an admin record keeps the inbox's
+    // own words above, because its card names the kind by its stored slug.
     if (isObj(row.card) && typeof row.card.title === 'string' && row.card.title.trim()) return row.card.title.trim();
+    if (row.tool === TOOL_LINK) return 'Link a document';
     return 'Proposed change: ' + (words(row.tool) || 'unnamed');
   }
   function normalizeAi(row, empById) {
@@ -291,7 +297,10 @@
     if (st === 422) return sentence(said) || 'The server did not accept that. Nothing was saved.';
     if (st === 503) {
       if (/calendar event creation is not enabled/i.test(said)) return 'Google Calendar writes are not turned on yet. Nothing was saved.';
-      if (/not set up|database update|schema patch/i.test(said)) return 'AI drafts are not set up yet, a database update has not been applied. Nothing was saved.';
+      if (/AI employees|patch 025/i.test(said)) return 'AI drafts are not set up yet, a database update has not been applied. Nothing was saved.';
+      // a wave 4 record (investor update, inbox filing, tax record...) whose own patch (068-074) is not applied yet: the
+      // queue itself works, so say it is this part, not AI drafts as a whole
+      if (/not set up|database update|schema patch/i.test(said)) return 'This part needs a database update that has not been applied yet. Nothing was saved.';
       return 'That part is not turned on yet. Nothing was saved.';
     }
     if (st === 502 && said) return 'The server could not finish this: ' + sentence(said);

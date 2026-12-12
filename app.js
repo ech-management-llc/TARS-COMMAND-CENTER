@@ -3028,6 +3028,19 @@ const CARD_FIGURES = {
     return cLine([open ? cPlural(open, 'open report') : 'No open reports',
                  cNum(d.blockers_open) && d.blockers_open ? d.blockers_open + ' blocking' : ''], d.blockers_open ? 'warn' : '');
   },
+  // GET /api/inbox/items?status=open (W4-14) — {ready, items}: messages still to file. On the API 'open' means not filed to any record
+  // (filing turns a row 'filed', unfiling turns it back to 'open'), so the line says 'to file'. It is not a
+  // mailbox count (the API never reads the mailbox for this). ready:false = patch 074 not applied, never "0". The API
+  // answers at most `limit` rows, so a full page says "or more" rather than a number it did not count.
+  inbox(d, l){
+    if (!d || typeof d !== 'object' || typeof d.ready !== 'boolean' || !Array.isArray(d.items)) return null;
+    if (d.ready === false) return cLine([CARD_WORDS.not_set_up]);
+    const n = d.items.filter(r => r && r.status === 'open').length;
+    const m = /[?&]limit=(\d+)/.exec((l && l.data && l.data.route) || '');
+    const full = !!m && d.items.length >= Number(m[1]);
+    if (!n) return cLine(['No messages to file']);
+    return cLine([(full ? n + ' or more messages' : cPlural(n, 'message')) + ' to file']);
+  },
   // GET /api/connections/status — what is linked
   connections(d){
     if (!d || typeof d !== 'object') return null;
