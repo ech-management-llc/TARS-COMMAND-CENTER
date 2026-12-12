@@ -150,13 +150,16 @@
     <div class="df-status" id="dm-status" role="status"></div>
   </div>
 
-  <!-- CANDIDATES — honest empty state. No sample rows: a row here would become a real deal in
-       the account the moment someone pressed Analyze. Real matches arrive once a listing source
-       is connected. -->
+  <!-- CANDIDATES — listings the connected listing source found for your buy box (candidates.js,
+       GET /api/deal-candidates). No sample rows anywhere: a row only ever comes from a licensed
+       listing source the owner connected, and it becomes a deal only when a person presses Send.
+       The words below are what shows until the list loads, and stay while nothing is connected. -->
   <div class="card" data-view-section="candidates">
     <div class="section-label" style="margin:0 0 8px">CANDIDATES</div>
-    <div id="df-candidates-empty" style="font-size:13px;line-height:1.5">No candidates yet. Connect a listing source or enter one by hand.</div>
-    <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property by hand</b> above to start a deal.</div>
+    <div id="df-candidates">
+      <div id="df-candidates-empty" style="font-size:13px;line-height:1.5">No candidates yet. Connect a listing source or enter one by hand.</div>
+      <div style="font-size:11px;color:var(--dim);margin-top:8px">Listing search is not connected yet, so nothing is shown here. Use <b>Enter a property by hand</b> above to start a deal.</div>
+    </div>
   </div>
 
   <!-- YOUR DEALS — the account's saved deals (shared/fl-deals-list.js) -->
@@ -181,10 +184,12 @@
 <script src="../../../shared/fl-state.js?v=20261211a"></script>
 <script src="../../../shared/fl-api-deals.js?v=20261211a"></script>
 <script src="../../../shared/fl-deals-list.js?v=20261211a"></script>
+<script src="candidates.js"></script>
 <script>
   var BUYBOX_KEY='fl_buybox_v1', PIPE_KEY='fl_deal_pipeline_v1';
   var PENDING=null;   // the carry of a property whose save was refused (for "open without saving")
   var DEALS=null;     // the Your deals card
+  var CANDS=null;     // the Candidates card (candidates.js)
 
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function $(id){ return document.getElementById(id); }
@@ -322,14 +327,28 @@
 
   document.addEventListener('input', function(e){ if(e.target.closest && e.target.closest('#df-buybox-form')) saveBuyBox(); });
 
-  // Listing search is not connected: say so, search nothing, show nothing made up.
-  $('df-find').addEventListener('click', function(){
-    saveBuyBox();
-    $('df-scrape-msg').textContent = 'Listing search is not connected yet, so nothing was searched and no listings are shown. '+
-      'Your buy box is saved. When a listing source is connected, Scout will search it with this buy box and show real matches '+
-      'here, each with a link and the date it was found. For now, enter a property by hand.';
+  // Find listings. Signed in with the Candidates card: the buy box is saved to the account, then the
+  // server searches the connected listing source (or says plainly that none is connected). Otherwise:
+  // say it is not connected, search nothing, show nothing made up.
+  function showFind(text, kind){
+    var m=$('df-scrape-msg');
+    m.textContent = text;
+    m.className = kind==='err' ? 'df-status err' : kind==='ok' ? 'df-status ok' : '';
     $('df-scrape').classList.remove('df-hide');
     $('df-scrape').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
+  $('df-find').addEventListener('click', function(){
+    saveBuyBox();
+    if(CANDS && signedIn()){
+      var go=$('df-find'); go.disabled=true;
+      showFind('Searching your listing source with this buy box…');
+      CANDS.find(readBuyBox()).then(function(r){ go.disabled=false; showFind(r.text, r.kind); },
+        function(){ go.disabled=false; showFind('The search could not run just now. Try again in a moment.', 'err'); });
+      return;
+    }
+    showFind('Listing search is not connected yet, so nothing was searched and no listings are shown. '+
+      'Your buy box is saved. When a listing source is connected, Scout will search it with this buy box and show real matches '+
+      'here, each with a link and the date it was found. For now, enter a property by hand.');
   });
 
   $('df-manual-toggle').addEventListener('click', function(){
@@ -357,6 +376,14 @@
   loadCompanies();
   if(window.FLDealsList) DEALS = FLDealsList.mount({ host:'#df-deals',
     emptyText:'No deals yet. Enter a property by hand above to start one.' });
+  // Candidates: Send makes a real deal (POST /api/deal-candidates/{id}/send) under the company picked
+  // in the form above, then Your deals reloads and the new deal opens where Your deals opens it.
+  if(window.FLCandidates) CANDS = FLCandidates.mount({ host:'#df-candidates', findTag:'#df-find .df-tag',
+    company:function(){ return $('dm-entity').value||null; },
+    onSent:function(deal){
+      if(DEALS) DEALS.reload();
+      if(window.FLDealsList && FLDealsList.openByStage) FLDealsList.openByStage(deal);
+    } });
 
   // honest persistence label (Part B): present-tense (describes the behavior; not a claim that a
   // specific save already completed — the PUT is debounced/fire-and-forget).
