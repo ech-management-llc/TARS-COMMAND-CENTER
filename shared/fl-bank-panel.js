@@ -9,10 +9,13 @@
                 'Not a business account'. A company is picked only for the three counting choices; the PATCH always
                 sends both keys, entity_code null for the other two. No account joins any figure until a person
                 attributes it (the server's rule; this screen only asks).
-     activity   'Show recent activity' reads the account's last 10 bank rows (GET /api/bank/accounts/{id}/recent).
+     activity   'Show recent activity' reads the account's last 10 bank rows (GET /api/bank/accounts/{id}/recent),
+                each amount as money in or money out (Plaid's sign: positive = out); the server's note when it keeps
+                no activity for the account.
      reconnect  only for a connection the bank wants signed into again (login required / expiring) or that has new
-                accounts: asks the server for an update-mode link token and opens Plaid Link. A 404 means this server
-                has no reconnect route yet: the button goes away and the panel says so.
+                accounts: asks the server for an update-mode link token, then adds Plaid's Link script to the page
+                (only now, never on load) and opens it. A 404 means this server has no reconnect route yet: the button
+                goes away and the panel says so.
      disconnect behind a confirm that names the bank and says its accounts stop counting and history is kept. No
                 confirm, no call.
 
@@ -70,6 +73,35 @@
     plaidMissing: 'The bank connection window didn’t load. Reload this page and try again.',
   };
 
+  // Plaid Link is third-party code: it is added to the page only when the owner asks to reconnect, never on load.
+  var PLAID_SRC = 'https://cdn.plaid.com/link/v2/stable/link-initialize.js';
+  var PLAID_WAIT_MS = 20000;
+  var plaidLoading = null;
+  function loadPlaid() {
+    if (root.Plaid && typeof root.Plaid.create === 'function') return Promise.resolve(true);
+    if (plaidLoading) return plaidLoading;
+    var doc = root.document;
+    if (!doc || typeof doc.createElement !== 'function') return Promise.resolve(false);
+    plaidLoading = new Promise(function (resolve) {
+      var done = false;
+      function finish(okd) {
+        if (done) return;
+        done = true;
+        if (!okd) plaidLoading = null;   // a failed or stalled load may be tried again
+        resolve(!!(okd && root.Plaid && typeof root.Plaid.create === 'function'));
+      }
+      var s = doc.createElement('script');
+      s.src = PLAID_SRC;
+      s.async = true;
+      s.setAttribute('data-plaid-link', '');
+      s.onload = function () { finish(true); };
+      s.onerror = function () { finish(false); };
+      (doc.head || doc.body || doc.documentElement).appendChild(s);
+      if (typeof root.setTimeout === 'function') root.setTimeout(function () { finish(false); }, PLAID_WAIT_MS);
+    });
+    return plaidLoading;
+  }
+
   function statusChip(status) { return STATUS_WORDS[status] || null; }
   function attributionLabel(a) { return ATTR_WORDS[a] || 'Needs review'; }
   function isInScope(a) { return IN_SCOPE.indexOf(a) >= 0; }
@@ -81,6 +113,14 @@
     if (!isFinite(n)) return '—';
     var s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (n < 0 ? '-$' : '$') + s;
+  }
+  // Plaid's sign, stored as is (src/services/reports.py): a positive amount is money OUT, a negative one is money IN.
+  // Same words as fl-api-financials.js txAmountText, so an owner never reads a deposit as a minus.
+  function txAmount(v) {
+    if (v === null || v === undefined || v === '') return '—';
+    var n = Number(v);
+    if (!isFinite(n)) return '—';
+    return (n < 0 ? 'in ' : 'out ') + money(Math.abs(n));
   }
   function day(v) {
     if (!v) return null;
@@ -170,7 +210,12 @@
       return html;
     }
 
-    function recentHtml(key) {
+    // Messages, drafts and activity are kept by item / account id, never by position: a list that changes while
+    // a call is out (a disconnect) must not move an answer onto another bank or account.
+    function ikey(it, i) { return it && it.id != null ? 'id:' + it.id : 'i:' + i; }
+    function akey(acc, i, a) { return acc && acc.id != null ? 'id:' + acc.id : 'i:' + i + ':' + a; }
+
+    function recentHtml(key, domKey) {
       var r = st.recent[key];
       if (!r) return '';
       if (r.loading) return '<div class="small muted">Loading recent activity…</div>';
@@ -178,13 +223,14 @@
       var rows = r.rows.map(function (t) {
         var what = t.description || t.merchant_name || '';
         return '<tr><td>' + esc(day(t.posted_date) || '') + '</td><td>' + esc(what) + '</td><td style="text-align:right">' +
-          esc(money(t.amount)) + '</td></tr>';
+          esc(txAmount(t.amount)) + '</td></tr>';
       }).join('');
-      return '<table class="small" data-bank-recent="' + esc(key) + '"><tbody>' + rows + '</tbody></table>';
+      return '<table class="small" data-bank-recent="' + esc(domKey) + '"><tbody>' + rows + '</tbody></table>';
     }
 
     function accountHtml(i, a, acc) {
-      var key = i + ':' + a;
+      var dom = i + ':' + a;
+      var key = akey(acc, i, a);
       var draft = st.drafts[key] || {};
       var attr = draft.attribution || acc.attribution || 'needs_review';
       var code = draft.entity_code !== undefined ? draft.entity_code : acc.entity_code;
@@ -192,7 +238,7 @@
         return '<option value="' + v + '"' + (v === attr ? ' selected' : '') + '>' + esc(ATTR_WORDS[v]) + '</option>';
       }).join('');
       var shown = !!(st.recent[key] && !st.recent[key].hidden);
-      return '<div class="bank-acct" data-bank-acct="' + key + '" style="border-top:1px solid var(--line);padding:8px 0">' +
+      return '<div class="bank-acct" data-bank-acct="' + dom + '" style="border-top:1px solid var(--line);padding:8px 0">' +
         '<div><b>' + esc(acc.account_name || 'Account') + '</b> <span class="muted small">' + esc(typeWords(acc.account_type)) +
         (acc.mask ? ' ••' + esc(acc.mask) : '') + '</span>' +
         ' <span class="small" data-bank-balance>' + esc(money(acc.current_balance)) + '</span>' +
@@ -203,14 +249,15 @@
         entityOptions(code) + '</select></label> ' +
         '<button class="btn" type="button" data-act="save" data-i="' + i + '" data-a="' + a + '">Save</button> ' +
         '<button class="btn" type="button" data-act="recent" data-i="' + i + '" data-a="' + a + '">' + (shown ? 'Hide recent activity' : 'Show recent activity') + '</button>' +
-        '</div>' + msgHtml(st.acctMsg[key]) + (shown ? recentHtml(key) : '') + '</div>';
+        '</div>' + msgHtml(st.acctMsg[key]) + (shown ? recentHtml(key, dom) : '') + '</div>';
     }
 
     function itemHtml(i, it) {
       var chip = statusChip(it.status);
       var synced = lastSynced(it);
-      var relink = !st.relinkHidden[i] && RELINK_STATUSES.indexOf(it.status) >= 0;
-      var addNew = !st.relinkHidden[i] && it.new_accounts_available === true && RELINK_STATUSES.indexOf(it.status) < 0;
+      var ik = ikey(it, i);
+      var relink = !st.relinkHidden[ik] && RELINK_STATUSES.indexOf(it.status) >= 0;
+      var addNew = !st.relinkHidden[ik] && it.new_accounts_available === true && RELINK_STATUSES.indexOf(it.status) < 0;
       var accts = accountsOf(it);
       return '<div class="card bank-item" data-bank-item="' + i + '">' +
         '<div class="row-sb"><div><b>' + esc(it.institution_name || 'Bank connection') + '</b>' +
@@ -221,7 +268,7 @@
         (relink ? '<button class="btn" type="button" data-act="relink" data-i="' + i + '">Reconnect</button> ' : '') +
         (addNew ? '<button class="btn" type="button" data-act="relink-new" data-i="' + i + '">Link the new accounts</button> ' : '') +
         '<button class="btn" type="button" data-act="disconnect" data-i="' + i + '">Disconnect</button></div></div>' +
-        msgHtml(st.itemMsg[i]) +
+        msgHtml(st.itemMsg[ik]) +
         (accts.length ? accts.map(function (acc, a) { return accountHtml(i, a, acc || {}); }).join('')
           : '<div class="small muted">The bank sent no accounts for this connection.</div>') +
         '</div>';
@@ -285,7 +332,7 @@
     }
 
     function readDraft(i, a) {
-      var key = i + ':' + a;
+      var key = akey(accountsOf(st.items[i])[a], i, a);
       var attrSel = el.querySelector('select[data-field="attr"][data-i="' + i + '"][data-a="' + a + '"]');
       var entSel = el.querySelector('select[data-field="entity"][data-i="' + i + '"][data-a="' + a + '"]');
       var d = { attribution: attrSel ? attrSel.value : 'needs_review', entity_code: entSel ? (entSel.value || null) : null };
@@ -296,7 +343,7 @@
     function save(i, a) {
       var it = st.items[i], acc = accountsOf(it)[a];
       if (!acc) return Promise.resolve();
-      var key = i + ':' + a;
+      var key = akey(acc, i, a);
       var d = readDraft(i, a);
       if (isInScope(d.attribution) && !d.entity_code) {
         st.acctMsg[key] = { err: true, text: W.pickCompany }; render(); return Promise.resolve();
@@ -320,7 +367,7 @@
     function toggleRecent(i, a) {
       var it = st.items[i], acc = accountsOf(it)[a];
       if (!acc) return Promise.resolve();
-      var key = i + ':' + a;
+      var key = akey(acc, i, a);
       var cur = st.recent[key];
       if (cur && !cur.hidden && !cur.loading) { cur.hidden = true; render(); return Promise.resolve(); }
       st.recent[key] = { loading: true }; render();
@@ -329,6 +376,7 @@
         if (res && res.ok && res.data) {
           var rows = Array.isArray(res.data.transactions) ? res.data.transactions.slice(0, 10) : [];
           if (res.data.transactions_available === false) r = { text: W.recentNeedsUpdate };
+          else if (!rows.length && typeof res.data.note === 'string' && res.data.note) r = { text: res.data.note };
           else if (!rows.length) r = { text: W.recentEmpty };
           else r = { rows: rows };
         } else if (res && res.status === 404) {
@@ -348,34 +396,38 @@
     function relink(i, selection) {
       var it = st.items[i];
       if (!it) return Promise.resolve();
-      st.itemMsg[i] = { text: 'Asking for a secure link…' }; render();
+      var ik = ikey(it, i);
+      st.itemMsg[ik] = { text: 'Asking for a secure link…' }; render();
       return bank().relinkToken(it.id, selection).then(function (res) {
         if (res && res.ok && res.data && res.data.link_token) {
-          if (!root.Plaid || typeof root.Plaid.create !== 'function') { st.itemMsg[i] = { err: true, text: W.plaidMissing }; render(); return; }
-          st.itemMsg[i] = { text: 'Finish in the bank window.' }; render();
-          var h = root.Plaid.create({
-            token: res.data.link_token,
-            onSuccess: function () {
-              st.itemMsg[i] = { text: selection
-                ? 'Done. The new accounts arrive on the next sync and wait for your review.'
-                : 'Reconnected. This connection updates again on its next sync.' };
-              render();
-            },
-            onExit: function (err) {
-              st.itemMsg[i] = err ? { err: true, text: 'The bank window closed before finishing. Nothing was changed.' } : null;
-              render();
-            },
+          var token = res.data.link_token;
+          st.itemMsg[ik] = { text: 'Opening the bank window…' }; render();
+          return loadPlaid().then(function (have) {
+            if (!have) { st.itemMsg[ik] = { err: true, text: W.plaidMissing }; render(); return; }
+            st.itemMsg[ik] = { text: 'Finish in the bank window.' }; render();
+            var h = root.Plaid.create({
+              token: token,
+              onSuccess: function () {
+                st.itemMsg[ik] = { text: selection
+                  ? 'Done. The new accounts arrive on the next sync and wait for your review.'
+                  : 'Reconnected. This connection updates again on its next sync.' };
+                render();
+              },
+              onExit: function (err) {
+                st.itemMsg[ik] = err ? { err: true, text: 'The bank window closed before finishing. Nothing was changed.' } : null;
+                render();
+              },
+            });
+            h.open();
           });
-          h.open();
-          return;
         }
         if (res && res.status === 404) {
-          st.relinkHidden[i] = true;
-          st.itemMsg[i] = { text: W.relinkMissing };
+          st.relinkHidden[ik] = true;
+          st.itemMsg[ik] = { text: W.relinkMissing };
         } else if (res && res.status === 403) {
-          st.itemMsg[i] = { err: true, text: 'Only the account owner can reconnect a bank.' };
+          st.itemMsg[ik] = { err: true, text: 'Only the account owner can reconnect a bank.' };
         } else {
-          st.itemMsg[i] = { err: true, text: errorWords(res, 'reconnect') };
+          st.itemMsg[ik] = { err: true, text: errorWords(res, 'reconnect') };
         }
         render();
       });
@@ -385,18 +437,24 @@
       var it = st.items[i];
       if (!it) return Promise.resolve();
       var name = it.institution_name || 'this bank';
+      var ik = ikey(it, i);
       var ask = 'Disconnect ' + name + '? Its accounts stop counting toward your numbers. The history already brought in is kept.';
       var yes = typeof root.confirm === 'function' ? root.confirm(ask) : false;
       if (!yes) return Promise.resolve();
-      st.itemMsg[i] = { text: 'Disconnecting…' }; render();
+      st.itemMsg[ik] = { text: 'Disconnecting…' }; render();
       return bank().revoke(it.id).then(function (res) {
         if (res && res.ok) {
           var note = res.data && typeof res.data.note === 'string' ? ' ' + res.data.note : '';
-          st.items.splice(i, 1);
-          st.itemMsg = {}; st.acctMsg = {}; st.recent = {}; st.drafts = {}; st.relinkHidden = {};
+          var k = st.items.indexOf(it);   // by identity: another disconnect may have moved it meanwhile
+          if (k >= 0) st.items.splice(k, 1);
+          delete st.itemMsg[ik]; delete st.relinkHidden[ik];
+          accountsOf(it).forEach(function (acc, a) {
+            var ak = akey(acc, i, a);
+            delete st.acctMsg[ak]; delete st.recent[ak]; delete st.drafts[ak];
+          });
           st.msg = { text: 'Disconnected ' + name + '. Its accounts no longer count; the history is kept.' + note };
         } else {
-          st.itemMsg[i] = { err: true, text: errorWords(res, 'disconnect') };
+          st.itemMsg[ik] = { err: true, text: errorWords(res, 'disconnect') };
         }
         render();
       });
@@ -431,7 +489,7 @@
   }
 
   var api = {
-    mount: mount, esc: esc, money: money, statusChip: statusChip, attributionLabel: attributionLabel,
+    mount: mount, esc: esc, money: money, txAmount: txAmount, PLAID_SRC: PLAID_SRC, statusChip: statusChip, attributionLabel: attributionLabel,
     isInScope: isInScope, testMode: testMode, waitingCopy: waitingCopy, waitingCount: waitingCount,
     lastSynced: lastSynced, errorWords: errorWords, WORDS: W, ATTR_WORDS: ATTR_WORDS, STATUS_WORDS: STATUS_WORDS,
   };

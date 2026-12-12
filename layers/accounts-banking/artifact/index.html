@@ -15,8 +15,8 @@
 <script src="../../../shared/fl-linked-docs.js?v=20261212b"></script>
 <script src="../../../shared/fl-labels.js?v=20261212b"></script>
 <script src="../../../shared/fl-records-tile.js?v=20261212b"></script>
-<!-- W5-02b: Bank connections (review, attribute, disconnect). Plaid Link is loaded only for Reconnect (update mode). -->
-<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<!-- W5-02b: Bank connections (review, attribute, disconnect). Plaid Link is not loaded here: the bank panel adds it
+     only when the owner clicks Reconnect (update mode), so this page runs no outside code on a plain visit. -->
 <script src="../../../shared/fl-api-banking.js?v=20261212b"></script>
 <script src="../../../shared/fl-bank-panel.js?v=20261212b"></script>
 <script>try{ FLBankPanel.mount(document.getElementById('bank-root')); }catch(e){}</script>
