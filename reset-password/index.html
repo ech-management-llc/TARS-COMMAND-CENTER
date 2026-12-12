@@ -45,10 +45,12 @@
   <div id="state" class="msg hide"></div>
 </div>
 
+<script src="../config/env.js"></script>
 <script>
 (function(){
   // Public config (same publishable anon key the app ships — safe client-side).
-  var SUPA = { url:'https://vnsbmzbnvszgsibttkot.supabase.co',
+  // config/env.js (loaded first) picks the copy; the literal is the production fallback.
+  var SUPA = window.FL_SUPABASE || { url:'https://vnsbmzbnvszgsibttkot.supabase.co',
                anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL' };
 
   function $(id){ return document.getElementById(id); }
