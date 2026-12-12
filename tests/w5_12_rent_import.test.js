@@ -62,6 +62,8 @@ const CSV = 'Property,Unit,Tenant,Rent,Lease Start\n12 Rivergate Way,G,Max Reed,
     eq(R.summaryText(p), 'This file has 6 rows. Importing it would add 2 new doors, 1 new lease (with 1 new renter), 1 payment to record. 1 row is already in your records. 1 row is not one of your properties and will be left alone. 1 row needs a check by hand. 1 row differs from your records; the import does not change them. 1 row has a problem.', 'the summary sentence');
     eq(R.summaryText({ rows_total: 2, rows_error: 0, halted: false, summary: { matched: 2 } }), 'This file has 2 rows. Importing it would add nothing new. 2 rows are already in your records.', 'a second import adds nothing');
     ok(/cannot be imported/.test(R.summaryText({ rows_total: 9, rows_error: 1, halted: true, summary: {} })), 'a halted plan says it cannot be imported');
+    // C-3: a one-row file whose row is matched and whose paid column is already recorded is ONE row
+    eq(R.summaryText({ rows_total: 1, rows_error: 0, halted: false, summary: { matched: 1, already_imported: 0, paid_column_already_imported: 1 } }), 'This file has 1 row. Importing it would add nothing new. 1 row is already in your records. 1 payment from the rent paid column is already recorded for this month.', 'a matched row with its payment already recorded is counted once');
     eq(R.resultText({ done: 2, skipped: 2, failed: 0 }), 'Imported. 2 rows done, 2 left as they were. This wrote to your records only: no money moved and nothing was sent.', 'the result sentence');
     ok(/1 row could not be saved/.test(R.resultText({ done: 1, skipped: 0, failed: 1 })), 'a failed row is named, not hidden');
 
@@ -77,8 +79,20 @@ const CSV = 'Property,Unit,Tenant,Rent,Lease Start\n12 Rivergate Way,G,Max Reed,
     eq(R.errorWords(e(503, 'rent ledger is not enabled yet (migration 034 pending)'), 'preview'), 'Recording payments is not switched on yet: the rent ledger needs a database update that has not been applied.', '503 ledger words');
     eq(R.errorWords(e(503, 'the rent roll is not enabled yet'), 'preview'), 'The rent roll needs a database update that has not been applied yet.', '503 tables words');
     eq(R.errorWords(e(429, 'too many'), 'preview'), 'Too many tries in a minute. Wait a minute and try again.', '429 words');
-    eq(R.errorWords(e(0), 'commit'), 'Could not reach Foundation Layer. Check your connection and try again. Nothing was imported.', 'no answer');
-    eq(R.errorWords(e(500, 'x'), 'commit'), 'Something went wrong (error 500). Nothing was imported.', 'anything else on commit');
+    // S-1: a lost or failed commit may have saved rows: its outcome is unknown, never "nothing"
+    const UNKNOWN = ' We could not confirm whether the import finished. Preview the file again to see what is already in your records.';
+    eq(R.errorWords(e(0), 'commit'), 'Could not reach Foundation Layer. Check your connection and try again.' + UNKNOWN, 'no answer on commit: outcome unknown');
+    eq(R.errorWords(e(0), 'preview'), 'Could not reach Foundation Layer. Check your connection and try again.', 'no answer on preview');
+    eq(R.errorWords(e(500, 'x'), 'commit'), 'Something went wrong (error 500).' + UNKNOWN, 'anything else on commit: outcome unknown');
+    eq(R.errorWords(e(502, 'x'), 'commit'), 'Something went wrong (error 502).' + UNKNOWN, 'a gateway error on commit: outcome unknown');
+    eq(R.errorWords(e(503, 'the rent roll is not enabled yet'), 'commit'), 'The rent roll needs a database update that has not been applied yet.' + UNKNOWN, '503 on commit: outcome unknown');
+    eq(R.errorWords(e(429, 'too many rent imports are running right now — try again in a minute'), 'commit'), 'Too many imports are running right now. Wait a minute and try again. Nothing was imported.', 'the process-cap 429 words');
+    [0, 500, 502, 503].forEach((s) => ok(!/Nothing was imported/.test(R.errorWords(e(s, 'x'), 'commit')), 'an unknown commit outcome never says nothing was imported (' + s + ')'));
+    [401, 403, 409, 413, 422, 429].forEach((s) => ok(/Nothing was imported\.$/.test(R.errorWords(e(s, 'x'), 'commit')), 'a refusal before any write says nothing was imported (' + s + ')'));
+    eq([0, 401, 403, 409, 413, 422, 429, 500, 503].map((s) => R.commitUnknown({ status: s })), [true, false, false, false, false, false, false, true, true], 'which commit failures leave the outcome unknown');
+    // C-5: a commit where every row failed does not say "Imported."
+    eq(R.resultText({ done: 0, skipped: 0, failed: 2 }), 'Nothing could be saved: 2 rows could not be saved. Preview the file again to see what is left. No money moved and nothing was sent.', 'every row failed');
+    ok(!/^Imported/.test(R.resultText({ done: 0, skipped: 1, failed: 1 })), 'no row done and one failed is not "Imported."');
     [0, 401, 403, 409, 413, 422, 429, 500, 503].forEach((s) => ok(!/^Imported/.test(R.errorWords(e(s, 'x'), 'commit')), 'a refused commit never claims success (' + s + ')'));
   }
 
@@ -225,6 +239,29 @@ const CSV = 'Property,Unit,Tenant,Rent,Lease Start\n12 Rivergate Way,G,Max Reed,
     ok(pg.$('ri-commit').disabled, 'the import button stays off until a new preview');
     await click(pg.$('ri-commit'));
     eq(pg.calls.length, 2, 'a second press sends nothing');
+  }
+
+  section('2d2. a commit whose answer is lost');
+  {
+    const pg = await makePage({ answers: { '/api/rent-import/preview': { ok: true, status: 200, data: previewData() } } });
+    await chooseFile(pg, CSV);
+    await click(pg.$('ri-preview'));
+    pg.win.flApi.callX = function (m2, p2, b2) { pg.calls.push([m2, p2, b2]); return Promise.reject(new Error('network down')); };
+    await click(pg.$('ri-commit'));
+    eq(pg.$('ri-commitmsg').textContent, 'Could not reach Foundation Layer. Check your connection and try again. We could not confirm whether the import finished. Preview the file again to see what is already in your records.', 'a lost commit says the outcome is unknown');
+    ok(!/Nothing was imported/.test(pg.$('ri-commitmsg').textContent), 'never "nothing was imported" after a lost commit');
+    eq(pg.$('ri-done').style.display, 'none', 'no result card: nothing is claimed');
+    ok(pg.$('ri-commit').disabled, 'the import button stays off: preview again first');
+    await click(pg.$('ri-commit'));
+    eq(pg.calls.length, 2, 'a second press sends nothing');
+    const pg2 = await makePage({ answers: {
+      '/api/rent-import/preview': { ok: true, status: 200, data: previewData() },
+      '/api/rent-import/commit': { ok: false, status: 502, data: null } } });
+    await chooseFile(pg2, CSV);
+    await click(pg2.$('ri-preview'));
+    await click(pg2.$('ri-commit'));
+    ok(/We could not confirm whether the import finished/.test(pg2.$('ri-commitmsg').textContent), 'a gateway error on commit: outcome unknown');
+    ok(pg2.$('ri-commit').disabled, 'and the import button stays off');
   }
 
   section('2e. halted');

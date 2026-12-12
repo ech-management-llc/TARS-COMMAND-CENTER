@@ -80,8 +80,12 @@
     if (s.payments_to_post) adds.push(plural(s.payments_to_post, 'payment') + ' to record');
     parts.push('This file has ' + plural(p.rows_total || 0, 'row') + '.');
     parts.push(adds.length ? 'Importing it would add ' + adds.join(', ') + '.' : 'Importing it would add nothing new.');
+    // matched and already_imported are separate rows; a matched row's paid-column payment that is
+    // already recorded is counted apart (paid_column_already_imported), never as a second row
     var same = (s.matched || 0) + (s.already_imported || 0);
     if (same) parts.push(plural(same, 'row') + (same === 1 ? ' is' : ' are') + ' already in your records.');
+    var paidSame = s.paid_column_already_imported || 0;
+    if (paidSame) parts.push(plural(paidSame, 'payment') + ' from the rent paid column ' + (paidSame === 1 ? 'is' : 'are') + ' already recorded for this month.');
     if (s.skipped_not_your_property) parts.push(plural(s.skipped_not_your_property, 'row') + (s.skipped_not_your_property === 1 ? ' is' : ' are') + ' not one of your properties and will be left alone.');
     if (s.conflicts) parts.push(plural(s.conflicts, 'row') + ' need' + (s.conflicts === 1 ? 's' : '') + ' a check by hand.');
     if (s.with_differences) parts.push(plural(s.with_differences, 'row') + ' differ' + (s.with_differences === 1 ? 's' : '') + ' from your records; the import does not change them.');
@@ -96,6 +100,11 @@
 
   function resultText(r) {
     if (!r) return '';
+    if (!r.done && r.failed) {
+      return 'Nothing could be saved: ' + plural(r.failed, 'row') + ' could not be saved' +
+        (r.skipped ? ' and ' + r.skipped + ' left as they were' : '') +
+        '. Preview the file again to see what is left. No money moved and nothing was sent.';
+    }
     return 'Imported. ' + plural(r.done || 0, 'row') + ' done, ' + r.skipped + ' left as they were' +
       (r.failed ? ', ' + plural(r.failed, 'row') + ' could not be saved (preview the file again to see what is left)' : '') +
       '. This wrote to your records only: no money moved and nothing was sent.';
@@ -113,14 +122,20 @@
     return '';
   }
 
+  /* The words for a commit whose outcome is unknown: the call was lost, or the server stopped
+     partway. Rows before that point may be saved, so never say "nothing was imported". */
+  var UNKNOWN = ' We could not confirm whether the import finished. Preview the file again to see what is already in your records.';
+
   /* The words for a refused or failed call. `stage` is 'preview' or 'commit'. Never says the
-     import happened. */
+     import happened, and only says nothing was imported for refusals that come before any
+     write (401, 403, 409, 413, 422, 429). */
   function errorWords(res, stage) {
     res = res || {};
     var detail = detailText(res.data);
-    var nothing = stage === 'commit' ? ' Nothing was imported.' : '';
+    var commit = stage === 'commit';
+    var nothing = commit ? ' Nothing was imported.' : '';
     switch (res.status) {
-      case 0: return 'Could not reach Foundation Layer. Check your connection and try again.' + nothing;
+      case 0: return 'Could not reach Foundation Layer. Check your connection and try again.' + (commit ? UNKNOWN : '');
       case 401: return 'Your session has ended. Sign in again, then try again.' + nothing;
       case 403:
         if (/tenant-less/.test(detail)) return 'Renters belong to an account, and this sign-in has none, so it cannot import renters.' + nothing;
@@ -133,18 +148,27 @@
       case 422:
         if (/more than 10%/.test(detail)) return haltWords() + nothing;
         return 'This file could not be read' + (detail ? ': ' + detail : '') + '.' + nothing;
-      case 429: return 'Too many tries in a minute. Wait a minute and try again.' + nothing;
+      case 429:
+        if (/rent imports are running/.test(detail)) return 'Too many imports are running right now. Wait a minute and try again.' + nothing;
+        return 'Too many tries in a minute. Wait a minute and try again.' + nothing;
       case 503:
-        if (/rent ledger/.test(detail)) return 'Recording payments is not switched on yet: the rent ledger needs a database update that has not been applied.' + nothing;
-        return 'The rent roll needs a database update that has not been applied yet.' + nothing;
-      default: return 'Something went wrong (error ' + res.status + ').' + (nothing || ' Nothing was previewed.');
+        if (/rent ledger/.test(detail)) return 'Recording payments is not switched on yet: the rent ledger needs a database update that has not been applied.' + (commit ? UNKNOWN : '');
+        return 'The rent roll needs a database update that has not been applied yet.' + (commit ? UNKNOWN : '');
+      default: return 'Something went wrong (error ' + res.status + ').' + (commit ? UNKNOWN : ' Nothing was previewed.');
     }
+  }
+
+  /* Whether a failed commit's outcome is unknown (the page then drops the preview, so the next
+     step is a fresh preview rather than a blind retry). */
+  function commitUnknown(res) {
+    var st = (res || {}).status;
+    return [401, 403, 409, 413, 422, 429].indexOf(st) < 0;
   }
 
   var api = {
     esc: esc, money: money, actionWords: actionWords, differenceWords: differenceWords,
     summaryText: summaryText, resultText: resultText, outcomeWords: outcomeWords,
-    errorWords: errorWords, detailText: detailText, haltWords: haltWords,
+    errorWords: errorWords, detailText: detailText, haltWords: haltWords, commitUnknown: commitUnknown,
   };
   root.FLRentImport = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
