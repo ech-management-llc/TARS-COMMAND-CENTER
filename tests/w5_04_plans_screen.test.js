@@ -179,6 +179,13 @@ async function partA() {
     eq(w(503, 'billing is not configured: checkout is not turned on yet', 'checkout'), 'Paying online is not turned on yet. Nothing was charged.', '503 checkout: not turned on, nothing charged');
     ok(/Could not reach the server\. Nothing was charged\./.test(w(0, '', 'checkout')), '0 checkout');
     ok(/Stripe could not open/.test(w(502, '', 'checkout')), '502 checkout');
+    // RB-03: GET /api/billing/plan answers a platform-support (genesis) sign-in 422 'tenant_id is required for a
+    // support read'; that is not "the server could not read that request"
+    eq(w(422, 'tenant_id is required for a support read', 'read'), 'Platform support sign-ins have no plan of their own; open an account to see its plan.', '422 support read: plain words for a platform sign-in');
+    eq(P.normalize({ ok: false, status: 422, data: { detail: 'tenant_id is required for a support read' } }, null, REGISTRY).problem,
+      'Platform support sign-ins have no plan of their own; open an account to see its plan.', 'and normalize carries them');
+    eq(w(422, '', 'read'), 'The server could not read that request.', '422 read with any other detail keeps the generic words');
+    ok(/not offered right now/.test(w(422, 'tenant_id is required for a support read', 'checkout')), 'checkout 422 is unchanged');
 
     const calls = [];
     const P2 = helper((m, p, b) => { calls.push([m, p, b]); return Promise.resolve({ ok: true, status: 200, data: { items: [], checkout_enabled: true, layer_checkout_enabled: true } }); });
@@ -331,6 +338,13 @@ async function partB() {
       eq(s.qa('[data-buy]').length, 0, o.tag + ': no Subscribe button');
       ok(!s.$('manage-btn'), o.tag + ': no Manage billing button');
       ok(/nothing to bill here/.test(s.txt('invoices')), o.tag + ': invoices say nothing is billed');
+      // RB-06: payment is on in the 'not offered' case (checkout_enabled, FL_BILLING_LIVE): the invoice line must not
+      // contradict the banner; everywhere else payment is off and the line says so
+      if (o.tag === 'not offered') {
+        ok(/Online payment is on/.test(s.txt('pay-banner')), o.tag + ': the banner says payment is on');
+        ok(!/not turned on/.test(s.txt('invoices')) && /Nothing has been bought on this account/.test(s.txt('invoices')),
+          o.tag + ': so the invoices line says nothing was bought, not that payment is off: ' + s.txt('invoices'));
+      } else ok(/Online payment is not turned on/.test(s.txt('invoices')), o.tag + ': invoices say payment is off');
       if (o.tag !== 'not offered') ok(/not turned on yet/.test(s.txt('pay-banner')), o.tag + ': the banner says online payment is off');
       if (o.tag !== 'not offered') eq(s.txt('o-pay'), 'Not on yet', o.tag + ': online payment is not on');
       const req = s.q('[data-req="investor-reporting"]');

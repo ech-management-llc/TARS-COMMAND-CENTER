@@ -96,10 +96,10 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Who can see what is decided by the Foundation Layer server on every request; this page only shows its answers.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212b"></script>
-<script src="../../../shared/fl-api.js?v=20261212b"></script>
-<script src="../../../shared/fl-state.js?v=20261212b"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212b"></script>
+<script src="../../../shared/fl-auth.js?v=20261212c"></script>
+<script src="../../../shared/fl-api.js?v=20261212c"></script>
+<script src="../../../shared/fl-state.js?v=20261212c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212c"></script>
 <script>
 (function(){
   'use strict';
@@ -216,7 +216,7 @@
   // POST /api/team/invite answers invite_email {sent, state, redirected, message}; POST /api/team/{id}/invite-email
   // (re)sends it. The reason is said from THIS list of plain words, never from the server's text (no server text
   // reaches markup). A state this page does not know is said as "no reason given".
-  var MAIL_ON = false;   // GET /api/connections/status mail_sender.sending_on — the resend button shows only then
+  var MAIL_ON = false;   // GET /api/connections/status mail_sender.sending_on + configured + switches.invite_email_enabled.on — the resend button shows only then
   var MAIL_REASON = {
     off: 'email is not turned on yet',
     feature_off: 'invitation emails are not turned on yet',
@@ -430,8 +430,13 @@
     var names = (window.flEntities && flEntities.listX) ? flEntities.listX() : Promise.resolve({ok:false,status:0,data:null});
     // whether email can be sent at all (W5-08): read-only, best effort — no answer means no resend button
     mailStatus().then(function(m){
+      // The send needs mail_send_enabled (sending_on), a Postmark key (configured) AND invite_email_enabled: the server's
+      // preflight refuses without any of them, so the button shows only when all three are on (an older API with no
+      // switches block hides it, which is honest).
       var ms = m && m.ok && m.data && typeof m.data === 'object' ? m.data.mail_sender : null;
-      var on = !!(ms && typeof ms === 'object' && ms.sending_on === true);
+      var sw = m && m.ok && m.data && typeof m.data === 'object' && m.data.switches && typeof m.data.switches === 'object' ? m.data.switches.invite_email_enabled : null;
+      var on = !!(ms && typeof ms === 'object' && ms.sending_on === true && ms.configured === true &&
+        sw && typeof sw === 'object' && sw.on === true);
       if(on !== MAIL_ON){ MAIL_ON = on; renderRoster(); }
     }, function(){});
     return names.then(function(r){

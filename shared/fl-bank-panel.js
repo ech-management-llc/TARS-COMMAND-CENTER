@@ -14,8 +14,9 @@
                 no activity for the account.
      reconnect  only for a connection the bank wants signed into again (login required / expiring) or that has new
                 accounts: asks the server for an update-mode link token, then adds Plaid's Link script to the page
-                (only now, never on load) and opens it. A 404 means this server has no reconnect route yet: the button
-                goes away and the panel says so.
+                (only now, never on load) and opens it. A 404 with FastAPI's bare 'Not Found' means this server has no
+                reconnect route yet: the button goes away and the panel says so. A 404 the route gave on purpose
+                ('connection not found': revoked or disconnected elsewhere) says the connection is gone and to reload.
      disconnect behind a confirm that names the bank and says its accounts stop counting and history is kept. No
                 confirm, no call.
 
@@ -68,6 +69,8 @@
     pickCompany: 'Pick the company this account belongs to, then save.',
     relinkMissing: 'Reconnecting isn’t available on this server yet.',
     recentMissing: 'Recent activity isn’t available on this server yet.',
+    accountGone: 'This account is no longer connected (it may have been disconnected somewhere else). Reload this page.',
+    connectionGone: 'This connection is no longer there (it may have been disconnected somewhere else). Reload this page.',
     recentNeedsUpdate: 'Recent activity needs a database update that has not been applied yet.',
     recentEmpty: 'No recent activity for this account yet.',
     plaidMissing: 'The bank connection window didn’t load. Reload this page and try again.',
@@ -159,6 +162,15 @@
     if (typeof d === 'string') return d;
     if (Array.isArray(d) && d.length && d[0] && d[0].msg) return String(d[0].msg);
     return '';
+  }
+
+  /* A 404 means "this server has no such route" only when it carries FastAPI's bare 'Not Found' (or no detail at
+     all). A mounted route that answers 404 on purpose names the record ('account not found', 'connection not
+     found'): the record is gone, the feature is not missing. */
+  function routeMissing(res) {
+    if (!res || res.status !== 404) return false;
+    var d = detailText(res.data).trim().toLowerCase();
+    return d === '' || d === 'not found';
   }
 
   /* Words for a refused call. `what` names the act ("save", "disconnect", "reconnect"). Plain text. */
@@ -380,7 +392,7 @@
           else if (!rows.length) r = { text: W.recentEmpty };
           else r = { rows: rows };
         } else if (res && res.status === 404) {
-          r = { text: W.recentMissing };
+          r = routeMissing(res) ? { text: W.recentMissing } : { err: true, text: W.accountGone };
         } else if (res && res.status === 403) {
           r = { err: true, text: W.owner };
         } else if (res && !res.status) {
@@ -421,9 +433,11 @@
             h.open();
           });
         }
-        if (res && res.status === 404) {
+        if (res && res.status === 404 && routeMissing(res)) {
           st.relinkHidden[ik] = true;
           st.itemMsg[ik] = { text: W.relinkMissing };
+        } else if (res && res.status === 404) {
+          st.itemMsg[ik] = { err: true, text: W.connectionGone };
         } else if (res && res.status === 403) {
           st.itemMsg[ik] = { err: true, text: 'Only the account owner can reconnect a bank.' };
         } else {
@@ -491,7 +505,7 @@
   var api = {
     mount: mount, esc: esc, money: money, txAmount: txAmount, PLAID_SRC: PLAID_SRC, statusChip: statusChip, attributionLabel: attributionLabel,
     isInScope: isInScope, testMode: testMode, waitingCopy: waitingCopy, waitingCount: waitingCount,
-    lastSynced: lastSynced, errorWords: errorWords, WORDS: W, ATTR_WORDS: ATTR_WORDS, STATUS_WORDS: STATUS_WORDS,
+    lastSynced: lastSynced, errorWords: errorWords, routeMissing: routeMissing, WORDS: W, ATTR_WORDS: ATTR_WORDS, STATUS_WORDS: STATUS_WORDS,
   };
   root.FLBankPanel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

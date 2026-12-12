@@ -421,10 +421,10 @@
   window.FL_SUPABASE = window.FL_SUPABASE || {url:'https://vnsbmzbnvszgsibttkot.supabase.co', anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL'};
   window.FL_API_BASE = window.FL_API_BASE || 'https://api.foundationlayerhq.com';
 </script>
-<script src="../shared/fl-auth.js?v=20261212b"></script>
-<script src="../shared/fl-api.js?v=20261212b"></script>
-<script src="../shared/fl-access.js?v=20261212b"></script>
-<script src="../shared/fl-state.js?v=20261212b"></script>
+<script src="../shared/fl-auth.js?v=20261212c"></script>
+<script src="../shared/fl-api.js?v=20261212c"></script>
+<script src="../shared/fl-access.js?v=20261212c"></script>
+<script src="../shared/fl-state.js?v=20261212c"></script>
 <script>
 const LAST_STEP=11;
 let ENTITIES=[];   // cached real entities for the dropdowns
@@ -780,7 +780,8 @@ function loadBanks(){
 }
 // A bank connection is the account's, not a company's (one Item spans every account at the bank): nothing here names an
 // entity — the server ignores one — and the accounts it brings in are reviewed one by one before they count.
-// Where a new connection's accounts are reviewed and attributed (W5-02b).
+// Where a new connection's accounts are reviewed and attributed (W5-02b). It opens in a new tab: the tile page on its
+// own has no way back here, so navigating in place would drop the owner out of Get set up mid-step.
 const ACCOUNTS_REVIEW_HREF='../layers/accounts-banking/artifact/index.html';
 function startPlaid(){
   if(!isAuthed()){setMsg('plaid_msg','err','Please sign in first.');return;}
@@ -807,7 +808,7 @@ function startPlaid(){
           if(!ex||ex.status!=='linked'){setMsg('plaid_msg','err','The bank connection didn’t finish. Nothing was stored — try again, or record the account by hand below.');return;}
           const n=(typeof ex.needs_review==='number')?ex.needs_review:(ex.accounts_provisioned||0);
           // W5-02b: the review happens on the Accounts tile's Bank connections panel (shared/fl-bank-panel.js).
-          setMsg('plaid_msg','ok','✓ Bank connected (sandbox) — '+esc(waitingCopy(n))+'. None of them counts toward your numbers until you review it. <a id="plaid_review" href="'+ACCOUNTS_REVIEW_HREF+'">Review them on Accounts</a>');
+          setMsg('plaid_msg','ok','✓ Bank connected (sandbox) — '+esc(waitingCopy(n))+'. None of them counts toward your numbers until you review it. <a id="plaid_review" href="'+ACCOUNTS_REVIEW_HREF+'" target="_blank" rel="noopener">Review them on Accounts</a>');
         });
       },
       onExit:function(err){if(err)setMsg('plaid_msg','err','The bank window closed before finishing. Nothing was stored.');else $('plaid_msg').innerHTML='';}

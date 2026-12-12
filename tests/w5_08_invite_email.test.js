@@ -188,7 +188,19 @@ const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
     const truthy = mount({ status: { ok: true, status: 200, data: { mail_sender: { sending_on: 'true' } } } });
     await flush();
     ok(!truthy.doc.querySelector('[data-invite-email]'), 'absent unless sending_on is exactly true');
-    const on = mount({ status: { ok: true, status: 200, data: { mail_sender: { configured: true, sending_on: true } } } });
+    // RC-2: mail sending on but invitation emails off (or no Postmark key): the server refuses every send with
+    // feature_off / no_key, so the button would be a dead control
+    const INV_ON = { invite_email_enabled: { on: true, declared: true } };
+    const invOff = mount({ status: { ok: true, status: 200, data: { mail_sender: { configured: true, sending_on: true }, switches: { invite_email_enabled: { on: false, declared: true } } } } });
+    await flush();
+    ok(!invOff.doc.querySelector('[data-invite-email]'), 'absent when invite_email_enabled is off, even with mail sending on');
+    const noSw = mount({ status: { ok: true, status: 200, data: { mail_sender: { configured: true, sending_on: true } } } });
+    await flush();
+    ok(!noSw.doc.querySelector('[data-invite-email]'), 'absent when the answer carries no switches block');
+    const noKey = mount({ status: { ok: true, status: 200, data: { mail_sender: { configured: false, sending_on: true }, switches: INV_ON } } });
+    await flush();
+    ok(!noKey.doc.querySelector('[data-invite-email]'), 'absent when no mail key is configured');
+    const on = mount({ status: { ok: true, status: 200, data: { mail_sender: { configured: true, sending_on: true }, switches: INV_ON } } });
     await flush();
     const btns = Array.from(on.doc.querySelectorAll('[data-invite-email]'));
     ok(btns.length === 1 && btns[0].getAttribute('data-invite-email') === MEMBER, 'one button, on the member row only: ' + btns.length);
@@ -197,7 +209,7 @@ const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
 
   section('5. pressing it sends through the shared helper and says the answer');
   {
-    const on = { ok: true, status: 200, data: { mail_sender: { sending_on: true } } };
+    const on = { ok: true, status: 200, data: { mail_sender: { configured: true, sending_on: true }, switches: { invite_email_enabled: { on: true, declared: true } } } };
     const t = mount({ status: on });
     await flush();
     t.doc.querySelector('[data-invite-email]').click();

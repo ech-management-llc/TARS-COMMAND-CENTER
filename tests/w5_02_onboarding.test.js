@@ -116,6 +116,9 @@ const reviewLink = (w) => w.$('plaid_msg').querySelector('a#plaid_review');
     ok(a !== null, 'a linked exchange shows the review link');
     eq(a && a.getAttribute('href'), '../layers/accounts-banking/artifact/index.html', 'the link opens the Accounts tile page');
     eq(a && a.textContent, 'Review them on Accounts', 'in plain words');
+    // RC-3: the tile page has no way back to Get set up, so the link opens beside it instead of replacing it
+    eq(a && a.getAttribute('target'), '_blank', 'it opens in a new tab, so Get set up stays where it was');
+    ok(a && /\bnoopener\b/.test(a.getAttribute('rel') || ''), 'with rel="noopener"');
     ok(/3 accounts waiting for your review/.test(w.$('plaid_msg').textContent), 'next to the waiting count');
   }
   {

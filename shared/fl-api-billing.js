@@ -105,6 +105,7 @@
     };
   }
 
+  var SUPPORT_READ_WORDS = 'Platform support sign-ins have no plan of their own; open an account to see its plan.';
   // Plain words for a failed call. kind: 'read' (the plan), 'checkout', 'portal'.
   function problem(answer, kind) {
     var st = answer && typeof answer.status === 'number' ? answer.status : 0;
@@ -127,6 +128,9 @@
     }
     if (st === 422) {
       if (kind === 'checkout') return 'This add-on is not offered right now.' + tail;
+      // a platform-support (genesis) sign-in reading the plan with no account named: it has no plan of its own
+      if (kind === 'read' && (d.indexOf('support read') >= 0 || d.indexOf('tenant_id is required') >= 0))
+        return SUPPORT_READ_WORDS;
       return 'The server could not read that request.' + tail;
     }
     if (st === 503) {

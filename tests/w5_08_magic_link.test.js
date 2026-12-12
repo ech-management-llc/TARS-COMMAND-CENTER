@@ -68,7 +68,7 @@ function makeWindow(handler, opts) {
     if (a === 'reject') return Promise.reject(new TypeError('Failed to fetch'));
     return Promise.resolve(response(a[0], a[1]));
   }
-  const location = { origin: BOARD, href: BOARD + '/' + (opts.hash || ''), pathname: '/', search: '',
+  const location = { origin: BOARD, href: BOARD + '/' + (opts.hash || ''), pathname: opts.pathname || '/', search: '',
                      hash: opts.hash || '', reload() {} };
   const history = { replaceState(_s, _t, url) { replaced.push(url); location.hash = ''; } };
   const quiet = { log() {}, warn() {}, error() {}, info() {} };
@@ -248,6 +248,25 @@ function gateDoc() {
     check('a magiclink hash without a token is ignored', s.consumed === false && stray.reqs.length === 0);
     const plain = makeWindow(() => [200, USER], { flag: true, hash: '#/home' });
     check('an ordinary hash is ignored', (await plain.w.flAuth.linkSession).consumed === false && plain.replaced.length === 0);
+  });
+
+  await scenario('(5b) RB-05: an expired or used link (GoTrue error fragment) is said, and leaves the address', async () => {
+    const ERR = '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired';
+    const on = makeWindow(() => [200, USER], { flag: true, hash: ERR });
+    const r = await on.w.flAuth.linkSession;
+    check('flag on: answers link_expired', r.consumed === false && r.error === 'link_expired', JSON.stringify(r));
+    check('…the error leaves the address bar', on.replaced.length === 1 && on.location.hash === '');
+    check('…nothing requested, nothing stored', on.reqs.length === 0 && !on.store.has('fl_auth_token'));
+    const off = makeWindow(() => [200, USER], { hash: ERR });
+    const ro = await off.w.flAuth.linkSession;
+    check('flag off: the error fragment is left alone', ro.consumed === false && !ro.error && off.replaced.length === 0);
+    const half = makeWindow(() => [200, USER], { flag: true, hash: '#error=something' });
+    const rh = await half.w.flAuth.linkSession;
+    check('an error hash without error_code is not ours', rh.consumed === false && !rh.error && half.replaced.length === 0);
+    const tile = makeWindow(() => [200, USER], { flag: true, hash: ERR, pathname: '/layers/accounts-banking/artifact/index.html' });
+    const rt = await tile.w.flAuth.linkSession;
+    check('a tile page leaves the error fragment alone (only the board root takes it)',
+      rt.consumed === false && !rt.error && tile.replaced.length === 0 && tile.location.hash === ERR);
   });
 
   await scenario('(6) mountMagicLink when on: one button after "Forgot password?"', async () => {

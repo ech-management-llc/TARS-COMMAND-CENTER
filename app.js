@@ -353,6 +353,9 @@ function followToken(){
   delete next.demo; delete next.role; delete next.scope; delete next.access;
   Auth.signIn(next);
 }
+// W5-08: the magic-link result (flAuth.linkSession, settled once at load) is taken once per page; see renderLoginGate.
+let _linkTaken = false;
+const MAGIC_LINK_EXPIRED = 'That sign-in link has expired or was already used. Ask for a new one.';
 // true when a live token names an account other than the one this window is presenting
 function accountMoved(){
   const who = Auth.tokenAddr();
@@ -1704,6 +1707,29 @@ function renderLoginGate(opts){
     } else { err.style.color='var(--red)';
       err.textContent='Couldn’t send a reset link just now. Try again in a moment.'; }
   };
+
+  // W5-08 magic-link sign-in. Both lines are inert while window.FL_MAGIC_LINK_ENABLED is unset (it is set nowhere):
+  // no button is added, and flAuth.linkSession resolves {consumed:false}. A link that was taken signs the board in
+  // the same way as a password sign-in (no role: the server's /api/me says that). The load-time result is taken ONCE
+  // (_linkTaken): a later form in the same page (the session ended, the "sign in" chip) must not replay a link that
+  // was already used — that wrote a record with no token behind it and reloaded the page over the open tile. The
+  // record follows the live token (followToken), never an address read on its own.
+  if (real && window.flAuth && typeof flAuth.mountMagicLink === 'function') flAuth.mountMagicLink(el);
+  if (real && !_linkTaken && window.flAuth && flAuth.linkSession && typeof flAuth.linkSession.then === 'function'){
+    flAuth.linkSession.then(r => {
+      if (_linkTaken) return;
+      _linkTaken = true;
+      if (!document.body.contains(el)) return;     // the form went meanwhile: a taken link is followed by 'fl:auth-linked'
+      if (r && r.consumed === true){
+        if (!(Auth.canTell() && flApi.authed())) return;
+        followToken();
+        if (Auth.session()) done();
+      } else if (r && r.error === 'link_expired'){
+        const err = el.querySelector('#gate-err');
+        if (err){ err.style.display = 'block'; err.style.color = 'var(--red)'; err.textContent = MAGIC_LINK_EXPIRED; }
+      }
+    }, () => { _linkTaken = true; });
+  }
 
   // Create-account (access-code-gated → /api/signup). Reuses the email + password fields above and
   // adds the invitation code. On 201 it signs in through the SAME Supabase path (no token minted
@@ -3432,6 +3458,16 @@ function wireGlobalControls(){
     if ($('login-gate')) return;                // the form has its own listener
     if (accountMoved()) { location.reload(); return; }
     syncSignIn();
+  });
+  // W5-08: a magic link taken in THIS tab after the board was already up (the link's sign-in check answered after
+  // boot had started the app for the account already stored). A storage event never reaches the tab that wrote the
+  // token, so without this the page would go on naming the old account while every call carried the new one. The
+  // record follows the token; another account than the one on screen gets a fresh page. Same account: nothing.
+  window.addEventListener('fl:auth-linked', () => {
+    if ($('login-gate')) return;                // the form takes the link itself
+    if (!(Auth.canTell() && flApi.authed())) return;
+    followToken();
+    if (accountMoved()) location.reload();
   });
   // back on this tab (or restored from the browser's back/forward cache): what was granted meanwhile shows
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ recheckAccess(); loadApprovals(); } });

@@ -275,6 +275,12 @@ const writes = (w) => w.calls.filter((c) => c.method !== 'GET');
     const w = await mounted();
     click(q(w, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
     ok(/Recent activity isn’t available on this server yet\./.test(text(w.el)), '404: said plainly');
+    // RC-1 / RB-04: the mounted route answers 404 'account not found' for an account that is gone (disconnected in
+    // another tab, revoked). That is not "this server lacks the feature".
+    const gone = await mounted({ routes: { ['GET /api/bank/accounts/' + ACC1 + '/recent?limit=10']: { ok: false, status: 404, data: { detail: 'account not found' } } } });
+    click(q(gone, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
+    ok(!/isn’t available on this server/.test(text(gone.el)), 'a 404 "account not found" does not claim the feature is missing');
+    ok(/This account is no longer connected .*Reload this page\./.test(text(gone.el)), 'and says the account is gone and to reload');
     const n = await mounted({ routes: { ['GET /api/bank/accounts/' + ACC1 + '/recent?limit=10']: { ok: true, status: 200, data: { account: {}, transactions: [], transactions_available: false } } } });
     click(q(n, '[data-act="recent"][data-i="0"][data-a="0"]')); await settle();
     ok(/needs a database update that has not been applied yet/.test(text(n.el)), 'transactions_available false: the database-update words');
@@ -311,6 +317,20 @@ const writes = (w) => w.calls.filter((c) => c.method !== 'GET');
     eq(w.calls.filter((c) => c.method === 'POST').map((c) => c.path), ['/plaid/items/' + ITEM1 + '/link-token'], 'Reconnect asks for an update-mode token');
     ok(!q(w, '[data-act="relink"]'), 'a 404 hides Reconnect');
     ok(/Reconnecting isn’t available on this server yet\./.test(text(w.el)), 'and says so');
+  }
+  {
+    // RC-1: a 404 'connection not found' (revoked or disconnected elsewhere) is not a missing route
+    const w = await mounted({ routes: {
+      'GET /plaid/items': { ok: true, status: 200, data: items({ status: 'login_required' }) },
+      ['POST /plaid/items/' + ITEM1 + '/link-token']: { ok: false, status: 404, data: { detail: 'connection not found' } } } });
+    click(q(w, '[data-act="relink"]')); await settle();
+    ok(!/isn’t available on this server/.test(text(w.el)), 'a 404 "connection not found" does not claim reconnecting is missing');
+    ok(/This connection is no longer there .*Reload this page\./.test(text(w.el)), 'and says the connection is gone and to reload');
+    ok(!w.panel.state.relinkHidden['0'] && !Object.keys(w.panel.state.relinkHidden).length, 'and Reconnect is not hidden for the visit');
+    eq(w.win.FLBankPanel.routeMissing({ status: 404, data: { detail: 'Not Found' } }), true, 'routeMissing: FastAPI\'s bare Not Found');
+    eq(w.win.FLBankPanel.routeMissing({ status: 404, data: {} }), true, 'routeMissing: a 404 with no detail');
+    eq(w.win.FLBankPanel.routeMissing({ status: 404, data: { detail: 'account not found' } }), false, 'routeMissing: a named record is not a missing route');
+    eq(w.win.FLBankPanel.routeMissing({ status: 409, data: { detail: 'Not Found' } }), false, 'routeMissing: only a 404');
   }
   {
     let opened = null;

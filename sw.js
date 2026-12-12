@@ -16,7 +16,7 @@
 // 'shared/fl-api.js?v=20261128a' when there is no network. Each path keeps ONE cached copy: a newer
 // response replaces every older ?v= variant of the same path.
 
-const CACHE_NAME = 'tcc-tilehome-live-20261212b';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
+const CACHE_NAME = 'tcc-tilehome-live-20261212c';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
 
 const ASSETS = [
   './',
@@ -38,6 +38,8 @@ const ASSETS = [
   './shared/docdrop.js',
   './shared/fl-access.js',
   './shared/fl-api.js',
+  './shared/fl-api-banking.js',
+  './shared/fl-api-billing.js',
   './shared/fl-api-calendar.js',
   './shared/fl-api-compliance.js',
   './shared/fl-api-deals.js',
@@ -55,6 +57,7 @@ const ASSETS = [
   './shared/fl-api-reno.js',
   './shared/fl-approvals.js',
   './shared/fl-auth.js',
+  './shared/fl-bank-panel.js',
   './shared/fl-brief-router.js',
   './shared/fl-calendar-logic.js',
   './shared/fl-coach-companion.js',

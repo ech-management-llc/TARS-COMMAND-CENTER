@@ -54,11 +54,11 @@
   <div class="wire-note" style="text-align:center">This is what you pay ECH for the Command Center, not your tenants' rent.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212b"></script>
-<script src="../../../shared/fl-api.js?v=20261212b"></script>
-<script src="../../../shared/fl-state.js?v=20261212b"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212b"></script>
-<script src="../../../shared/fl-api-billing.js?v=20261212b"></script>
+<script src="../../../shared/fl-auth.js?v=20261212c"></script>
+<script src="../../../shared/fl-api.js?v=20261212c"></script>
+<script src="../../../shared/fl-state.js?v=20261212c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212c"></script>
+<script src="../../../shared/fl-api-billing.js?v=20261212c"></script>
 <script>FLSettings.mount({tileId:'plans-billing'});</script>
 <script>
 (function(){
@@ -235,7 +235,10 @@
       m.innerHTML = '<button type="button" class="btn primary" id="manage-btn">Manage billing</button>';
       var b = $('manage-btn'); if (b) b.onclick = function(){ return manage(b); };
     } else {
-      inv.textContent = 'No invoices yet. Online payment is not turned on, so there is nothing to bill here.';
+      // with payment on (the banner says so) the reason there is nothing to manage is that nothing has been bought
+      inv.textContent = live
+        ? 'No invoices yet. Nothing has been bought on this account, so there is nothing to bill here.'
+        : 'No invoices yet. Online payment is not turned on, so there is nothing to bill here.';
       m.innerHTML = '';
     }
   }

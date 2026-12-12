@@ -253,10 +253,20 @@
       if (h.charAt(0) === '#') h = h.slice(1);
       if (!h) return null;
       var q = new URLSearchParams(h);
+      // An expired or already-used link comes back as GoTrue's error fragment (#error=access_denied&error_code=
+      // otp_expired&error_description=...) with no token. Taken only while the flag is on, only on the board's own
+      // page (the link's redirect_to is the origin's '/') and only with both GoTrue keys, so no other page's hash is
+      // touched; its description is never read or shown.
+      if (!q.get('access_token') && q.get('error') && q.get('error_code') && magicLinkEnabled() && _onBoardRoot())
+        return { error: 'link_expired' };
       if (q.get('type') !== 'magiclink' || !q.get('access_token')) return null;
       return { access_token: q.get('access_token'), refresh_token: q.get('refresh_token') || '',
                expires_in: parseInt(q.get('expires_in') || '3600', 10) || 3600 };
     } catch (e) { return null; }
+  }
+  function _onBoardRoot() {
+    try { var p = String((location && location.pathname) || ''); return p === '/' || p === '/index.html'; }
+    catch (e) { return false; }
   }
   function _stripHash() {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
@@ -270,6 +280,7 @@
     var frag = _linkFragment();
     if (!frag) return { consumed: false };
     _stripHash();
+    if (frag.error) return { consumed: false, error: frag.error };
     if (!magicLinkEnabled()) return { consumed: false, error: 'not_enabled' };
     if (!configured()) return { consumed: false, error: 'not_configured' };
     var who;
