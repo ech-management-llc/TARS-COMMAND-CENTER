@@ -64,6 +64,7 @@ const ASSETS = [
   './shared/fl-lender-packet.js',
   './shared/fl-linked-docs.js',
   './shared/fl-records-tile.js',
+  './shared/fl-rent-import.js',
   './shared/fl-rent-roll.js',
   './shared/fl-scope-select.js',
   './shared/fl-state.js',
