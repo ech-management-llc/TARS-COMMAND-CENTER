@@ -66,16 +66,16 @@
     <div class="card wo-form">
       <div class="section-label">ADD A WORK ORDER</div>
       <div class="wo-grid">
-        <div class="wo-field full"><span class="wo-lab">Summary *</span><input class="wo-in" id="wo_summary" placeholder="e.g. AC not cooling — replace capacitor"></div>
-        <div class="wo-field"><span class="wo-lab">Property</span><select class="wo-in" id="wo_property"><option value="">— unassigned —</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Owning company</span><select class="wo-in" id="wo_entity"><option value="">— not company-specific —</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Status</span><select class="wo-in" id="wo_status"><option value="open">Open</option><option value="in_progress">In progress</option><option value="awaiting_vendor">Waiting on vendor</option><option value="done">Done</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Priority</span><select class="wo-in" id="wo_priority"><option value="">— not set —</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option><option value="urgent">Urgent (emergency)</option></select></div>
-        <div class="wo-field"><span class="wo-lab">Due date</span><input class="wo-in" id="wo_due" type="date"></div>
-        <div class="wo-field"><span class="wo-lab">Vendor</span><select class="wo-in" id="wo_vendor"><option value="">— no vendor yet —</option></select><span class="wo-hint" id="wo_vendor_hint"></span></div>
-        <div class="wo-field"><span class="wo-lab">Renovation project</span><select class="wo-in" id="wo_project"><option value="">— not part of a project —</option></select><span class="wo-hint" id="wo_project_hint"></span></div>
-        <div class="wo-field"><span class="wo-lab">Est. cost ($)</span><input class="wo-in" id="wo_cost" inputmode="decimal" placeholder="0 = no charge · blank = unknown"></div>
-        <div class="wo-field full"><span class="wo-lab">Reported by</span><input class="wo-in" id="wo_reporter" placeholder="tenant / inspection / self (optional)"></div>
+        <div class="wo-field full"><span class="wo-lab">Summary *</span><input aria-label="Summary" class="wo-in" id="wo_summary" placeholder="e.g. AC not cooling — replace capacitor"></div>
+        <div class="wo-field"><span class="wo-lab">Property</span><select aria-label="Property" class="wo-in" id="wo_property"><option value="">— unassigned —</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Owning company</span><select aria-label="Owning company" class="wo-in" id="wo_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Status</span><select aria-label="Status" class="wo-in" id="wo_status"><option value="open">Open</option><option value="in_progress">In progress</option><option value="awaiting_vendor">Waiting on vendor</option><option value="done">Done</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Priority</span><select aria-label="Priority" class="wo-in" id="wo_priority"><option value="">— not set —</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option><option value="urgent">Urgent (emergency)</option></select></div>
+        <div class="wo-field"><span class="wo-lab">Due date</span><input aria-label="Due date" class="wo-in" id="wo_due" type="date"></div>
+        <div class="wo-field"><span class="wo-lab">Vendor</span><select aria-label="Vendor" class="wo-in" id="wo_vendor"><option value="">— no vendor yet —</option></select><span class="wo-hint" id="wo_vendor_hint"></span></div>
+        <div class="wo-field"><span class="wo-lab">Renovation project</span><select aria-label="Renovation project" class="wo-in" id="wo_project"><option value="">— not part of a project —</option></select><span class="wo-hint" id="wo_project_hint"></span></div>
+        <div class="wo-field"><span class="wo-lab">Est. cost ($)</span><input aria-label="Est. cost ($)" class="wo-in" id="wo_cost" inputmode="decimal" placeholder="0 = no charge · blank = unknown"></div>
+        <div class="wo-field full"><span class="wo-lab">Reported by</span><input aria-label="Reported by" class="wo-in" id="wo_reporter" placeholder="tenant / inspection / self (optional)"></div>
       </div>
       <button type="button" class="wo-save" id="wo-savebtn">Save work order</button>
       <div class="wo-msg" id="wo-msg"></div>
@@ -95,7 +95,7 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's work orders, vendors, renovation projects, bills and documents (live, scoped to what your account may see). Sending to a vendor is switched off until the owner turns it on; Inbox auto-draft is a later step.</div>
 </div>
 
-<aside class="wo-drawer" id="wo-drawer" hidden aria-label="Edit work order">
+<aside class="wo-drawer" id="wo-drawer" hidden role="dialog" aria-modal="true" aria-label="Edit work order">
   <div class="wo-dhead"><h2 id="wo-ed-title">Edit work order</h2><button type="button" class="wo-x" data-close-drawer="1" title="Close">×</button></div>
   <div class="card" id="wo-ed-form"></div>
   <div class="card" id="wo-ed-papers"></div>

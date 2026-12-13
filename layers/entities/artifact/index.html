@@ -59,7 +59,7 @@
 
     <div class="card" data-view-section="detail" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <div id="ent-head"><div style="font-size:16px;font-weight:800">…</div></div>
-      <select id="ent-picker"></select>
+      <select aria-label="Company" id="ent-picker"></select>
     </div>
     <div class="card" data-view-section="detail-rows">
       <div class="section-label">COMPANY DETAIL</div>
@@ -88,17 +88,17 @@
       <div class="section-label">ADD A COMPANY</div>
       <div class="ent-grid">
         <div class="ent-field"><span class="ent-lab">Short code</span>
-          <input class="ent-in" id="ent-code" placeholder="e.g. MYCO — required"></div>
+          <input aria-label="Short code" class="ent-in" id="ent-code" placeholder="e.g. MYCO — required"></div>
         <div class="ent-field"><span class="ent-lab">Legal name</span>
-          <input class="ent-in" id="ent-name" placeholder="e.g. MY COMPANY LLC — required"></div>
+          <input aria-label="Legal name" class="ent-in" id="ent-name" placeholder="e.g. MY COMPANY LLC — required"></div>
         <div class="ent-field"><span class="ent-lab">Type</span>
-          <select class="ent-in" id="ent-legal"><option value="LLC">LLC</option><option value="Inc">Inc</option></select></div>
+          <select aria-label="Type" class="ent-in" id="ent-legal"><option value="LLC">LLC</option><option value="Inc">Inc</option></select></div>
         <div class="ent-field"><span class="ent-lab">Primary bank</span>
-          <input class="ent-in" id="ent-bank" placeholder="e.g. the bank this company uses"></div>
+          <input aria-label="Primary bank" class="ent-in" id="ent-bank" placeholder="e.g. the bank this company uses"></div>
         <div class="ent-field"><span class="ent-lab">Parent company (optional)</span>
-          <select class="ent-in" id="ent-parent"><option value="">— top-level (no parent) —</option></select></div>
+          <select aria-label="Parent company (optional)" class="ent-in" id="ent-parent"><option value="">— top-level (no parent) —</option></select></div>
         <div class="ent-field"><span class="ent-lab">Ownership % held by parent</span>
-          <input class="ent-in" id="ent-own" inputmode="decimal" autocomplete="off" placeholder="pick a parent first" disabled>
+          <input aria-label="Ownership % held by parent" class="ent-in" id="ent-own" inputmode="decimal" autocomplete="off" placeholder="pick a parent first" disabled>
           <div class="ent-hint">Blank = <b>not established</b> (never assumed 100). Above 0, at most 100, two decimals. Only 100.00 consolidates into the parent&rsquo;s rollup.</div></div>
       </div>
       <div class="ent-hint" style="margin-top:8px">The code must be unique. A new company is saved to your account; people see it only if they’ve been given access to it.</div>
