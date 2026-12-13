@@ -13,19 +13,24 @@
 
   <!-- Honest banner while a live source is not yet connected. Delete once wired. -->
   <div class="preview-banner">
-    <b>Sample drill-in.</b> Replace this with your layer's real view. Read committed
-    <code>./data/*.json</code> or show an honest placeholder — never a fabricated number,
-    never a secret, never any PII (this is a PUBLIC page).
+    <b>Sample drill-in.</b> Replace this with your layer's real view. Read your records from the
+    Foundation Layer API or show an honest placeholder — never a made-up number,
+    never a secret, never any personal details (this is a PUBLIC page).
   </div>
 
-  <div class="card">
+  <div class="card" data-view-section="example">
     <div class="section-label">EXAMPLE PANEL</div>
-    <div class="ruleg">
-      <div class="rule rg"><div class="rn">METRIC A</div><div class="rv">—</div><div class="rt">awaiting source</div></div>
-      <div class="rule"><div class="rn">METRIC B</div><div class="rv">—</div><div class="rt">awaiting source</div></div>
-      <div class="rule"><div class="rn">METRIC C</div><div class="rv">—</div><div class="rt">awaiting source</div></div>
-      <div class="rule"><div class="rn">METRIC D</div><div class="rv">—</div><div class="rt">awaiting source</div></div>
-    </div>
+    <div id="my-state" class="small muted">Loading…</div>
+    <div class="ruleg" id="my-rows"></div>
+  </div>
+
+  <div class="card" data-view-section="add">
+    <div class="section-label">ADD AN ITEM</div>
+    <!-- Every control has a label the screen reader can read: a <label for>, or aria-label with the visible caption. -->
+    <label class="small" for="my-name">Name</label>
+    <input id="my-name" autocomplete="off" placeholder="e.g. Rivergate roof">
+    <button class="btn" type="button" data-act="add">Add</button>
+    <div id="my-msg" class="small"></div>
   </div>
 
   <div class="card">
@@ -34,7 +39,7 @@
     <code>.ruleg</code>/<code>.rule</code>, <code>table</code>, <code>.tag</code>, <code>.verdict</code>,
     <code>.modetoggle</code> (draft-vs-auto), <code>.flow</code>/<code>.fstep</code> (step trackers).
     The per-layer employee chat and memory line are rendered by the core around this page — you
-    don't add them here.</div>
+    don't add them here. Open another screen with <button class="xref" type="button" data-open="calendar">Calendar</button>.</div>
   </div>
 
   <div class="card">
@@ -49,5 +54,68 @@
 
   <div class="wire-note" style="text-align:center;margin-top:14px">Standalone public page · no cowork · no MCP · no secrets/PII.</div>
 </div>
+
+<!-- config/env.js FIRST (no ?v=): it says which copy of Foundation Layer this board talks to, so a staging
+     board never calls production. Then the shared helpers. -->
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261212e"></script>
+<script src="../../../shared/fl-api.js?v=20261212e"></script>
+<script>
+(function(){
+  'use strict';
+  function $(id){ return document.getElementById(id); }
+  // The escaper: all five characters, the same as app.js. Every value from the server or the person goes through it.
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function authed(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
+
+  // Opening another screen asks the board, at the board's own origin only (never '*').
+  function flOpen(id){ try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
+  // No data in inline handlers: the id rides in data-open and one listener opens it.
+  document.querySelector('.art-wrap').addEventListener('click', function(ev){
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-open]') : null;
+    if(el) flOpen(el.getAttribute('data-open'));
+  });
+
+  // The words for a failed read. A refusal (403) is never shown as "nothing here".
+  function failWords(status){
+    if(status===0) return authed() ? 'Could not reach the server. Check your connection and reload.' : 'Please sign in again.';
+    if(status===403) return 'This is not shared with you. Ask the owner of this account for access.';
+    if(status===503) return 'This needs a database update that has not been applied yet.';
+    return 'The server had a problem (error '+status+'). Try again in a moment.';
+  }
+
+  function load(){
+    var state = $('my-state');
+    if(!authed()){ state.textContent = 'Sign in to the Command Center to see this screen.'; return; }
+    // Replace '/api/my-layer' with your route. Read the route file for the exact fields; never guess a name.
+    flApi.callX('GET', '/api/my-layer').then(function(r){
+      if(!r.ok){ state.textContent = failWords(r.status); $('my-rows').innerHTML = ''; return; }
+      var rows = Array.isArray(r.data) ? r.data : [];
+      state.textContent = rows.length ? '' : 'Nothing here yet.';
+      $('my-rows').innerHTML = rows.map(function(x){
+        return '<div class="rule" data-id="'+esc(x.id)+'"><div class="rn">'+esc(x.name)+'</div><div class="rv">'+esc(x.value==null?'—':x.value)+'</div></div>';
+      }).join('');
+    });
+  }
+
+  // In-tile view config from the board: show/hide sections. Only from the board itself (its origin, its window).
+  function applyViewCfg(ops){
+    document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
+    (ops||[]).forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
+      if(op.target_type!=='section') return;
+      document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){ el.style.display = (op.type==='remove') ? 'none' : ''; });
+    });
+  }
+  window.addEventListener('message', function(e){
+    if (!e || e.origin !== location.origin || e.source !== window.parent) return;
+    var d = e.data || {};
+    if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
+  });
+  try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
+
+  load();
+})();
+</script>
 </body>
 </html>
