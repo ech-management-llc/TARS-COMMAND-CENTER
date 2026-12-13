@@ -310,6 +310,7 @@
   Deal Decider · the preview checks your deal against the Capital Rules as you type; the record shows the server's verdict on the deal as saved · numbers come only from what you enter and what is saved on your deals
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
@@ -384,7 +385,7 @@ function renoFor(title){  // takeoff estimate matched to this deal by address (f
 }
 (function loadReno(){     // only this person's own saved estimates (from Build & Renovate); no sample fallback
   // TD-264: this person's browser copy via FLState; the plain read is the no-FLState fallback only
-  try{ var ov=(window.FLState&&FLState.local) ? FLState.local('fl_reno_estimate_v1') : JSON.parse(localStorage.getItem('fl_reno_estimate_v1')||'null'); if(ov&&ov.estimates&&ov.estimates.length){ RENO=ov.estimates; } }catch(e){}
+  try{ var ov=(window.FLState&&FLState.local) ? FLState.local('fl_reno_estimate_v1') : JSON.parse(localStorage.getItem('fl_reno_estimate_v1')||'null'); if(ov&&ov.estimates&&ov.estimates.length){ RENO=ov.estimates; } }catch(e){} /* TD-264 fallback: no FLState on the page */
 })();
 // The portfolio's measured cash (the dashboard's capital_rules.liquidity), or null when it is not known.
 function portfolioLiq() { return (LIQ && LIQ.state === 'known' && isFinite(LIQ.value)) ? LIQ.value : null; }
@@ -671,13 +672,13 @@ function saveState() {
   // Before hydration the draft stays browser-only, but still under THIS person (TD-264).
   if (HYDRATED && window.FLState) FLState.save('screener_draft', STORAGE_KEY, state);
   else if (window.FLState && FLState.setLocal) FLState.setLocal(STORAGE_KEY, state);
-  else { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {} }
+  else { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {} } /* TD-264 fallback: no FLState on the page */
 }
 
 function loadState() {
   try {
     // TD-264: this person's browser copy via FLState; the plain read is the no-FLState fallback only
-    const state = (window.FLState && FLState.local) ? FLState.local(STORAGE_KEY) : JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    const state = (window.FLState && FLState.local) ? FLState.local(STORAGE_KEY) : JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); /* TD-264 fallback: no FLState on the page */
     if (!state) return;
     primeEntity(state.entity);
     FIELDS.forEach(f => { const el = document.getElementById(f); if (el && state[f] !== undefined) el.value = state[f]; });
@@ -1094,7 +1095,7 @@ function renderDiff() {
 function currentBuyBox() {
   if (BUYBOX && typeof BUYBOX === 'object') return BUYBOX;
   try {
-    var b = (window.FLState && FLState.local) ? FLState.local(BUYBOX_KEY) : JSON.parse(localStorage.getItem(BUYBOX_KEY) || 'null');
+    var b = (window.FLState && FLState.local) ? FLState.local(BUYBOX_KEY) : JSON.parse(localStorage.getItem(BUYBOX_KEY) || 'null'); /* TD-264 fallback: no FLState on the page */
     return (b && typeof b === 'object') ? b : null;
   } catch (e) { return null; }
 }

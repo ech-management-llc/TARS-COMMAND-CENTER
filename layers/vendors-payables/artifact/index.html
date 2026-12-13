@@ -104,6 +104,7 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's bills (<code>/api/payables</code>). Mark paid is a record only; no money moves.</div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-api-payables.js?v=20261212e"></script>
@@ -141,7 +142,7 @@
       el.appendChild(o);
     }
     function findBill(id){ for(var i=0;i<S.bills.length;i++){ if(String(S.bills[i].id)===String(id)) return S.bills[i]; } return null; }
-    function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+    function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
 
     function showAuth(){
       var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();

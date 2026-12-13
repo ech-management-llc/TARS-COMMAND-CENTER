@@ -72,6 +72,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -85,7 +86,7 @@
   function money(n){ if(n==null||n===''||isNaN(n)) return null; return '$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}); }
   function val(id){ var el=$(id); return ((el&&el.value)||'').trim(); }
   function numOrBlank(s){ if(s==='') return { blank:true }; var n=Number(s.replace(/[$,\s]/g,'')); return isFinite(n)&&n>=0 ? { n:n } : { bad:true }; }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(a property)':'—'; }
   function byId(id){ for(var i=0;i<POLICIES.length;i++){ if(POLICIES[i].id===id) return POLICIES[i]; } return null; }

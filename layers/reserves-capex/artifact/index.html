@@ -74,6 +74,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -87,7 +88,8 @@
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ if(n==null||n===''||isNaN(n)) return null; return '$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}); }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, ownOrigin()); }catch(e){} }
   function val(id){ var el=$(id); return ((el&&el.value)||'').trim(); }
   function numOrBlank(s){ if(s==='') return { blank:true }; var n=Number(s.replace(/[$,\s]/g,'')); return isFinite(n)&&n>=0 ? { n:n } : { bad:true }; }
   function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(a property)':''; }
@@ -353,8 +355,8 @@
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, ownOrigin()); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
 <script>try{ FLSettings.mount({tileId:'reserves-capex'}); }catch(e){}</script>

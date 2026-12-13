@@ -103,6 +103,7 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Your properties are saved to your account. Rent comes from the Rent Roll; repairs, insurance, due dates and loans come from their own tiles.</div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-api-portfolio.js?v=20261212e"></script>
@@ -124,7 +125,8 @@
   function moneyOr(n, visible){ return (visible===false && (n==null||n==='')) ? HIDDEN : money(n); }
   function txt(id){ var v=(($(id)&&$(id).value)||'').trim(); return v===''?undefined:v; }
   function num(id){ var v=(($(id)&&$(id).value)||'').trim(); if(v==='') return undefined; var n=+v; return isFinite(n)?n:undefined; }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, ownOrigin()); }catch(e){} }
   function xref(label,id){ return '<button class="xref" type="button" data-flopen="'+esc(id)+'" title="Open '+esc(label)+'">'+esc(label)+'</button>'; }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function entName(code){ for(var i=0;i<ENTITIES.length;i++){ if(ENTITIES[i].code===code) return ENTITIES[i].name; } return code; }

@@ -69,20 +69,22 @@
   <div class="small dim" style="margin-top:10px">Progress is worked out when you open this screen, from your bank activity and Portfolio facts, and is never stored. NOI and revenue count this year so far. Next-deal readiness compares the cash you hold above your liquidity reserve with 25% of the target price in your Deal Finder buy box, and checks that no capital rule is red (a working formula until the owner settles one). <button class="xref" type="button" data-open="capital-rules">Financial Health</button></div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
 
   var viewOps = [];
   function applyViewCfg(ops){
     viewOps = ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       var sel = '[data-view-section="'+op.target+'"]';
       document.querySelectorAll(sel).forEach(function(el){ el.style.display = (op.type==='remove')?'none':''; });
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>

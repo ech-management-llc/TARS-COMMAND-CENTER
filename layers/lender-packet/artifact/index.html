@@ -114,6 +114,7 @@
   <div class="wire-note no-print" style="text-align:center">Every figure in the what-if comes from what you type. <button class="xref" type="button" onclick="flOpen('deal-analyzer')" title="Open Deal Analyzer">Deal Analyzer</button></div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function money(n){ if(isNaN(n)) return '—'; var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(n%1000?1:0)+'K'; return '$'+Math.round(n).toLocaleString('en-US'); }

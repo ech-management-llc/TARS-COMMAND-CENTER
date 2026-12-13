@@ -102,6 +102,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-api-punch.js?v=20261212e"></script>
@@ -308,7 +309,7 @@
     var b=ev.target&&ev.target.closest?ev.target.closest('[data-act],[data-open]'):null;
     if(!b) return;
     var open=b.getAttribute('data-open');
-    if(open){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:open},'*'); }catch(e){} return; }
+    if(open){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:open}, location.origin); }catch(e){} return; }
     ev.preventDefault();
     var act=b.getAttribute('data-act'), id=b.getAttribute('data-id');
     if(act==='toggle') toggle(id); else if(act==='edit') startEdit(id); else if(act==='del') del(id);

@@ -179,6 +179,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -211,13 +212,13 @@
     var b=readBuyBox();
     // Part B: LS immediately + debounced server PUT when signed in (FLState); LS-only if the bridge is absent (stale cache)
     if(window.FLState) FLState.save('buybox', BUYBOX_KEY, b);
-    else { try{ localStorage.setItem(BUYBOX_KEY, JSON.stringify(b)); }catch(e){} }
+    else { try{ localStorage.setItem(BUYBOX_KEY, JSON.stringify(b)); }catch(e){} } /* TD-264 fallback: no FLState on the page */
     showSavedBox(b);
   }
   function loadBuyBox(){
     // server-first restore (async); legacy LS value migrates up once, signed-out stays local
     (window.FLState ? FLState.load('buybox', BUYBOX_KEY)
-      : Promise.resolve({ value:(function(){ try{ return JSON.parse(localStorage.getItem(BUYBOX_KEY)||'null'); }catch(e){ return null; } })() })
+      : Promise.resolve({ value:(function(){ try{ return JSON.parse(localStorage.getItem(BUYBOX_KEY)||'null'); }catch(e){ return null; } })() }) /* TD-264 fallback: no FLState on the page */
     ).then(function(r){
       var b=r?r.value:null;
       if(!b) return;
@@ -233,7 +234,7 @@
   // Analyzer (which reads server-first) sees it right away. LS-only if the bridge is absent.
   function savePipe(pipe){
     if(window.FLState){ FLState.save('deal_pipeline', PIPE_KEY, pipe); FLState.flush(); }
-    else { try{ localStorage.setItem(PIPE_KEY, JSON.stringify(pipe)); }catch(e){} }
+    else { try{ localStorage.setItem(PIPE_KEY, JSON.stringify(pipe)); }catch(e){} } /* TD-264 fallback: no FLState on the page */
   }
 
   // ── Company picker: the signed-in account's own companies (GET /api/entities). Options are built with
