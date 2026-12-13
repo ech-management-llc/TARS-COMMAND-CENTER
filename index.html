@@ -123,11 +123,11 @@
 </head>
 <body>
 <a class="skip-link" href="#home">Skip to the board</a>
+<!-- W6-09: the board's one polite status line, written only by announce() in app.js (a REFRESH the person pressed,
+     its failure, what you can see has changed). A body child that dialogs never make inert (data-fl-dialog-keep), so
+     what it says while a tile or TARS is open is still read out. -->
+<div id="board-status" class="sr-only" role="status" aria-live="polite" data-fl-dialog-keep></div>
 <div class="wrap">
-
-  <!-- W6-09: the board's one polite status line, written only by announce() in app.js (a REFRESH the person pressed,
-       its failure, what you can see has changed) -->
-  <div id="board-status" class="sr-only" role="status" aria-live="polite"></div>
 
   <!-- Source-of-data ribbon (built from the registry's source tags) -->
   <div class="verbar" id="verbar"></div>

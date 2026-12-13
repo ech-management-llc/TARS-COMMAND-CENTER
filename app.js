@@ -1562,6 +1562,8 @@ function renderLoginGate(opts){
     el.remove();
     covered.forEach(n => n.removeAttribute('inert'));
     if (prevFocus && prevFocus.focus && document.contains(prevFocus)) { try { prevFocus.focus(); } catch(e){} }
+    // W6-09: a dialog opened while the form was up (a tile's open-layer / ask-TARS message) waited; it is modal now
+    if (window.FLDialog && FLDialog.resume) FLDialog.resume();
     // W6-09: the setup modal comes back as a dialog again (modal, focus inside), after focus is given back above
     if (opts.restoreSetup && $('setup-modal')){ const sm = $('setup-modal'); sm.classList.add('on'); document.body.style.overflow = 'hidden'; openSetupDialog(sm); }
   };

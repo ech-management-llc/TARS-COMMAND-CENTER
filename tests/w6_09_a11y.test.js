@@ -303,6 +303,78 @@ function drillLayer(b) {
     ok(doc.activeElement === empty && empty.getAttribute('tabindex') === '-1', 'a dialog with no control takes focus itself');
     D.close(empty);
   }
+  {
+    // review C-1 / C-2 / C-3 / S-1: kept body children, a dialog opened from a lower one, the sign-in form
+    const doc = createDocument('<div class="wrap"><button id="tars">TARS</button></div><div id="st" data-fl-dialog-keep role="status"></div>' +
+      '<div id="ov"><h2 id="ot">Tile</h2><button id="back">Back</button><button id="o2">More</button></div>' +
+      '<div id="gov"><h2 id="gt">TARS</h2><input id="gin" aria-label="Message"><button id="gopen">Open Entities</button></div>' +
+      '<button id="fl-report-btn" type="button">Report an issue</button>' +
+      '<div id="fl-report-modal"><textarea id="rb" aria-label="What happened"></textarea><button id="rc" type="button">Cancel</button></div>');
+    const win = { document: doc, console };
+    win.window = win;
+    vm.runInContext(read('shared/fl-dialog.js'), vm.createContext(win), { filename: 'fl-dialog.js' });
+    const D = win.FLDialog, $ = (id) => doc.getElementById(id);
+    // C-1: Report an issue stays usable while a tile is open
+    $('tars').focus();
+    D.open($('ov'), { labelledBy: 'ot', initialFocus: '#back' });
+    ok(!inert($('fl-report-btn')) && !inert($('fl-report-modal')), 'C-1: the Report an issue button and card are never made inert');
+    ok(inert(doc.querySelector('.wrap')) && inert($('gov')), 'C-1: the rest of the page still is');
+    eq(D._focusables($('fl-report-btn')).map((e) => e.id), ['fl-report-btn'], 'a kept control counts itself as focusable');
+    $('o2').focus();
+    ok(!key(doc, 'Tab').defaultPrevented, 'C-1: Tab from the last tile control is not wrapped: the browser moves on to Report an issue');
+    $('fl-report-btn').focus();
+    const tk = key(doc, 'Tab');
+    ok(tk.defaultPrevented && doc.activeElement.id === 'back', 'C-1: Tab from Report an issue (the card closed, so not its controls) wraps into the tile');
+    key(doc, 'Tab', { shiftKey: true });
+    eq(doc.activeElement.id, 'fl-report-btn', 'C-1: Shift+Tab from the first tile control reaches Report an issue, not the page beneath');
+    $('fl-report-modal').classList.add('open'); $('rb').focus();
+    key(doc, 'Tab');
+    eq(doc.activeElement.id, 'rb', 'C-1: while the report card is open, Tab is not pulled back into the tile');
+    const re = key(doc, 'Escape');
+    ok(D.isOpen($('ov')) && re.flDialogHandled === true, 'C-1: Escape in the report card leaves the tile open (and the page listener stands down)');
+    $('fl-report-modal').classList.remove('open');
+    D.close($('ov'));
+    eq(doc.activeElement.id, 'tars', 'focus goes back to the opener');
+    // C-3: the status line is a kept body child, never inert while a dialog is open
+    D.open($('gov'), { labelledBy: 'gt', initialFocus: '#gin' });
+    let anc = false; for (let p = $('st'); p && p.nodeType === 1; p = p.parentNode) if (p.hasAttribute('inert')) anc = true;
+    ok(!anc, 'C-3: a data-fl-dialog-keep status line has no inert ancestor while a dialog is open');
+    // C-2: a tile opened from inside TARS gives focus back to the TARS button once both are gone
+    $('gopen').focus();
+    D.open($('ov'), { labelledBy: 'ot', initialFocus: '#back' });
+    $('gov').setAttribute('hidden', '');   // the page hides the chat (display:none in the browser)
+    D.close($('gov'));
+    ok(D.top() === $('ov') && !inert($('ov')) && inert(doc.querySelector('.wrap')), 'C-2: closing TARS underneath keeps the tile modal');
+    D.close($('ov'));
+    eq(doc.activeElement.id, 'tars', 'C-2: closing the tile then gives focus to the TARS button, not to the page body');
+    $('gov').removeAttribute('hidden');
+    // a return target that cannot take focus is skipped for the next dialog down
+    $('tars').focus();
+    D.open($('gov'), { labelledBy: 'gt', initialFocus: '#gin' });
+    $('gin').focus();
+    D.open($('ov'), { labelledBy: 'ot', initialFocus: '#back' });
+    $('gin').setAttribute('hidden', '');
+    D.close($('ov'));
+    ok(doc.activeElement && $('gov').contains(doc.activeElement), 'a hidden return target falls back into the dialog below: ' + (doc.activeElement && doc.activeElement.id));
+    $('gin').removeAttribute('hidden');
+    D.close($('gov'));
+    eq(doc.activeElement.id, 'tars', 'and the last close goes back to the opener');
+    // S-1: a dialog opened while the sign-in form is up waits for it
+    const gate = doc.createElement('div'); gate.id = 'login-gate'; gate.innerHTML = '<input id="gate-email" aria-label="Email">';
+    doc.querySelector('.wrap').setAttribute('inert', ''); $('gov').setAttribute('inert', ''); $('ov').setAttribute('inert', '');
+    doc.body.appendChild(gate); $('gate-email').focus();
+    D.open($('gov'), { labelledBy: 'gt', initialFocus: '#gin' });
+    ok(!inert(gate), 'S-1: the sign-in form is never made inert by a dialog');
+    eq(doc.activeElement.id, 'gate-email', 'S-1: focus stays in the sign-in form');
+    ok(inert($('gov')), 'S-1: the dialog under the form stays out of reach until the form goes');
+    // the form goes the way app.js closes it: it lifts its own inert, then resume()
+    gate.remove(); [doc.querySelector('.wrap'), $('gov'), $('ov')].forEach((n) => n.removeAttribute('inert'));
+    D.resume();
+    ok(!inert($('gov')) && inert(doc.querySelector('.wrap')) && inert($('ov')) && !inert($('fl-report-btn')), 'S-1: after the form goes, the dialog becomes modal');
+    eq(doc.activeElement.id, 'gin', 'S-1: and focus moves into it');
+    D.close($('gov'));
+    ok(!inert(doc.querySelector('.wrap')) && !inert($('ov')), 'S-1: closing it lifts exactly what it set');
+  }
 
   /* ── 2 ── */
   section('2. the drill-in overlay');
@@ -509,7 +581,7 @@ function drillLayer(b) {
     ok(home && home.getAttribute('aria-live') === null && home.getAttribute('tabindex') === '-1', '#home is not a live region and takes focus from the skip link');
     const st = doc.getElementById('board-status');
     ok(st && st.getAttribute('role') === 'status' && st.getAttribute('aria-live') === 'polite' && st.classList.contains('sr-only'), '#board-status is a visually hidden polite status line');
-    ok(st.parentNode === doc.querySelector('.wrap'), 'it sits inside .wrap');
+    ok(st.parentNode === doc.body && st.hasAttribute('data-fl-dialog-keep'), 'it is a body child dialogs never make inert (review C-3)');
 
     let dashOk = true;
     const dash = () => (dashOk ? { ok: true, status: 200, data: { generated_at: '2026-12-12T15:00:00Z', capital_rules: {} } } : { ok: false, status: 503, data: null });
@@ -543,6 +615,16 @@ function drillLayer(b) {
     c.win.recheckAccess();
     await wait(); await wait();
     ok(cw.filter(Boolean).indexOf('What you can see has changed.') >= 0, 'an access change is said: ' + JSON.stringify(cw.filter(Boolean)));
+    // review C-3: an access change while a dialog is open lands in a line that is not inert
+    c.win.showOverlay('gov');
+    ok(c.win.FLDialog.top() === c.doc.getElementById('gov'), 'TARS is open as a dialog');
+    role = 'owner';
+    const cw3 = watchText(c.doc.getElementById('board-status'));
+    c.win.recheckAccess();
+    await wait(); await wait();
+    let inertAnc = false; for (let p = c.doc.getElementById('board-status'); p && p.nodeType === 1; p = p.parentNode) if (p.hasAttribute('inert')) inertAnc = true;
+    ok(cw3.filter(Boolean).indexOf('What you can see has changed.') >= 0 && !inertAnc, 'C-3: said while TARS is open, on a line with no inert ancestor');
+    c.win.hideOverlay('gov');
     // the clear-then-set makes a repeat heard
     const w2 = watchText(c.doc.getElementById('board-status'));
     c.win.announce('Same words'); await wait(); c.win.announce('Same words'); await wait();
