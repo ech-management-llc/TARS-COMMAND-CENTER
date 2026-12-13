@@ -276,6 +276,7 @@
   }
 
   var ROLL_ERR='';
+  var NOT_SHARED='This is not shared with you. Ask the owner of this account for access.';   // a refused read (403) is never shown as "nothing here" (TD-257)
   function loadRoll(){
     return P().rentRoll({ as_of: L.isoToday() }).then(function(res){   // the owner's own day, not the server's UTC date
       if(res.ok && res.data){
@@ -284,7 +285,8 @@
       else {
         ROLL=null;
         ROLL_STATUS = res.status===503 ? 'degraded' : 'error';
-        ROLL_ERR = res.status===0 ? 'The server didn\'t answer, so the rent roll couldn\'t load. Check your connection and reload.' : 'Couldn\'t load the rent roll. Reload to try again.';
+        ROLL_ERR = res.status===0 ? 'The server didn\'t answer, so the rent roll couldn\'t load. Check your connection and reload.'
+          : res.status===403 ? NOT_SHARED : 'Couldn\'t load the rent roll. Reload to try again.';
       }
       renderAll();
     });
@@ -314,7 +316,7 @@
   function loadLeases(){
     return P().leases.list().then(function(res){
       if(res.ok && Array.isArray(res.data)){ LEASES=res.data; LEASE_STATUS='ok'; }
-      else { LEASES=[]; LEASE_STATUS='error'; LEASE_ERR = res.status===503 ? 'Leases need a database update that hasn\'t been applied yet.' : 'Couldn\'t load the leases. Reload to try again.'; }
+      else { LEASES=[]; LEASE_STATUS='error'; LEASE_ERR = res.status===503 ? 'Leases need a database update that hasn\'t been applied yet.' : res.status===403 ? NOT_SHARED : 'Couldn\'t load the leases. Reload to try again.'; }
       renderLeases(); fillLeaseSelects();
     });
   }
@@ -436,7 +438,7 @@
   function loadOccs(){
     return P().occupants.list().then(function(res){
       if(res.ok && Array.isArray(res.data)){ OCCS=res.data.slice().sort(function(a,b){ return String(a.full_name||'').localeCompare(String(b.full_name||'')); }); OCC_STATUS='ok'; }
-      else { OCCS=[]; OCC_STATUS='error'; OCC_ERR = res.status===503 ? 'Tenants need a database update that hasn\'t been applied yet.' : 'Couldn\'t load your tenants. Reload to try again.'; }
+      else { OCCS=[]; OCC_STATUS='error'; OCC_ERR = res.status===503 ? 'Tenants need a database update that hasn\'t been applied yet.' : res.status===403 ? NOT_SHARED : 'Couldn\'t load your tenants. Reload to try again.'; }
       renderOccs(); fillLeaseSelects(); renderLeases();
     });
   }
