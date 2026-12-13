@@ -52,6 +52,59 @@
       '.flsc-act:hover{border-color:var(--green)}.flsc-act .ico{font-size:17px}';
     var st=document.createElement('style'); st.id='flsc-css'; st.textContent=css; document.head.appendChild(st);
   }
+  /* W6-09: the chooser is a real dialog. Tile pages do not load the board's shared/fl-dialog.js, so this is a small
+     in-file copy of the same contract: role=dialog, aria-modal and aria-labelledby (#flsc-title); the opener's focus
+     kept and given back; focus on the first control (after a repaint: the control just used, a row found again by its
+     id); Tab wraps inside; Escape closes; every other child of <body> is inert while it is open, and only the nodes set
+     here are lifted. Each row is a checkbox a keyboard can reach (Tab) and toggle (Enter or Space). */
+  var dlg={ open:false, ret:null, covered:[], last:null, fallback:null };   // fallback: where focus goes when the opener was redrawn
+  function dlgFocusables(root){
+    var all=root.querySelectorAll('button, a, input, select, textarea, [tabindex]'), out=[];
+    for(var i=0;i<all.length;i++){
+      var n=all[i], ok=!n.disabled && !(n.tagName==='A' && !n.hasAttribute('href')) && n.getAttribute('tabindex')!=='-1';
+      for(var p=n; ok && p && p!==root; p=p.parentNode){ if(p.nodeType!==1) break; if(p.hasAttribute('hidden') || (p.style && p.style.display==='none')) ok=false; }
+      if(ok) out.push(n);
+    }
+    return out;
+  }
+  // The tester's "Report an issue" button and card (#fl-report-btn, #fl-report-modal, mounted by fl-auth.js when a tile
+  // page is the top window) and anything marked data-fl-dialog-keep are never made inert, the same as fl-dialog.js:
+  // Tab also reaches the button while it shows, and while the report card is open it owns Tab and Escape.
+  function dlgKept(n){ return !!n && n.nodeType===1 && (n.id==='fl-report-btn' || n.id==='fl-report-modal' || n.hasAttribute('data-fl-dialog-keep')); }
+  function dlgReportOpen(){ var m=document.getElementById('fl-report-modal'); return !!(m && m.classList && m.classList.contains('open')); }
+  function dlgKeptShowing(){
+    var out=[], kids=document.body.children;
+    for(var i=0;i<kids.length;i++){ var n=kids[i];
+      if(!dlgKept(n) || (n.id==='fl-report-modal' && !dlgReportOpen())) continue;
+      if(n.hasAttribute('hidden') || n.hasAttribute('inert') || (n.style && n.style.display==='none')) continue;
+      out.push(n); }
+    return out;
+  }
+  function dlgTabList(){ var list=dlgFocusables(document.getElementById('flsc-card')); if(!list.length) return list; dlgKeptShowing().forEach(function(k){ list=list.concat(k.id==='fl-report-btn' ? [k] : dlgFocusables(k)); }); return list; }
+  function dlgInside(a){ if(!a) return false; if(modalEl.contains(a)) return true; var ks=dlgKeptShowing(); for(var i=0;i<ks.length;i++) if(ks[i]===a || ks[i].contains(a)) return true; return false; }
+  function dlgOpen(){
+    var card=document.getElementById('flsc-card');
+    modalEl.setAttribute('role','dialog'); modalEl.setAttribute('aria-modal','true'); modalEl.setAttribute('aria-labelledby','flsc-title');
+    var again=dlg.open;
+    if(!again){
+      dlg.open=true; dlg.ret=document.activeElement; dlg.covered=[];
+      var kids=document.body.children;
+      for(var i=0;i<kids.length;i++){ var n=kids[i]; if(n===modalEl || n.tagName==='SCRIPT' || n.hasAttribute('inert') || dlgKept(n)) continue; n.setAttribute('inert',''); dlg.covered.push(n); }
+    }
+    var t=null, L=dlg.last;
+    if(again && L){ card.querySelectorAll('[data-flsc]').forEach(function(el){ if(!t && el.getAttribute('data-flsc')===L.a && (L.id===null || el.getAttribute('data-id')===L.id) && (L.qpi===null || el.getAttribute('data-qpi')===L.qpi)) t=el; }); }
+    if(!t) t=dlgFocusables(card)[0] || null;
+    if(t && t.focus){ try{ t.focus(); }catch(e){} }
+  }
+  function dlgKey(b){ return { a:b.getAttribute('data-flsc'), id:b.getAttribute('data-id'), qpi:b.getAttribute('data-qpi') }; }
+  function dlgClose(){
+    if(!dlg.open) return;
+    dlg.open=false; dlg.last=null;
+    dlg.covered.forEach(function(n){ n.removeAttribute('inert'); }); dlg.covered=[];
+    var r=dlg.ret; dlg.ret=null;
+    if(!(r && r.focus && document.contains(r)) && dlg.fallback){ try{ r=dlg.fallback(); }catch(e){ r=null; } }
+    if(r && r.focus && document.contains(r)){ try{ r.focus(); }catch(e){} }
+  }
   function ensureModal(){
     if(modalEl) return modalEl;
     injectCss();
@@ -59,11 +112,33 @@
     modalEl.innerHTML='<div class="flsc-card" id="flsc-card"></div>';
     document.body.appendChild(modalEl);
     modalEl.addEventListener('click', function(e){ if(e.target===modalEl) closeModal(); });
-    document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeModal(); });
+    modalEl.addEventListener('click', function(e){
+      var b=e.target && e.target.closest ? e.target.closest('[data-flsc]') : null;
+      if(b) dlg.last=dlgKey(b);
+    }, true);   // capture: before the row's own handler repaints
+    document.addEventListener('keydown', function(e){
+      if(dlg.open && dlgReportOpen()) return;   // the report card is open over the chooser: it owns both keys
+      if(e.key==='Escape'){ closeModal(); return; }
+      if(!dlg.open) return;
+      var a=document.activeElement;
+      if((e.key==='Enter' || e.key===' ' || e.key==='Spacebar') && a && a.getAttribute && a.getAttribute('data-flsc')==='pick' && modalEl.contains(a)){
+        e.preventDefault(); a.click(); return;
+      }
+      if(e.key!=='Tab') return;
+      var list=dlgTabList(); if(!list.length) return;
+      var first=list[0], last=list[list.length-1], inside=dlgInside(a);
+      var at=inside ? list.indexOf(a) : -1;   // with a kept control showing, step through the joined list (it is not in DOM order)
+      if(at>=0 && dlgKeptShowing().length){ e.preventDefault(); list[(at+(e.shiftKey ? list.length-1 : 1))%list.length].focus(); return; }
+      if(e.shiftKey){ if(!inside || a===first){ e.preventDefault(); last.focus(); } }
+      else if(!inside || a===last){ e.preventDefault(); first.focus(); }
+    });
     return modalEl;
   }
-  function setCard(html){ ensureModal(); document.getElementById('flsc-card').innerHTML=html; modalEl.classList.add('on'); }
-  function closeModal(){ if(modalEl) modalEl.classList.remove('on'); }
+  // (the dialog part never stands in the way of the chooser: a page without a full DOM still gets it as before)
+  function setCard(html){ ensureModal();
+    try{ var fa=document.activeElement; if(dlg.open && fa && modalEl.contains(fa) && fa.getAttribute('data-flsc')) dlg.last=dlgKey(fa); }catch(e){}
+    document.getElementById('flsc-card').innerHTML=html; modalEl.classList.add('on'); try{ dlgOpen(); }catch(e){} }
+  function closeModal(){ if(modalEl) modalEl.classList.remove('on'); try{ dlgClose(); }catch(e){} }
 
   function create(opts){
     opts=opts||{};
@@ -114,19 +189,20 @@
     }
 
     function chooserBody(){
-      var head='<button class="flsc-x" data-flsc="close">×</button><h3>📋 Choose '+esc(unitPlural)+'</h3>'+
+      var head='<button class="flsc-x" data-flsc="close" aria-label="Close">×</button><h3 id="flsc-title"><span aria-hidden="true">📋</span> Choose '+esc(unitPlural)+'</h3>'+
         '<div class="small muted" style="margin-bottom:8px">Select one, several, or all. The whole tile follows your selection.</div>'+
         '<div class="flsc-qp"><button class="btn sm" data-flsc="all">All '+esc(unitPlural)+'</button>'+
           quickPicks.map(function(q,qi){ return '<button class="btn sm" data-flsc="qp" data-qpi="'+qi+'">'+esc(q.label)+'</button>'; }).join('')+'</div>';
       function row(it){ var id=idOf(it), on=has(id);
-        return '<div class="flsc-pick'+(on?' on':'')+'" data-flsc="pick" data-id="'+esc(id)+'"><div><span class="flsc-ck">'+(on?'✓':'·')+'</span> '+esc(labelOf(it))+(it.sub?'<div class="small muted" style="margin-left:24px">'+esc(it.sub)+'</div>':'')+'</div></div>'; }
+        return '<div class="flsc-pick'+(on?' on':'')+'" data-flsc="pick" data-id="'+esc(id)+'" role="checkbox" tabindex="0" aria-checked="'+(on?'true':'false')+'"><div><span class="flsc-ck" aria-hidden="true">'+(on?'✓':'·')+'</span> '+esc(labelOf(it))+(it.sub?'<div class="small muted" style="margin-left:24px">'+esc(it.sub)+'</div>':'')+'</div></div>'; }
       var list;
       if(groups&&groups.length){
         list=groups.map(function(g){ var gi=items.filter(g.match); if(!gi.length) return ''; return '<div class="flsc-sub">'+esc(g.label)+'</div>'+gi.map(row).join(''); }).join('');
       } else { list=items.map(row).join(''); }
-      return head+list+'<button class="flsc-act" data-flsc="close"><span class="ico">✅</span> Done <span class="small muted" style="margin-left:auto">'+count()+' selected</span></button>';
+      return head+list+'<button class="flsc-act" data-flsc="close"><span class="ico" aria-hidden="true">✅</span> Done <span class="small muted" style="margin-left:auto">'+count()+' selected</span></button>';
     }
-    function openChooser(){ setCard(chooserBody()); wireChooser(); }
+    // (the bar is redrawn on every change, so focus goes back to its "Choose" button, found again, when the chooser closes)
+    function openChooser(){ dlg.fallback=function(){ return hostEl ? hostEl.querySelector('[data-flsc="open"]') : null; }; setCard(chooserBody()); wireChooser(); }
     function refreshChooser(){ if(modalEl && modalEl.classList.contains('on') && document.getElementById('flsc-card')){ setCard(chooserBody()); wireChooser(); } }
     function wireChooser(){
       var card=document.getElementById('flsc-card'); if(!card) return;

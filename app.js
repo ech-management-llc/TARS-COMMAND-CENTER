@@ -789,6 +789,25 @@ function bindSetupClicks(){
 }
 
 // ── setup modal (manual mode + Employees manager) ──
+// W6-09: the modal is a real dialog (shared/fl-dialog.js), labelled by its title (#setup-modal-title). A repaint while
+// it is open (Saving… then the answer) replaces the card only and puts focus back on the control just pressed, found
+// again in the new card by its data-* key, so focus never falls to the page behind; else on the ✕.
+var SETUP_KEYS = ['data-act', 'data-hire', 'data-skip', 'data-hirekey', 'data-skipkey'];
+function setupKeyOf(b){
+  for (var i = 0; i < SETUP_KEYS.length; i++){ var v = b.getAttribute(SETUP_KEYS[i]); if (v !== null) return { k: SETUP_KEYS[i], v: v }; }
+  return null;
+}
+function setupFocusTarget(m){
+  var card = $('setup-modal-card'), key = m.__lastPressed, hit = null;
+  if (card && key){
+    card.querySelectorAll('['+key.k+']').forEach(function(b){ if (!hit && b.getAttribute(key.k) === key.v) hit = b; });
+  }
+  return hit || (card && card.querySelector('.setup-x'));
+}
+function openSetupDialog(m){
+  if (!window.FLDialog) return;
+  FLDialog.open(m, { labelledBy:'setup-modal-title', initialFocus: setupFocusTarget(m), onClose: closeSetupModal });
+}
 function showSetupModal(html){
   var m = $('setup-modal');
   if (!m){
@@ -796,11 +815,23 @@ function showSetupModal(html){
     m.innerHTML='<div class="setup-modal-card" id="setup-modal-card"></div>';
     document.body.appendChild(m);
     m.addEventListener('click', function(e){ if (e.target===m) closeSetupModal(); });
+    // the control a person pressed, remembered by its key, so a repaint gives focus back to the same control
+    m.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('button') : null;
+      var k = b && m.contains(b) ? setupKeyOf(b) : null;
+      if (k) m.__lastPressed = k;
+    });
   }
+  var wasOpen = m.classList.contains('on');
+  if (!wasOpen) m.__lastPressed = null;
   $('setup-modal-card').innerHTML = html;
   m.classList.add('on'); document.body.style.overflow='hidden';
+  openSetupDialog(m);   // the first time: a dialog; a repaint: focus back on the control pressed (or the ✕)
 }
-function closeSetupModal(){ var m=$('setup-modal'); if(m) m.classList.remove('on'); document.body.style.overflow=''; }
+function closeSetupModal(){
+  var m=$('setup-modal'); if(m){ m.classList.remove('on'); m.__lastPressed = null; } document.body.style.overflow='';
+  if (m && window.FLDialog) FLDialog.close(m);
+}
 
 // Manual "Set up [area]" panel: explains the area, hire/skip its employee, one-click activate.
 function openAreaSetup(groupId){
@@ -811,13 +842,13 @@ function openAreaSetup(groupId){
   var busy = false;
   function paint(msg){
     var active = areaActive(groupId), h = areaHire(groupId);
-    var tiles = ls.map(function(l){ return '<span class="setup-tile-chip">'+esc(l.icon||'▫')+' '+esc(l.title)+'</span>'; }).join('') || '<span class="small muted">tiles coming</span>';
+    var tiles = ls.map(function(l){ return '<span class="setup-tile-chip"><span aria-hidden="true">'+esc(l.icon||'▫')+'</span> '+esc(l.title)+'</span>'; }).join('') || '<span class="small muted">tiles coming</span>';
     var empBlock = '';
     if (emp && !emp.always){
       empBlock = '<div class="setup-sec"><div class="setup-sec-h">'+esc(emp.name)+' — '+esc(emp.role)+'</div>'+
         '<div class="small muted">Your optional AI employee for this area. Hiring records '+esc(emp.name)+' as hired on your account; skip and these tiles work fully by hand. Change anytime. Nothing is billed — billing for employees isn’t turned on.</div>'+
         '<div class="setup-btns">'+
-          '<button type="button" class="btn'+(h==='hire'?' primary':'')+'" data-act="hire">'+(h==='hire'?'✓ '+esc(emp.name)+' hired':'🤝 Hire '+esc(emp.name))+'</button>'+
+          '<button type="button" class="btn'+(h==='hire'?' primary':'')+'" data-act="hire">'+(h==='hire'?'✓ '+esc(emp.name)+' hired':'<span aria-hidden="true">🤝</span> Hire '+esc(emp.name))+'</button>'+
           '<button type="button" class="btn'+(h==='skip'?' primary':'')+'" data-act="skip">'+(h==='skip'?'✓ Manual':'Skip — do it manually')+'</button>'+
         '</div></div>';
     } else if (emp && emp.always){
@@ -837,7 +868,7 @@ function openAreaSetup(groupId){
     var footBlock = '<div class="setup-sec"><div class="small muted" id="setup-msg" role="status">'+esc(msg||'')+'</div><div class="setup-btns">'+
       '<button type="button" class="btn'+(active?' primary':'')+'" data-act="close">Done</button></div></div>';
     showSetupModal(
-      '<div class="setup-modal-top"><span class="setup-modal-title">Set up '+esc(grp.label||groupId)+'</span>'+
+      '<div class="setup-modal-top"><span class="setup-modal-title" id="setup-modal-title">Set up '+esc(grp.label||groupId)+'</span>'+
         '<button type="button" class="setup-x" data-act="close" aria-label="Close">✕</button></div>'+
       '<div class="small muted" style="margin:2px 0 6px">What’s inside this area:</div>'+
       '<div class="setup-tiles">'+tiles+'</div>'+ actBlock + empBlock + footBlock);
@@ -869,7 +900,7 @@ function openEmployeesManager(){
   var groups = STATE.registry.groups || [];
   var busy = false;
   function empRow(av, name, sub, detail, hireAttr, skipAttr, h, alwaysOn){
-    return '<div class="emp-row"><div class="emp-row-l"><span class="empav">'+esc(av)+'</span>'+
+    return '<div class="emp-row"><div class="emp-row-l"><span class="empav" aria-hidden="true">'+esc(av)+'</span>'+
       '<div><div class="emp-row-nm">'+esc(name)+(sub ? ' <span class="small muted">· '+esc(sub)+'</span>' : '')+'</div>'+
       '<div class="small muted">'+esc(detail)+'</div></div></div>'+
       '<div class="emp-row-r">'+(alwaysOn ? '<span class="small muted">Always on</span>' :
@@ -891,7 +922,7 @@ function openEmployeesManager(){
       return empRow(o.avatar, o.name, '', detail, 'data-hirekey="'+esc(o.key)+'"', 'data-skipkey="'+esc(o.key)+'"', h, !!(s && s.always_on));
     }).join('');
     showSetupModal(
-      '<div class="setup-modal-top"><span class="setup-modal-title">👔 Employees</span>'+
+      '<div class="setup-modal-top"><span class="setup-modal-title" id="setup-modal-title"><span aria-hidden="true">👔</span> Employees</span>'+
         '<button type="button" class="setup-x" data-act="close" aria-label="Close">✕</button></div>'+
       '<div class="small muted" style="margin-bottom:10px">Each area has one optional AI employee. <b>Hire</b> records it as hired on your account; <b>skip</b> and the tiles work by hand. Change anytime — independent of setup. Nothing is billed — billing for employees isn’t turned on.</div>'+
       '<div class="emp-list">'+rows+'</div>'+
@@ -1530,8 +1561,11 @@ function renderLoginGate(opts){
     window.removeEventListener('storage', onOtherTab);
     el.remove();
     covered.forEach(n => n.removeAttribute('inert'));
-    if (opts.restoreSetup && $('setup-modal')){ $('setup-modal').classList.add('on'); document.body.style.overflow = 'hidden'; }
     if (prevFocus && prevFocus.focus && document.contains(prevFocus)) { try { prevFocus.focus(); } catch(e){} }
+    // W6-09: a dialog opened while the form was up (a tile's open-layer / ask-TARS message) waited; it is modal now
+    if (window.FLDialog && FLDialog.resume) FLDialog.resume();
+    // W6-09: the setup modal comes back as a dialog again (modal, focus inside), after focus is given back above
+    if (opts.restoreSetup && $('setup-modal')){ const sm = $('setup-modal'); sm.classList.add('on'); document.body.style.overflow = 'hidden'; openSetupDialog(sm); }
   };
   // The form stays up while the next step runs, and goes only if that step keeps this page (a step that reloads
   // the page says so — then nothing of the screen underneath is shown in between).
@@ -1575,28 +1609,30 @@ function renderLoginGate(opts){
         'background:var(--surf2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;text-align:left">'+
         '<b>Your session has ended.</b> You were signed in on this browser, and that sign-in is no longer valid. '+
         'Sign in again to carry on — nothing you saved is lost.</div>' : '')+
-      '<label>Email</label>'+
+      '<label for="gate-email">Email</label>'+
       '<input id="gate-email" type="email" placeholder="you@company.com" autocomplete="username">'+
-      '<label>Password</label>'+
+      '<label for="gate-pass">Password</label>'+
       '<input id="gate-pass" type="password" placeholder="••••••••" autocomplete="current-password">'+
       '<button class="gate-btn primary" type="button" id="gate-signin">Sign in</button>'+
       (real ? '<button class="gate-link" type="button" id="gate-forgot" style="margin-top:4px">Forgot password?</button>' : '')+
       (opts.notNow ? '<button class="gate-link" type="button" id="gate-notnow" style="margin-top:4px">Not now</button>' : '')+
       '<div class="gate-note" id="gate-err" style="display:none;color:var(--red)"></div>'+
-      (real ? '<button class="gate-link" type="button" id="gate-create-toggle">Create an account ▾</button>'+
+      (real ? '<button class="gate-link" type="button" id="gate-create-toggle" aria-expanded="false" aria-controls="gate-create">Create an account <span aria-hidden="true">▾</span></button>'+
         '<div id="gate-create" style="display:none">'+
-          '<label>Access code</label>'+
+          '<label for="gate-code">Access code</label>'+
           '<input id="gate-code" type="text" placeholder="invitation code" autocomplete="one-time-code">'+
+          '<label for="gate-company">Company name <span style="font-weight:400">(optional)</span></label>'+
+          '<input id="gate-company" type="text" maxlength="120" placeholder="e.g. your company’s name" autocomplete="organization">'+
           '<button class="gate-btn primary" type="button" id="gate-create-btn">Create account &amp; sign in</button>'+
           '<div class="gate-note">Invite-only. Uses the email + password above, plus the access code you were given. Creates your own empty workspace.</div>'+
         '</div>' : '')+
       '<button class="gate-btn" type="button" id="gate-try-demo">Try the demo →</button>'+
       '<div class="gate-note">One click into a sandbox account with labeled sample data — no signup.</div>'+
-      '<button class="gate-link" type="button" id="gate-adv-toggle">Continue without an account (demo) ▾</button>'+
+      '<button class="gate-link" type="button" id="gate-adv-toggle" aria-expanded="false" aria-controls="gate-adv">Continue without an account (demo) <span aria-hidden="true">▾</span></button>'+
       '<div id="gate-adv" style="display:none">'+
-        '<label>Role</label>'+
+        '<label for="gate-role">Role</label>'+
         '<select id="gate-role"><option value="owner">Owner (full)</option><option value="admin">Admin / Staff</option><option value="viewer">Read-only / Viewer</option><option value="field">Field (one job)</option></select>'+
-        '<div id="gate-scope-wrap" style="display:none"><label>Field scope — one layer/job</label><select id="gate-scope">'+scopeOpts+'</select></div>'+
+        '<div id="gate-scope-wrap" style="display:none"><label for="gate-scope">Field scope — one layer/job</label><select id="gate-scope">'+scopeOpts+'</select></div>'+
         '<button class="gate-btn" type="button" id="gate-demo">Enter demo (local, this browser)</button>'+
       '</div>'+
       '<a class="gate-link" href="./onboarding/">New here? Get set up →</a>'+
@@ -1615,7 +1651,8 @@ function renderLoginGate(opts){
   if (notNow) notNow.onclick = close;   // back to the page as it was: nothing reloads, nothing is signed in
 
   const role = el.querySelector('#gate-role');
-  el.querySelector('#gate-adv-toggle').onclick = () => { const a=el.querySelector('#gate-adv'); a.style.display = a.style.display==='none'?'block':'none'; };
+  el.querySelector('#gate-adv-toggle').onclick = () => { const a=el.querySelector('#gate-adv'); a.style.display = a.style.display==='none'?'block':'none';
+    el.querySelector('#gate-adv-toggle').setAttribute('aria-expanded', String(a.style.display==='block')); };
   role.onchange = () => { el.querySelector('#gate-scope-wrap').style.display = role.value==='field'?'block':'none'; };
 
   // "Try the demo" — prefill the seeded demo account + focus the password so it's one field, not two.
@@ -1738,19 +1775,22 @@ function renderLoginGate(opts){
   if (createToggle) createToggle.onclick = () => {
     const c = el.querySelector('#gate-create');
     c.style.display = c.style.display === 'none' ? 'block' : 'none';
+    createToggle.setAttribute('aria-expanded', String(c.style.display === 'block'));
     if (c.style.display === 'block') el.querySelector('#gate-code').focus();
   };
   async function createAccount(){
     const email = (el.querySelector('#gate-email').value||'').trim();
     const pass  = el.querySelector('#gate-pass').value||'';
     const code  = (el.querySelector('#gate-code').value||'').trim();
+    const coEl  = el.querySelector('#gate-company');
+    const company = coEl ? (coEl.value||'').trim().slice(0, 120) : '';   // optional; fl-api.js sends it only when not empty
     const err = el.querySelector('#gate-err'); err.style.color = 'var(--red)';
     if(!email || !pass){ err.style.display='block'; err.textContent='Enter your email and password above, then the access code.'; return; }
     if(pass.length < 8){ err.style.display='block'; err.textContent='Choose a password of at least 8 characters.'; return; }
     if(!code){ err.style.display='block'; err.textContent='Enter your invitation access code.'; return; }
     if(!window.flSignup){ err.style.display='block'; err.textContent='Sign-up is unavailable right now.'; return; }
     const btn = el.querySelector('#gate-create-btn'); btn.disabled=true; btn.textContent='Creating…';
-    const r = await flSignup.create(email, pass, code);
+    const r = await flSignup.create(email, pass, code, company);
     if(r && r.ok){
       btn.textContent='Signing in…';
       const s = await flAuth.signIn(email, pass);   // normal JWT path; no token minted client-side
@@ -1768,7 +1808,10 @@ function renderLoginGate(opts){
     btn.disabled=false; btn.textContent='Create account & sign in';
     err.style.display='block';
     const st = r ? r.status : 0;
-    err.textContent = st===403 ? 'That access code isn’t valid. Check it and try again.'
+    // the API's 503 says which: 'signup is not enabled' (no code set up) or 'sign-up is temporarily unavailable'
+    const detail = r && r.body && typeof r.body.detail === 'string' ? r.body.detail : '';
+    err.textContent = st===403 ? 'That access code isn\'t valid, has expired, or was already used.'
+      : st===503 && detail === 'sign-up is temporarily unavailable' ? 'Sign-up is busy right now. Please try again shortly.'
       : st===409 ? 'An account with that email already exists — try Sign in.'
       : st===429 ? 'Too many attempts. Wait a few minutes and try again.'
       : st===503 ? 'Sign-up isn’t enabled yet. Ask your administrator for an invite.'
@@ -1876,7 +1919,7 @@ function openSrcInfo(tag){
   const newest = tag === 'FL' || tag === 'DEALCHECK' ? '' :
     '<div class="small" style="margin:6px 0"><b>Newest figure:</b> '+esc(info.newest || 'none yet')+'</div>';
   showSetupModal(
-    '<div class="setup-modal-top"><span class="setup-modal-title">'+esc(info.name)+'</span>'+
+    '<div class="setup-modal-top"><span class="setup-modal-title" id="setup-modal-title">'+esc(info.name)+'</span>'+
       '<button type="button" class="setup-x" data-act="close" aria-label="Close">✕</button></div>'+
     '<div class="setup-sec"><div class="src-info-state" data-state="'+esc(info.state)+'" style="font-weight:700">'+esc(info.words)+'</div>'+newest+
       '<div class="small muted src-info-keeper">'+esc(info.keeper)+'</div></div>'+
@@ -2083,7 +2126,7 @@ function renderHome(){
     const ls = layersInGroup(grp.id);
     if (!ls.length) return;
     const gs = groupStyle(grp.id);
-    const ico = gs.ico ? '<span class="grp-ico">'+gs.ico+'</span>' : '';
+    const ico = gs.ico ? '<span class="grp-ico" aria-hidden="true">'+gs.ico+'</span>' : '';
 
     // Phase 3 progressive unlock: an area is LIVE when the board's unlocked, when it's the always-live
     // Administration area, or when this specific area has been activated (manual OR via TARS) — both
@@ -2094,7 +2137,7 @@ function renderHome(){
         '<button type="button" class="grp-head grp-setup-open" data-setup-area="'+esc(grp.id)+'">'+
           '<span class="grp-toggle-locked">'+ico+
             '<span class="grp-label">'+esc(grp.label||grp.id)+'</span>'+
-            '<span class="grp-lock">🔒 click to set up</span>'+
+            '<span class="grp-lock"><span aria-hidden="true">🔒</span> click to set up</span>'+
           '</span></button></section>';
       return;
     }
@@ -2124,23 +2167,24 @@ function renderHome(){
     if (emp && !emp.always && !adminPartial && !isDemoAccount() && STATE.role !== 'member'){   // hiring is the owner's (server: owner-only)
       const h = areaHire(grp.id);
       // W3-10: who answers in this area, said plainly — a hired lead proposes and waits for your OK; otherwise TARS answers
-      const st = h==='hire' ? '<span class="emp-on">🤝 '+esc(emp.name)+' hired · proposes, you approve</span>'
+      const st = h==='hire' ? '<span class="emp-on"><span aria-hidden="true">🤝</span> '+esc(emp.name)+' hired · proposes, you approve</span>'
                : h==='skip' ? '<span class="emp-off">'+esc(emp.name)+' not hired (manual) — TARS answers for this area</span>'
                :              '<span class="emp-q">'+esc(emp.name)+' not hired — TARS answers for this area</span>';
       const ek = employeeKey(grp.id);
       const appr = ek ? '<span class="appr-emp badge b-yellow" data-appr-emp="'+esc(ek)+'" style="display:none;margin-left:6px"></span>' : '';
-      body = '<div class="area-emp">'+st+appr+'<button type="button" class="area-emp-btn" data-setup-area="'+esc(grp.id)+'">⚙ Set up / employee</button></div>'+body;
+      body = '<div class="area-emp">'+st+appr+'<button type="button" class="area-emp-btn" data-setup-area="'+esc(grp.id)+'"><span aria-hidden="true">⚙</span> Set up / employee</button></div>'+body;
     }
     const isCol = locked ? false : collapsed.has(grp.id);
     const styleAttr = gs.a ? ' style="--ga:'+gs.a+';--gabg:'+gs.bg+'"' : '';
+    // W6-09: the toggle states whether its section is open (aria-expanded) and which body it opens (aria-controls)
     html += '<section class="grp'+(isCol?' collapsed':'')+'" data-group="'+esc(grp.id)+'"'+styleAttr+'>'+
       '<div class="grp-head">'+
-        '<button type="button" class="grp-toggle" data-grp="'+esc(grp.id)+'">'+
-          ico+'<span class="grp-label">'+esc(grp.label||grp.id)+'</span><span class="grp-chev">▾</span>'+
+        '<button type="button" class="grp-toggle" data-grp="'+esc(grp.id)+'" aria-expanded="'+(!isCol)+'" aria-controls="grp-body-'+esc(grp.id)+'">'+
+          ico+'<span class="grp-label">'+esc(grp.label||grp.id)+'</span><span class="grp-chev" aria-hidden="true">▾</span>'+
         '</button>'+
         '<span class="grp-srcs" data-srcgrp="'+esc(grp.id)+'">'+groupChipsInner(grp.id)+'</span>'+
       '</div>'+
-      '<div class="grp-body">'+body+'</div></section>';
+      '<div class="grp-body" id="grp-body-'+esc(grp.id)+'">'+body+'</div></section>';
   });
   $('home').innerHTML = html;
   // initial paint of data-bound tiles (skeleton → fills when data lands)
@@ -2204,10 +2248,10 @@ function loadBriefEmail(){
             ? '<span style="font-size:10px;font-weight:800;color:' + impMap[it.importance_badge] + ';border:1px solid currentColor;border-radius:5px;padding:1px 6px;margin-left:6px;white-space:nowrap">' + esc(String(it.importance_badge).toUpperCase()) + '</span>'
             : '';
           return '<div class="brief-item">' +
-            '<button type="button" class="bi-head">' +
+            '<button type="button" class="bi-head" aria-expanded="false">' +
               '<span class="bi-dot"></span>' +
               '<span class="bi-t">' + esc(it.summary || it.subject || '') + '</span>' + imp + cat +
-              '<span class="bi-chev">▾</span>' +
+              '<span class="bi-chev" aria-hidden="true">▾</span>' +
             '</button>' +
             '<div class="bi-body">' +
               '<p><b>' + esc(it.from || '') + '</b> — ' + esc(it.subject || '') +
@@ -2309,11 +2353,11 @@ function briefItem(it, id, urgent){
     alertBtns += '<span style="font-size:10.5px;color:var(--mut,#9aa3b2);margin-right:8px">opens your app, prefilled · auto-dispatch lands with the backend</span>';
   }
   return '<div class="brief-item'+(urgent?' urg':'')+'"'+emStyle+' data-briefkey="'+esc(id)+'">'+
-    '<button type="button" class="bi-head">'+
+    '<button type="button" class="bi-head" aria-expanded="false">'+
       '<span class="bi-dot"></span>'+
       '<span class="bi-t">'+esc(it.t)+'</span>'+
       routed+
-      '<span class="bi-chev">▾</span>'+
+      '<span class="bi-chev" aria-hidden="true">▾</span>'+
     '</button>'+
     '<div class="bi-body">'+
       '<p>'+esc(it.d||'')+'</p>'+
@@ -2326,7 +2370,7 @@ function briefItem(it, id, urgent){
 function bindBrief(){
   document.querySelectorAll('.brief-item .bi-head').forEach(b => {
     if (b.__b) return; b.__b = true;
-    b.addEventListener('click', () => b.closest('.brief-item').classList.toggle('open'));
+    b.addEventListener('click', () => { const it = b.closest('.brief-item'); it.classList.toggle('open'); b.setAttribute('aria-expanded', String(it.classList.contains('open'))); });
   });
   document.querySelectorAll('.brief-item .bi-ask').forEach(b => {
     if (b.__b) return; b.__b = true;
@@ -2353,6 +2397,8 @@ function bindGroupHeaders(){
 function toggleGroup(id){
   const sec = document.querySelector('.grp[data-group="'+id+'"]'); if (!sec) return;
   sec.classList.toggle('collapsed');
+  const tg = sec.querySelector('.grp-toggle');
+  if (tg) tg.setAttribute('aria-expanded', String(!sec.classList.contains('collapsed')));
   const set = collapsedSet();
   if (sec.classList.contains('collapsed')) set.add(id); else set.delete(id);
   try { localStorage.setItem('tcc_collapsed', JSON.stringify([...set])); } catch(e){}
@@ -2377,7 +2423,7 @@ function artTile(l){
   // W3-10: the Employees card carries the approval count (filled by paintApprovals; hidden at 0)
   const appr = l.id === 'employees' ? '<span class="badge b-yellow appr-tile" id="appr-tile-employees" style="display:none;margin-left:6px"></span>' : '';
   return '<button type="button" class="'+cls+'" data-tile="'+esc(l.id)+'">'+corner+step+appr+
-    '<div class="ico">'+esc(l.icon||'▫')+'</div>'+
+    '<div class="ico" aria-hidden="true">'+esc(l.icon||'▫')+'</div>'+
     '<div class="nm">'+esc(l.title)+'</div>'+
     '<div class="ds">'+esc(l.desc||'')+'</div>'+
     (isSummaryCard(l) && !soon && !add ? '<div class="ds cfig" id="card-live-'+esc(l.id)+'" data-live="pending" style="margin-top:5px;font-weight:700">'+esc(CARD_WORDS.pending)+'</div>' : '')+
@@ -2387,8 +2433,8 @@ function artTile(l){
 // A greyed, inert tile for the locked first-run board. No data-tile, so bindTileClicks skips it.
 function lockedTile(l){
   return '<button type="button" class="art disabled locked-tile" disabled aria-disabled="true">'+
-    '<span class="soon">🔒</span>'+
-    '<div class="ico">'+esc(l.icon||'▫')+'</div>'+
+    '<span class="soon" aria-hidden="true">🔒</span>'+
+    '<div class="ico" aria-hidden="true">'+esc(l.icon||'▫')+'</div>'+
     '<div class="nm">'+esc(l.title)+'</div>'+
     '<div class="ds">set up to unlock</div></button>';
 }
@@ -3246,11 +3292,11 @@ function fetchAll(opts){
                  : flApi.call('GET', '/api/dashboard/scoped').then(d => ({ ok: !!d, status: d ? 200 : 0, data: d })))
       .then(r=>{ if (seq !== figuresSeq) return;   // a newer ask is out: its answer is the one that lands
         const d = r && r.ok ? r.data : null;
-        if(!d && r && r.status === 403 && flApi.authed && flApi.authed()){ STATE.status.fl='refused'; STATE.data.fl=null; refreshDataTiles(); updLiveBar(); return; }   // refused: the figures held from before are not hers to read (TARS reads them too)
+        if(!d && r && r.status === 403 && flApi.authed && flApi.authed()){ STATE.status.fl='refused'; STATE.data.fl=null; refreshDataTiles(); updLiveBar(); announceRefresh(); return; }   // refused: the figures held from before are not hers to read (TARS reads them too)
         if(!d){ syncSignIn();   // no answer because the session is gone? then say that, not "unreachable"
-          STATE.status.fl='down'; refreshDataTiles(); updLiveBar(); return; }
-        STATE.data.fl=d; STATE.status.fl='ok'; try{localStorage.setItem(STATE.lastGoodKey, JSON.stringify({ts:d.generated_at}));}catch(e){} refreshDataTiles(); updLiveBar(); })
-      .catch(()=>{ if (seq !== figuresSeq) return; STATE.status.fl='down'; refreshDataTiles(); updLiveBar(); });
+          STATE.status.fl='down'; refreshDataTiles(); updLiveBar(); announceRefresh(); return; }
+        STATE.data.fl=d; STATE.status.fl='ok'; try{localStorage.setItem(STATE.lastGoodKey, JSON.stringify({ts:d.generated_at}));}catch(e){} refreshDataTiles(); updLiveBar(); announceRefresh(); })
+      .catch(()=>{ if (seq !== figuresSeq) return; STATE.status.fl='down'; refreshDataTiles(); updLiveBar(); announceRefresh(); });
   }
   // W3-10: the market figures come from the market API (GET /api/market/indicators); the board never fetches FRED or
   // Census itself. The two committed snapshots stay as the labelled fallback (and the county list) for a series the API
@@ -3277,6 +3323,25 @@ function loadSnapshot(url, set){
     .catch(()=>{ /* absent → tiles already show graceful state */ });
 }
 
+// W6-09: the board's one spoken status line (#board-status, role=status, polite). The board itself is not a live region:
+// it is redrawn whole on every refresh. Said only at three points: a REFRESH the person pressed has answered (or failed),
+// and what the person may see has changed (recheckAccess). Cleared, then set on the next tick, so the same words twice
+// are still read out.
+let announceSeq = 0;
+function announce(text){
+  const el = $('board-status'); if (!el) return;
+  const n = ++announceSeq;
+  el.textContent = '';
+  setTimeout(() => { if (n === announceSeq) el.textContent = String(text || ''); }, 30);
+}
+// Set by forceRefresh: the next figures answer that lands says how the refresh went, once.
+let refreshAnnounce = false;
+function announceRefresh(){
+  if (!refreshAnnounce) return;
+  refreshAnnounce = false;
+  if (STATE.status.fl === 'ok') announce('Board updated '+(STATE.data.fl ? fmtTs(STATE.data.fl.generated_at) : fmtTs(new Date().toISOString())));
+  else { const lbl = $('live-label'); announce(lbl ? lbl.textContent : 'API unreachable'); }   // the same words the ribbon shows
+}
 function updLiveBar(){
   const live = $('live-wrap');
   const lbl = $('live-label');
@@ -3326,7 +3391,7 @@ function openDrillURL(url, title, icon){
   const panel = $('panel');
   STATE.openLayer = null;
   panel.innerHTML =
-    '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="drill-back">← Back</button><div class="ptitle">'+esc(icon||'')+' '+esc(title)+'</div></div></div>'+
+    '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="drill-back">← Back</button><div class="ptitle" id="drill-title">'+(icon ? '<span aria-hidden="true">'+esc(icon)+'</span> ' : '')+esc(title)+'</div></div></div>'+
     '<iframe class="drillframe" id="drill-iframe" src="'+esc(url)+'" title="'+esc(title)+'" loading="lazy"></iframe>';
   $('drill-back').onclick = closeDrill;
   showOverlay('ov');
@@ -3334,7 +3399,7 @@ function openDrillURL(url, title, icon){
 
 function pbar(l){
   return '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="drill-back">← Back</button>'+
-    '<div class="ptitle">'+esc(l.icon||'')+' '+esc(l.title)+'</div></div></div>';
+    '<div class="ptitle" id="drill-title">'+(l.icon ? '<span aria-hidden="true">'+esc(l.icon)+'</span> ' : '')+esc(l.title)+'</div></div></div>';
 }
 
 // "Explain this" — the Learn & Coach copilot affordance on every tile (§2.7).
@@ -3378,7 +3443,7 @@ function openDrill(l, opts){
 function openSoon(l){
   const panel = $('panel');
   panel.innerHTML = pbar(l) +
-    '<div class="drill-soon"><div class="ico">'+esc(l.icon||'🧩')+'</div>'+
+    '<div class="drill-soon"><div class="ico" aria-hidden="true">'+esc(l.icon||'🧩')+'</div>'+
     '<h3>'+esc(l.title)+' — coming soon</h3>'+
     '<p>This layer is on the roadmap. When it ships it drops in here with its own drill-in and on-call employee — no rebuild.</p></div>';
   $('drill-back').onclick = closeDrill;
@@ -3394,15 +3459,22 @@ function openAddLayer(){
   const panel = $('panel');
   STATE.openLayer = 'plans-billing';
   panel.innerHTML =
-    '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="drill-back">← Back</button><div class="ptitle">➕ Add a layer</div></div></div>'+
+    '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="drill-back">← Back</button><div class="ptitle" id="drill-title"><span aria-hidden="true">➕</span> Add a layer</div></div></div>'+
     '<iframe class="drillframe" id="drill-iframe" src="'+esc(url)+'" title="Add a layer" loading="lazy"></iframe>';
   if (window.Agents && pb) Agents.injectLayerEmployee(panel, chipLayer(pb));
   $('drill-back').onclick = closeDrill;
   showOverlay('ov');
 }
 
-function showOverlay(id){ $(id).classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; if (id==='ov') mountDrillIdentity(); }
-function hideOverlay(id){ $(id).classList.remove('on'); document.body.style.overflow=''; }
+// W6-09: both overlays are real dialogs (shared/fl-dialog.js): a role and a label, focus moved in and given back, Tab
+// kept inside, the board behind them inert, Escape closing only the top one (onClose: what Escape did here before —
+// the overlay goes and what the person may see is read again). Without fl-dialog.js they open and close as before.
+function showOverlay(id){
+  $(id).classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; if (id==='ov') mountDrillIdentity();
+  if (window.FLDialog) FLDialog.open($(id), { labelledBy: id==='ov' ? 'drill-title' : 'gov-title',
+    initialFocus: id==='ov' ? '#drill-back' : '#ginput', onClose: () => { hideOverlay(id); recheckAccess(); } });
+}
+function hideOverlay(id){ $(id).classList.remove('on'); document.body.style.overflow=''; if (window.FLDialog) FLDialog.close($(id)); }
 function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; STATE.openLayer=null; recheckAccess(); loadEmployees(); }   // a tile (Quinn) may have hired or paused an employee
 
 // Wrong-words dispatch, item E: the board's access fact — "Create your first company", the no-access card, the setup
@@ -3433,7 +3505,7 @@ function recheckAccess(){   // every caller is wired by startApp() or lives on t
     // and the home cards may say, so every answer is asked again; a refusal with nothing changed may have been lifted,
     // so the figures are asked again and the card answers stand for their TTL
     if (was !== undefined){
-      if (accessSignature() !== sigWas) fetchAll();
+      if (accessSignature() !== sigWas){ fetchAll(); announce('What you can see has changed.'); }
       else if (STATE.status.fl === 'refused') fetchAll({ keepCards: true });
     }
     if (accessAgain){ accessAgain = false; recheckAccess(); }
@@ -3445,10 +3517,20 @@ function wireGlobalControls(){
   $('refresh-btn').onclick = forceRefresh;
   $('tars-btn').onclick = () => { if (window.Agents) Agents.openGlobal(); };
   // close overlays on backdrop click / Esc
-  ['ov','gov'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id===id){ hideOverlay(id); if(id==='ov'){ $('panel').innerHTML=''; } recheckAccess(); } }));
+  ['ov','gov'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id===id){ hideOverlay(id); if(id==='ov'){ $('panel').innerHTML=''; } recheckAccess(); } }));   // (through hideOverlay: the dialog lets go too)
   // (While the sign-in form is up, Esc presses its "Not now" if it has one and otherwise does nothing: it used to
   // close the tile underneath, unseen, and with it whatever was typed there)
-  document.addEventListener('keydown', e => { if (e.key==='Escape'){ if ($('login-gate')){ const nn = $('gate-notnow'); if (nn) nn.click(); return; } const was = $('ov').classList.contains('on') || $('gov').classList.contains('on'); hideOverlay('ov'); hideOverlay('gov'); if (was) recheckAccess(); } });
+  // W6-09: with fl-dialog.js loaded, Escape closes only the top dialog there (and marks the key handled); this listener
+  // is the fallback for a press it did not handle: the setup modal on top closes alone, otherwise the overlays close.
+  document.addEventListener('keydown', e => {
+    if (e.key!=='Escape') return;
+    if ($('login-gate')){ const nn = $('gate-notnow'); if (nn) nn.click(); return; }
+    if (e.defaultPrevented || e.flDialogHandled) return;
+    const sm = $('setup-modal');
+    if (window.FLDialog && sm && FLDialog.top() === sm){ closeSetupModal(); return; }
+    const was = $('ov').classList.contains('on') || $('gov').classList.contains('on');
+    hideOverlay('ov'); hideOverlay('gov'); if (was) recheckAccess();
+  });
   // the API token went away — in this window (fl-auth.js says so) or in a tile / another tab (storage event) —
   // or it now belongs to a different account than the one this page is presenting: then this page is someone
   // else's screen, and it is reloaded (boot presents whoever the token names).
@@ -3525,6 +3607,7 @@ function forceRefresh(){
   btn.textContent = '↻ REFRESHING…'; btn.classList.add('refreshing');
   // re-pull live sources without nuking the SW cache (honest, fast)
   STATE.status.fl='pending'; refreshDataTiles();
+  refreshAnnounce = !!(STATE.tenant.data_sources && STATE.tenant.data_sources.fl_api && window.flApi && flApi.call);   // W6-09: its answer is said once on #board-status
   fetchAll();
   recheckAccess();
   loadApprovals();

@@ -63,6 +63,7 @@ const ASSETS = [
   './shared/fl-calendar-logic.js',
   './shared/fl-coach-companion.js',
   './shared/fl-deals-list.js',
+  './shared/fl-dialog.js',
   './shared/fl-home-market.js',
   './shared/fl-labels.js',
   './shared/fl-lender-packet.js',

@@ -133,9 +133,9 @@
     <div id="signedOut">
       <h2>Sign in</h2>
       <p class="sub">Your operator account at the Command Center. Saved data lives in the hub, scoped to you.</p>
-      <label>Email</label>
+      <label for="signinEmail">Email</label>
       <input id="signinEmail" type="email" placeholder="you@yourcompany.com" autocomplete="username">
-      <label>Password</label>
+      <label for="signinPass">Password</label>
       <input id="signinPass" type="password" placeholder="your password" autocomplete="current-password">
       <button class="savebtn" id="signinBtn" onclick="doSignIn()">Sign in</button>
       <div class="msg" id="signinMsg"></div>
@@ -144,9 +144,9 @@
 
     <div id="signedIn" class="hidden">
       <div class="baseline">✅ Signed in as <b id="whoami">—</b>. Everything from here saves to your account.</div>
-      <label>Give me a name</label>
+      <label for="tarsName">Give me a name</label>
       <input id="tarsName" value="TARS">
-      <label>And what should I call you?</label>
+      <label for="ownerName">And what should I call you?</label>
       <input id="ownerName" placeholder="your first name">
       <p class="hint">These two aren’t saved to your account yet: the assistant’s name is used on this page only, and your first name is kept on this browser for your board’s greeting. Your legal name and contact are saved on the next step.</p>
       <div class="nav"><button class="btn prim" onclick="go(2)">Let's go →</button></div>
@@ -160,22 +160,22 @@
     <div class="onfile" id="profileOnfile"></div>
     <div class="card">
       <div class="ttl">ADD OWNER PROFILE</div>
-      <label>Full legal name *</label>
+      <label for="pi_label">Full legal name *</label>
       <input id="pi_label" placeholder="required">
       <div class="grid2">
-        <div><label>Email</label><input id="pi_email" type="email" placeholder="blank = unknown"></div>
-        <div><label>Phone</label><input id="pi_phone" placeholder="blank = unknown"></div>
+        <div><label for="pi_email">Email</label><input id="pi_email" type="email" placeholder="blank = unknown"></div>
+        <div><label for="pi_phone">Phone</label><input id="pi_phone" placeholder="blank = unknown"></div>
       </div>
-      <label>Mailing address</label>
+      <label for="pi_address">Mailing address</label>
       <input id="pi_address" placeholder="blank = unknown">
       <div class="grid2">
-        <div><label>Role</label><input id="pi_role" placeholder="Owner / Manager / Member"></div>
+        <div><label for="pi_role">Role</label><input id="pi_role" placeholder="Owner / Manager / Member"></div>
         <!-- The SSN/ITIN last-4 box was removed here 2026-10-28 3:33 PM CDT for the Management Test Run:
              nothing enforced its "last 4 only" promise (maxlength is not a guard). TD-251 (server-side
              validation in FL + the shared digits:4 guard) is the real fix. Do not bring the box back
              without server-side validation. -->
       </div>
-      <label>Emergency contact (name + phone)</label>
+      <label for="pi_emergency">Emergency contact (name + phone)</label>
       <input id="pi_emergency" placeholder="optional">
       <button class="savebtn" onclick="saveProfile()">Save to my account</button>
       <div class="msg" id="pi_msg"></div>
@@ -191,14 +191,14 @@
     <div class="card" id="ent_add_card" style="display:none">
       <div class="ttl">ADD AN ENTITY</div>
       <div class="grid2">
-        <div><label>Code (natural key) *</label><input id="ent_code" placeholder="e.g. RIVERGATE_NEWCO"></div>
-        <div><label>Legal name *</label><input id="ent_name" placeholder="e.g. Rivergate Newco LLC"></div>
+        <div><label for="ent_code">Code (natural key) *</label><input id="ent_code" placeholder="e.g. RIVERGATE_NEWCO"></div>
+        <div><label for="ent_name">Legal name *</label><input id="ent_name" placeholder="e.g. Rivergate Newco LLC"></div>
       </div>
       <div class="grid2">
-        <div><label>Type</label><select id="ent_legal"><option>LLC</option><option>Inc</option><option>S-Corp</option><option>Partnership</option><option>Sole proprietor</option></select></div>
-        <div><label>Primary bank</label><input id="ent_bank" placeholder="optional"></div>
+        <div><label for="ent_legal">Type</label><select id="ent_legal"><option>LLC</option><option>Inc</option><option>S-Corp</option><option>Partnership</option><option>Sole proprietor</option></select></div>
+        <div><label for="ent_bank">Primary bank</label><input id="ent_bank" placeholder="optional"></div>
       </div>
-      <label>Parent entity (optional)</label>
+      <label for="ent_parent">Parent entity (optional)</label>
       <select id="ent_parent"><option value="">— top-level (no parent) —</option></select>
       <p class="hint">Code must be unique. EIN, formation date, registered agent &amp; annual-report status aren't stored yet (the entities table has no columns for them — TD-109) — they arrive with the Secretary-of-State source. Not collected here, so nothing's faked.</p>
       <button class="savebtn" id="ent_save" onclick="saveEntity()">Save entity</button>
@@ -214,15 +214,15 @@
     <div class="onfile" id="factsOnfile"></div>
     <div class="card">
       <div class="ttl">ENTER / UPDATE FACTS FOR ONE ENTITY</div>
-      <label>Entity *</label>
+      <label for="pf_entity">Entity *</label>
       <select id="pf_entity"><option value="">— choose an entity —</option></select>
       <div class="grid2">
-        <div><label>Doors / units</label><input id="pf_doors" inputmode="numeric" placeholder="blank = unknown"></div>
-        <div><label>As-of date</label><input id="pf_asof" type="date"></div>
+        <div><label for="pf_doors">Doors / units</label><input id="pf_doors" inputmode="numeric" placeholder="blank = unknown"></div>
+        <div><label for="pf_asof">As-of date</label><input id="pf_asof" type="date"></div>
       </div>
       <div class="grid2">
-        <div><label>Loan balance ($)</label><input id="pf_loan" inputmode="decimal" placeholder="0 = paid off · blank = unknown"></div>
-        <div><label>Asset value ($)</label><input id="pf_value" inputmode="decimal" placeholder="market value · blank = unknown"></div>
+        <div><label for="pf_loan">Loan balance ($)</label><input id="pf_loan" inputmode="decimal" placeholder="0 = paid off · blank = unknown"></div>
+        <div><label for="pf_value">Asset value ($)</label><input id="pf_value" inputmode="decimal" placeholder="market value · blank = unknown"></div>
       </div>
       <p class="hint">Re-entering the same entity overwrites its row (no duplicates). LTV needs loan balance + asset value; per-door needs doors.</p>
       <button class="savebtn" onclick="saveFact()">Save these numbers</button>
@@ -248,16 +248,16 @@
     <div class="card">
       <div class="ttl">OR RECORD AN ACCOUNT MANUALLY</div>
       <div class="grid2">
-        <div><label>Bank / institution *</label><input id="bk_label" placeholder="e.g. Rivergate Community Bank"></div>
-        <div><label>Account type</label><select id="bk_type"><option value="">—</option><option>Checking</option><option>Savings</option><option>Credit card</option><option>Line of credit</option></select></div>
+        <div><label for="bk_label">Bank / institution *</label><input id="bk_label" placeholder="e.g. Rivergate Community Bank"></div>
+        <div><label for="bk_type">Account type</label><select id="bk_type"><option value="">—</option><option>Checking</option><option>Savings</option><option>Credit card</option><option>Line of credit</option></select></div>
       </div>
       <div class="grid2">
         <!-- TD-251 / TD-216: the shared digits:4 rule, not maxlength (maxlength silently keeps the FIRST four digits
              of a pasted full number). wireDigitGuard() below refuses anything else with a sentence; FL refuses it too. -->
         <div><label for="bk_last4">Last 4</label><input id="bk_last4" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" aria-describedby="bk_last4_fm" placeholder="optional"><div class="fieldmsg" id="bk_last4_fm" aria-live="polite"></div></div>
-        <div><label>Owning entity</label><select id="bk_entity"><option value="">— not entity-specific —</option></select></div>
+        <div><label for="bk_entity">Owning entity</label><select id="bk_entity"><option value="">— not entity-specific —</option></select></div>
       </div>
-      <label>Purpose</label>
+      <label for="bk_purpose">Purpose</label>
       <input id="bk_purpose" placeholder="operating / reserve / deposits…">
       <button class="savebtn" onclick="saveBank()">Save account</button>
       <div class="msg" id="bk_msg"></div>
@@ -273,22 +273,22 @@
     <div class="card">
       <div class="ttl">ADD A LOAN</div>
       <div class="grid2">
-        <div><label>Lender *</label><input id="ln_label" placeholder="e.g. Rivergate Credit Union"></div>
-        <div><label>Loan type</label><input id="ln_type" placeholder="mortgage / term / HELOC"></div>
+        <div><label for="ln_label">Lender *</label><input id="ln_label" placeholder="e.g. Rivergate Credit Union"></div>
+        <div><label for="ln_type">Loan type</label><input id="ln_type" placeholder="mortgage / term / HELOC"></div>
       </div>
       <div class="grid2">
-        <div><label>Original amount ($)</label><input id="ln_orig" inputmode="decimal" placeholder="blank = unknown"></div>
-        <div><label>Current balance ($)</label><input id="ln_balance" inputmode="decimal" placeholder="0 = paid off · blank = unknown"></div>
+        <div><label for="ln_orig">Original amount ($)</label><input id="ln_orig" inputmode="decimal" placeholder="blank = unknown"></div>
+        <div><label for="ln_balance">Current balance ($)</label><input id="ln_balance" inputmode="decimal" placeholder="0 = paid off · blank = unknown"></div>
       </div>
       <div class="grid2">
-        <div><label>Rate (%)</label><input id="ln_rate" inputmode="decimal" placeholder="optional"></div>
-        <div><label>Monthly payment ($)</label><input id="ln_pmt" inputmode="decimal" placeholder="optional"></div>
+        <div><label for="ln_rate">Rate (%)</label><input id="ln_rate" inputmode="decimal" placeholder="optional"></div>
+        <div><label for="ln_pmt">Monthly payment ($)</label><input id="ln_pmt" inputmode="decimal" placeholder="optional"></div>
       </div>
       <div class="grid2">
-        <div><label>Maturity date</label><input id="ln_maturity" type="date"></div>
-        <div><label>Borrowing entity</label><select id="ln_entity"><option value="">— not entity-specific —</option></select></div>
+        <div><label for="ln_maturity">Maturity date</label><input id="ln_maturity" type="date"></div>
+        <div><label for="ln_entity">Borrowing entity</label><select id="ln_entity"><option value="">— not entity-specific —</option></select></div>
       </div>
-      <label>Secured by</label>
+      <label for="ln_secured">Secured by</label>
       <input id="ln_secured" placeholder="the property or collateral · optional">
       <button class="savebtn" onclick="saveLoan()">Save loan</button>
       <div class="msg" id="ln_msg"></div>
@@ -304,16 +304,16 @@
     <div class="card">
       <div class="ttl">ADD A VENDOR / PROFESSIONAL</div>
       <div class="grid2">
-        <div><label>Name / company *</label><input id="vn_label" placeholder="e.g. Lone Star Plumbing"></div>
-        <div><label>Trade / role</label><input id="vn_trade" placeholder="contractor / CPA / attorney…"></div>
+        <div><label for="vn_label">Name / company *</label><input id="vn_label" placeholder="e.g. Lone Star Plumbing"></div>
+        <div><label for="vn_trade">Trade / role</label><input id="vn_trade" placeholder="contractor / CPA / attorney…"></div>
       </div>
-      <label>Contact (phone / email)</label>
+      <label for="vn_contact">Contact (phone / email)</label>
       <input id="vn_contact" placeholder="optional">
       <div class="grid2">
-        <div><label>W-9 on file?</label><select id="vn_w9"><option value="">—</option><option>Yes</option><option>No</option></select></div>
-        <div><label>Default entity</label><select id="vn_entity"><option value="">— not entity-specific —</option></select></div>
+        <div><label for="vn_w9">W-9 on file?</label><select id="vn_w9"><option value="">—</option><option>Yes</option><option>No</option></select></div>
+        <div><label for="vn_entity">Default entity</label><select id="vn_entity"><option value="">— not entity-specific —</option></select></div>
       </div>
-      <label>Insurance expiry (optional)</label>
+      <label for="vn_insexp">Insurance expiry (optional)</label>
       <input id="vn_insexp" type="date">
       <button class="savebtn" onclick="saveVendor()">Save vendor</button>
       <div class="msg" id="vn_msg"></div>
