@@ -335,28 +335,32 @@ function injectLayerEmployee(panel, layer){
   const bar = panel.querySelector('.pbar');
   if (!bar) return;
   // "Ask <name>" chip in the top bar
+  // W6-09: the chip says whether its chat is open (aria-expanded) and which chat it opens (aria-controls)
+  const dockId = 'empdock-'+String(layer.id||'layer').replace(/[^A-Za-z0-9_-]/g, '');
   const chip = document.createElement('button');
   chip.type = 'button'; chip.className = 'empchip';
-  chip.innerHTML = '<span class="empav">'+esc(emp.avatar||emp.name[0])+'</span> Ask '+esc(emp.name);
+  chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-controls', dockId);
+  chip.innerHTML = '<span class="empav" aria-hidden="true">'+esc(emp.avatar||emp.name[0])+'</span> Ask '+esc(emp.name);
   bar.appendChild(chip);
 
   // chat dock (hidden until the chip is tapped), inserted right after the bar
   const dock = document.createElement('div');
-  dock.className = 'empchat'; dock.style.display = 'none';
+  dock.className = 'empchat'; dock.style.display = 'none'; dock.id = dockId;
   dock.innerHTML =
-    '<div class="eh"><span class="empav">'+esc(emp.avatar||emp.name[0])+'</span><div><div class="nm">'+esc(emp.name)+'</div><div class="ro">'+esc(emp.role)+' · on-call employee</div></div></div>'+
+    '<div class="eh"><span class="empav" aria-hidden="true">'+esc(emp.avatar||emp.name[0])+'</span><div><div class="nm">'+esc(emp.name)+'</div><div class="ro">'+esc(emp.role)+' · on-call employee</div></div></div>'+
     memLine(false)+
-    '<div class="emsgs"><div class="emsg a">Hi, I’m '+esc(emp.name)+'. I’m on call for the '+esc(layer.title)+' layer.</div></div>'+
+    '<div class="emsgs" role="log" aria-live="polite"><div class="emsg a">Hi, I’m '+esc(emp.name)+'. I’m on call for the '+esc(layer.title)+' layer.</div></div>'+
     '<div class="echips"></div>'+
-    '<div class="einput"><input placeholder="Ask '+esc(emp.name)+'…"><button type="button">Send</button></div>';
+    '<div class="einput"><input placeholder="Ask '+esc(emp.name)+'…" aria-label="Message to '+esc(emp.name)+'"><button type="button">Send</button></div>';
   bar.parentNode.insertBefore(dock, bar.nextSibling);
 
   let histP = null;   // this dock's history load (TD-121)
   const loadHist = () => { if (!histP) histP = hydrateHistory(layer.id, dock.querySelector('.emsgs')).catch(() => false); return histP; };
   chip.onclick = () => {
     dock.style.display = dock.style.display==='none'?'block':'none';
+    chip.setAttribute('aria-expanded', String(dock.style.display==='block'));
     if (dock.style.display==='block'){
-      dock.scrollIntoView({behavior:'smooth',block:'nearest'});
+      dock.scrollIntoView({behavior: reducedMotion() ? 'auto' : 'smooth', block:'nearest'});
       // Lane 4b: load this area's saved conversation the first time it's opened (honest fallback).
       loadHist();
     }
@@ -378,11 +382,11 @@ function injectLayerEmployee(panel, layer){
     }
     // Otherwise ask the live area advisor (falls back to the honest stub when signed out / offline).
     const pid = 'lpend-'+(new Date().getTime());
-    msgs.insertAdjacentHTML('beforeend','<div class="emsg a" id="'+pid+'">&hellip;</div>');
+    msgs.insertAdjacentHTML('beforeend','<div class="emsg a" id="'+pid+'" aria-busy="true">&hellip;</div>');
     msgs.scrollTop=msgs.scrollHeight;
     let html; try { html = await layerAgentReply(layer, emp, v); } catch(e){ html = layerReply(layer, emp, v); }
     const el = document.getElementById(pid);
-    if (el) el.innerHTML = html; else msgs.insertAdjacentHTML('beforeend','<div class="emsg a">'+html+'</div>');
+    if (el){ el.innerHTML = html; if (el.removeAttribute) el.removeAttribute('aria-busy'); } else msgs.insertAdjacentHTML('beforeend','<div class="emsg a">'+html+'</div>');
     msgs.scrollTop=msgs.scrollHeight;
   };
   dock.querySelector('.einput button').onclick = send;
@@ -402,13 +406,13 @@ function buildGlobal(){
   const g = (TENANT && TENANT.global_agent) || { name:'TARS', role:'company-wide employee' };
   $('gpanel').innerHTML =
     '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="gclose">← Close</button>'+
-    '<div class="ptitle" style="display:flex;align-items:center;gap:9px"><span class="empav" style="width:26px;height:26px">'+esc(g.avatar||'T')+'</span> '+esc(g.name||'TARS')+' — advisor (read-only)</div></div></div>'+
+    '<div class="ptitle" id="gov-title" style="display:flex;align-items:center;gap:9px"><span class="empav" aria-hidden="true" style="width:26px;height:26px">'+esc(g.avatar||'T')+'</span> '+esc(g.name||'TARS')+' — advisor (read-only)</div></div></div>'+
     memLine(false)+
     '<div class="empchat">'+
-      '<div class="eh"><span class="empav">'+esc(g.avatar||'T')+'</span><div><div class="nm">'+esc(g.name||'TARS')+'</div><div class="ro">'+esc(g.role||'')+'</div></div></div>'+
-      '<div class="emsgs" id="gmsgs"><div class="emsg a">'+esc(g.intro||'Hi — I’m your company-wide employee. What do you need?')+'</div></div>'+
+      '<div class="eh"><span class="empav" aria-hidden="true">'+esc(g.avatar||'T')+'</span><div><div class="nm">'+esc(g.name||'TARS')+'</div><div class="ro">'+esc(g.role||'')+'</div></div></div>'+
+      '<div class="emsgs" id="gmsgs" role="log" aria-live="polite"><div class="emsg a">'+esc(g.intro||'Hi — I’m your company-wide employee. What do you need?')+'</div></div>'+
       '<div class="echips" id="gchips"></div>'+
-      '<div class="einput"><input id="ginput" placeholder="Talk to '+esc(g.name||'TARS')+'…"><button type="button" id="gsend">Send</button></div>'+
+      '<div class="einput"><input id="ginput" placeholder="Talk to '+esc(g.name||'TARS')+'…" aria-label="Message to '+esc(g.name||'TARS')+'"><button type="button" id="gsend">Send</button></div>'+
     '</div>';
   const msgs = $('gmsgs'), input = $('ginput');
   const send = async () => {
@@ -417,23 +421,39 @@ function buildGlobal(){
     msgs.insertAdjacentHTML('beforeend','<div class="emsg u">'+escd(v)+'</div>');
     if (handleSetup(v)) { msgs.scrollTop=msgs.scrollHeight; return; }   // Phase 3: setup runs as the user, not the read-only advisor
     const pid = 'gpend-'+(new Date().getTime());
-    msgs.insertAdjacentHTML('beforeend','<div class="emsg a" id="'+pid+'">&hellip;</div>');
+    msgs.insertAdjacentHTML('beforeend','<div class="emsg a" id="'+pid+'" aria-busy="true">&hellip;</div>');
     msgs.scrollTop=msgs.scrollHeight;
     let html; try { html = await globalReply(v); } catch(e){ html = globalStubReply(v); }
     const el = document.getElementById(pid);
-    if (el) el.innerHTML = html; else msgs.insertAdjacentHTML('beforeend','<div class="emsg a">'+html+'</div>');
+    if (el){ el.innerHTML = html; if (el.removeAttribute) el.removeAttribute('aria-busy'); } else msgs.insertAdjacentHTML('beforeend','<div class="emsg a">'+html+'</div>');
     msgs.scrollTop=msgs.scrollHeight;
   };
   $('gsend').onclick = send;
   input.addEventListener('keydown', e => { if (e.key==='Enter') send(); });
-  $('gclose').onclick = () => { $('gov').classList.remove('on'); document.body.style.overflow=''; if (typeof window.recheckAccess === 'function') window.recheckAccess(); };   // back on the board: what she may see is read again
+  // back on the board: what she may see is read again. W6-09: through the board's hideOverlay when it is there, so the
+  // dialog lets go too (focus back on what opened it); without the board, as before.
+  $('gclose').onclick = () => {
+    if (typeof window.hideOverlay === 'function') window.hideOverlay('gov');
+    else { $('gov').classList.remove('on'); document.body.style.overflow=''; if (window.FLDialog) window.FLDialog.close($('gov')); }
+    if (typeof window.recheckAccess === 'function') window.recheckAccess();
+  };
   const cw = $('gchips');
   (g.chips||[]).forEach(c => { const b=document.createElement('button'); b.type='button'; b.className='echip'; b.textContent=c; b.onclick=()=>{ input.value=c; send(); }; cw.appendChild(b); });
   gInit = true;
   // Lane 4b: on a fresh build (i.e. a new page load), reload the global TARS thread from memory.
   startHistory('all', $('gmsgs'));
 }
-function openGlobal(){ if (!gInit) buildGlobal(); $('gov').classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; }
+// W6-09: #gov opens as a dialog labelled by its title, focus on the message box: through the board's showOverlay when it
+// is there, else straight through FLDialog, else as before.
+function openGlobal(){
+  if (!gInit) buildGlobal();
+  if (typeof window.showOverlay === 'function') { window.showOverlay('gov'); return; }
+  $('gov').classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden';
+  if (window.FLDialog) window.FLDialog.open($('gov'), { labelledBy: 'gov-title', initialFocus: '#ginput' });
+}
+function reducedMotion(){
+  try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch(e){ return false; }
+}
 
 // ── Phase 3 setup actions (TARS-assisted mode) ─────────────────────────────────
 // The setup chips EXECUTE here, as the signed-in user, via window.FLSetup — they do NOT go to the
@@ -524,9 +544,9 @@ function handleSetup(v){
     if (!entityStepOpen()){ aBubble(entityStepClosed()); return true; }   // no company offered to someone not given access
     var b=aBubble('Let’s capture your business and people. Your business (an LLC) becomes an <b>entity</b>; the owner is filed under <b>Personal Information</b>. Add any other entities one per line.'+
       '<div class="setup-mini">'+
-        '<label class="setup-mini-l">Business / primary entity name (LLC)</label><input class="setup-mini-in" id="su-biz" placeholder="e.g. Rivergate Holdings LLC">'+
-        '<label class="setup-mini-l">Owner name (the person)</label><input class="setup-mini-in" id="su-owner" placeholder="e.g. Pat Rivergate">'+
-        '<label class="setup-mini-l">Other entities — one per line (optional)</label><textarea class="setup-mini-in" id="su-ents" rows="2" placeholder="Rivergate North LLC&#10;Rivergate South LLC"></textarea>'+
+        '<label class="setup-mini-l" for="su-biz">Business / primary entity name (LLC)</label><input class="setup-mini-in" id="su-biz" placeholder="e.g. Rivergate Holdings LLC">'+
+        '<label class="setup-mini-l" for="su-owner">Owner name (the person)</label><input class="setup-mini-in" id="su-owner" placeholder="e.g. Pat Rivergate">'+
+        '<label class="setup-mini-l" for="su-ents">Other entities — one per line (optional)</label><textarea class="setup-mini-in" id="su-ents" rows="2" placeholder="Rivergate North LLC&#10;Rivergate South LLC"></textarea>'+
         '<div class="su-dim" id="su-codes"></div>'+
         '<label class="su-dim" style="display:flex;gap:6px;align-items:flex-start;margin-top:4px"><input type="checkbox" id="su-subs" style="margin-top:2px" disabled><span>The other entities are subsidiaries of the primary business — sets their <b>Parent entity</b> to it. Their ownership % stays <b>not established</b> until you set it in Legal → Entities (only 100.00 consolidates). <span id="su-subs-note">Enter the primary business first.</span></span></label>'+
         '<button type="button" class="echip on" id="su-biz-go">Create &amp; file</button>'+
