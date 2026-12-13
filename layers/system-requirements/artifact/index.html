@@ -42,6 +42,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script>
@@ -55,6 +56,17 @@
 (function(){
   'use strict';
   var GOOGLE_CONSENT_ORIGIN = 'https://accounts.google.com';
+  // Which address is this board's own: config/env.js says (FL_ENV.boardHost, so a staging board names
+  // itself); the live board's address is only the default when env.js did not load.
+  var DEFAULT_BOARD_HOST = 'tcc.echmanagement.services';
+  function boardHost(){ return (window.FL_ENV && window.FL_ENV.boardHost) || DEFAULT_BOARD_HOST; }
+  function pageHost(){ return String(location.host || location.hostname || ''); }
+  // A developer machine (or env.js's 'local' copy) is never called a working domain.
+  function devPage(){
+    var h = String(location.hostname || '').toLowerCase();
+    if (window.FL_ENV && window.FL_ENV.name === 'local') return true;
+    return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1' || /\.localhost$/.test(h);
+  }
   var ICON = { live:'✅', partial:'🟡', off:'⛔', optional:'⚪', unknown:'❔' };
   var LABEL = { live:'connected', partial:'partly connected or test mode', off:'not connected yet', optional:'optional', unknown:"we can't check this yet" };
   var STATUS = null, ME = null, SIGNED_IN = false, LEGACY = false, READ_ERR = '';
@@ -168,8 +180,8 @@
       v: LEGACY ? { status:'unknown', note:'we can\'t check this yet', checked:false }
                 : { status:'live', note:'the server answered just now', checked:true } });
     rows.push({ nm:'Domain and web addresses', fr:'Addresses for the app and the server', who:'Host', req:'required',
-      v: location.hostname==='tcc.echmanagement.services' ? { status:'live', note:'this page loaded from it', checked:true }
-                                                         : { status:'unknown', note:'we can\'t check this from here', checked:false } });
+      v: (!devPage() && (pageHost()===boardHost() || location.hostname===boardHost())) ? { status:'live', note:'this page loaded from '+boardHost(), checked:true }
+                                                                        : { status:'unknown', note:'we can\'t check this from here', checked:false } });
     rows.push(keyRow('AI service key (Anthropic)', 'Powers TARS and the AI employees', h.anthropic_key_set, 'key is set on the server', 'no key on the server'));
     rows.push({ nm:'AI assistant service', fr:'The service the AI employees run in', who:'Host', req:'required',
       v: !ag ? { status:'unknown', note:'we can\'t check this yet', checked:false }

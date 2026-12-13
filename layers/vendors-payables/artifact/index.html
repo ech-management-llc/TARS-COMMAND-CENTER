@@ -68,8 +68,8 @@
       <div class="section-label">RECORD A BILL AS PAID</div>
       <div class="small" id="pv-pay-what"></div>
       <div class="pv-grid">
-        <div class="pv-field"><span class="pv-lab">Date it was paid *</span><input class="pv-in" id="pv-pay-date" type="date"></div>
-        <div class="pv-field"><span class="pv-lab">Paid from</span><select class="pv-in" id="pv-pay-account"><option value="">— not recorded —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Date it was paid *</span><input aria-label="Date it was paid" class="pv-in" id="pv-pay-date" type="date"></div>
+        <div class="pv-field"><span class="pv-lab">Paid from</span><select aria-label="Paid from" class="pv-in" id="pv-pay-account"><option value="">— not recorded —</option></select></div>
       </div>
       <div class="pv-note" id="pv-pay-note">This only records that the bill was paid. It does not pay anyone.</div>
       <button type="button" class="pv-btn" id="pv-pay-save">Record as paid</button>
@@ -80,14 +80,14 @@
     <div class="card">
       <div class="section-label" id="pv-form-title">ADD A BILL</div>
       <div class="pv-grid">
-        <div class="pv-field full"><span class="pv-lab">What the bill is for *</span><input class="pv-in" id="pv-item" placeholder="e.g. Gutter repair — unit 2"></div>
-        <div class="pv-field"><span class="pv-lab">Amount ($)</span><input class="pv-in" id="pv-amount" inputmode="decimal" placeholder="leave blank if not known yet"></div>
-        <div class="pv-field"><span class="pv-lab">Due date</span><input class="pv-in" id="pv-due" type="date"></div>
-        <div class="pv-field"><span class="pv-lab">Company</span><select class="pv-in" id="pv-entity"><option value="">— not assigned to a company —</option></select></div>
-        <div class="pv-field"><span class="pv-lab">Property</span><select class="pv-in" id="pv-property"><option value="">— no property —</option></select></div>
-        <div class="pv-field"><span class="pv-lab">Vendor</span><select class="pv-in" id="pv-vendor"><option value="">— no vendor —</option></select></div>
-        <div class="pv-field"><span class="pv-lab">Work order</span><select class="pv-in" id="pv-wo"><option value="">— no work order —</option></select></div>
-        <div class="pv-field full"><span class="pv-lab">Notes</span><input class="pv-in" id="pv-notes" placeholder="invoice number, terms (optional)"></div>
+        <div class="pv-field full"><span class="pv-lab">What the bill is for *</span><input aria-label="What the bill is for" class="pv-in" id="pv-item" placeholder="e.g. Gutter repair — unit 2"></div>
+        <div class="pv-field"><span class="pv-lab">Amount ($)</span><input aria-label="Amount ($)" class="pv-in" id="pv-amount" inputmode="decimal" placeholder="leave blank if not known yet"></div>
+        <div class="pv-field"><span class="pv-lab">Due date</span><input aria-label="Due date" class="pv-in" id="pv-due" type="date"></div>
+        <div class="pv-field"><span class="pv-lab">Company</span><select aria-label="Company" class="pv-in" id="pv-entity"><option value="">— not assigned to a company —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Property</span><select aria-label="Property" class="pv-in" id="pv-property"><option value="">— no property —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Vendor</span><select aria-label="Vendor" class="pv-in" id="pv-vendor"><option value="">— no vendor —</option></select></div>
+        <div class="pv-field"><span class="pv-lab">Work order</span><select aria-label="Work order" class="pv-in" id="pv-wo"><option value="">— no work order —</option></select></div>
+        <div class="pv-field full"><span class="pv-lab">Notes</span><input aria-label="Notes" class="pv-in" id="pv-notes" placeholder="invoice number, terms (optional)"></div>
       </div>
       <div class="pv-note" id="pv-pick-note"></div>
       <button type="button" class="pv-btn" id="pv-save">Save bill</button>
@@ -104,6 +104,7 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's bills (<code>/api/payables</code>). Mark paid is a record only; no money moves.</div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-api-payables.js?v=20261212e"></script>
@@ -141,7 +142,7 @@
       el.appendChild(o);
     }
     function findBill(id){ for(var i=0;i<S.bills.length;i++){ if(String(S.bills[i].id)===String(id)) return S.bills[i]; } return null; }
-    function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+    function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
 
     function showAuth(){
       var expired=window.flApi&&flApi.authExpired&&flApi.authExpired();

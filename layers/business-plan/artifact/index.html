@@ -50,6 +50,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -61,9 +62,10 @@
   else { document.getElementById('bp-body').textContent='This screen did not finish loading. Refresh the page to try again.'; }
 
   // In-tile view config from the core: show/hide sections. Never touches data.
-  window.addEventListener('message', function(e){ var d=e.data||{};
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{};
     if(d&&d.type==='tcc:viewcfg'){ /* whole-tile sections are dynamic; view-config is a no-op here */ } });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, ownOrigin()); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
 <script>FLSettings.mount({tileId:'business-plan'});</script>

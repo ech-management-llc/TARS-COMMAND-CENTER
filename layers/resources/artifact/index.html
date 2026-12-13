@@ -11,6 +11,7 @@
   <div id="res-gate" class="card" style="display:none"></div>
   <div id="rec-root"></div>
 </div>
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -63,6 +64,10 @@
         return;
       }
       if(res && res.status===401){ mountRecords(); return; }   // signed out: the renderer explains
+      if(res && res.status===403){   // refused, not unreachable (TD-257)
+        gate('NOT SHARED WITH YOU', 'This is not shared with you. Ask the owner of this account for access.');
+        return;
+      }
       if(res && res.status===404){
         gate('NOT SWITCHED ON YET', 'Resources is not on this server yet, so nothing can be saved here.');
         return;

@@ -54,18 +54,18 @@
     <div class="card rs-form" id="rs-formcard">
       <div class="section-label" id="rs-formtitle">ADD A RESERVE OR REPLACEMENT</div>
       <div class="rs-grid">
-        <div class="rs-field"><span class="rs-lab">What is it? *</span><input class="rs-in" id="rs_item" placeholder="e.g. Roof replacement"></div>
-        <div class="rs-field"><span class="rs-lab">Type</span><select class="rs-in" id="rs_kind"><option value="reserve">Reserve fund</option><option value="capex">Big-ticket replacement</option></select></div>
-        <div class="rs-field"><span class="rs-lab">Property</span><select class="rs-in" id="rs_property"><option value="">— none —</option></select></div>
-        <div class="rs-field"><span class="rs-lab">Company</span><select class="rs-in" id="rs_entity"><option value="">— not company-specific —</option></select></div>
-        <div class="rs-field"><span class="rs-lab">Target amount ($)</span><input class="rs-in" id="rs_target" inputmode="decimal" placeholder="blank = not known yet"></div>
-        <div class="rs-field"><span class="rs-lab">Set aside so far ($)</span><input class="rs-in" id="rs_funded" inputmode="decimal" placeholder="type 0 if nothing yet"></div>
-        <div class="rs-field"><span class="rs-lab">Set-aside amount is as of</span><input class="rs-in" id="rs_asof" type="date"></div>
-        <div class="rs-field"><span class="rs-lab">Due date</span><input class="rs-in" id="rs_due" type="date"></div>
-        <div class="rs-field"><span class="rs-lab">Component (optional)</span><input class="rs-in" id="rs_component" placeholder="roof / HVAC / water heater"></div>
-        <div class="rs-field"><span class="rs-lab">Year installed (optional)</span><input class="rs-in" id="rs_installed" inputmode="numeric" placeholder="e.g. 2012"></div>
-        <div class="rs-field"><span class="rs-lab">Expected life in years (optional)</span><input class="rs-in" id="rs_life" inputmode="numeric" placeholder="e.g. 20"></div>
-        <div class="rs-field full"><span class="rs-lab">Notes</span><textarea class="rs-in" id="rs_notes" rows="2" placeholder="optional"></textarea></div>
+        <div class="rs-field"><span class="rs-lab">What is it? *</span><input aria-label="What is it?" class="rs-in" id="rs_item" placeholder="e.g. Roof replacement"></div>
+        <div class="rs-field"><span class="rs-lab">Type</span><select aria-label="Type" class="rs-in" id="rs_kind"><option value="reserve">Reserve fund</option><option value="capex">Big-ticket replacement</option></select></div>
+        <div class="rs-field"><span class="rs-lab">Property</span><select aria-label="Property" class="rs-in" id="rs_property"><option value="">— none —</option></select></div>
+        <div class="rs-field"><span class="rs-lab">Company</span><select aria-label="Company" class="rs-in" id="rs_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="rs-field"><span class="rs-lab">Target amount ($)</span><input aria-label="Target amount ($)" class="rs-in" id="rs_target" inputmode="decimal" placeholder="blank = not known yet"></div>
+        <div class="rs-field"><span class="rs-lab">Set aside so far ($)</span><input aria-label="Set aside so far ($)" class="rs-in" id="rs_funded" inputmode="decimal" placeholder="type 0 if nothing yet"></div>
+        <div class="rs-field"><span class="rs-lab">Set-aside amount is as of</span><input aria-label="Set-aside amount is as of" class="rs-in" id="rs_asof" type="date"></div>
+        <div class="rs-field"><span class="rs-lab">Due date</span><input aria-label="Due date" class="rs-in" id="rs_due" type="date"></div>
+        <div class="rs-field"><span class="rs-lab">Component (optional)</span><input aria-label="Component (optional)" class="rs-in" id="rs_component" placeholder="roof / HVAC / water heater"></div>
+        <div class="rs-field"><span class="rs-lab">Year installed (optional)</span><input aria-label="Year installed (optional)" class="rs-in" id="rs_installed" inputmode="numeric" placeholder="e.g. 2012"></div>
+        <div class="rs-field"><span class="rs-lab">Expected life in years (optional)</span><input aria-label="Expected life in years (optional)" class="rs-in" id="rs_life" inputmode="numeric" placeholder="e.g. 20"></div>
+        <div class="rs-field full"><span class="rs-lab">Notes</span><textarea aria-label="Notes" class="rs-in" id="rs_notes" rows="2" placeholder="optional"></textarea></div>
       </div>
       <div class="small dim" style="margin-top:6px">No due date? Enter the year installed and the expected life, and the screen plans for the start of the year it wears out.</div>
       <button type="button" class="rs-btn" id="rs-save">Save</button><button type="button" class="rs-ghost" id="rs-cancel" style="display:none">Cancel edit</button>
@@ -74,6 +74,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -87,7 +88,8 @@
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ if(n==null||n===''||isNaN(n)) return null; return '$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2}); }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, ownOrigin()); }catch(e){} }
   function val(id){ var el=$(id); return ((el&&el.value)||'').trim(); }
   function numOrBlank(s){ if(s==='') return { blank:true }; var n=Number(s.replace(/[$,\s]/g,'')); return isFinite(n)&&n>=0 ? { n:n } : { bad:true }; }
   function propAddr(id){ for(var i=0;i<PROPS.length;i++){ if(PROPS[i].id===id) return PROPS[i].address; } return id?'(a property)':''; }
@@ -353,8 +355,8 @@
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, ownOrigin()); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
 <script>try{ FLSettings.mount({tileId:'reserves-capex'}); }catch(e){}</script>

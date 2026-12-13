@@ -30,17 +30,18 @@
   <div style="font-size:11px;color:var(--dim);margin-top:10px">Equity and values are not read here yet; when they are, they come from <button class="xref" type="button" onclick="flOpen('financials')" title="Open Financials">Financials</button> and Lender; tax impact ties to Taxes. Any recommendation is an estimate — confirm with your team.</div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
 
   // reno estimates from Build & Renovate inform ARV here (shared estimate record). Real-Data
   // Foundation Part B: read the SERVER copy (tile-state 'reno_estimates') so the carry survives
   // browsers and cache clears; localStorage is only the offline cache. No sample estimates (PG1).
   (function(){
-    function esc2(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+    function esc2(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
     function show(list){
       if(!list||!list.length) return;
       var el = document.getElementById('arv-feed');
@@ -57,7 +58,7 @@
         if (list) show(list); else fallback();
       });
     } else {
-      var ov=null; try{ ov=JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(err){}
+      var ov=null; try{ ov=JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(err){} /* TD-264 fallback: no FLState on the page */
       var list = pick(ov);
       if (list) show(list); else fallback();
     }
@@ -68,6 +69,7 @@
     viewOps = ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       if(op.target_type==='section'){
         document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){
           el.style.display = (op.type==='remove')?'none':'';
@@ -75,8 +77,8 @@
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
 <script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
 <script>FLSettings.mount({tileId:'sell-exit'});</script>

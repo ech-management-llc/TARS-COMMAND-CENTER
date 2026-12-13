@@ -69,20 +69,22 @@
   <div class="small dim" style="margin-top:10px">Progress is worked out when you open this screen, from your bank activity and Portfolio facts, and is never stored. NOI and revenue count this year so far. Next-deal readiness compares the cash you hold above your liquidity reserve with 25% of the target price in your Deal Finder buy box, and checks that no capital rule is red (a working formula until the owner settles one). <button class="xref" type="button" data-open="capital-rules">Financial Health</button></div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
 
   var viewOps = [];
   function applyViewCfg(ops){
     viewOps = ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       var sel = '[data-view-section="'+op.target+'"]';
       document.querySelectorAll(sel).forEach(function(el){ el.style.display = (op.type==='remove')?'none':''; });
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
@@ -93,6 +95,7 @@
   (function(){
     var G = window.flGoals, esc = G.esc;
     var rows = [], byId = {}, progress = null, names = {}, ents = [], editing = null, busy = false;
+    var LIST_FAILED = false;   // an unread list (refused, down) is not an empty one: no "No goals yet" under it (TD-257)
     function $(id){ return document.getElementById(id); }
     function signedIn(){ try{ return !!(window.flApi && flApi.authed()); }catch(e){ return false; } }
 
@@ -107,14 +110,14 @@
       var closed = rows.filter(function(r){ return r.status !== 'active'; });
       $('gl-goals').innerHTML = open.length
         ? open.map(function(r){ return G.goalHtml(r, prog[r.id], names); }).join('')
-        : '<div class="muted small">No goals yet. Add your first one.</div>';
+        : (LIST_FAILED ? '' : '<div class="muted small">No goals yet. Add your first one.</div>');
       $('gl-closed').innerHTML = closed.map(function(r){ return G.goalHtml(r, prog[r.id], names); }).join('');
       $('gl-closed-wrap').style.display = closed.length ? '' : 'none';
       var dated = open.filter(function(r){ return r.target_date; });
       $('gl-miles').innerHTML = dated.length
         ? '<table><thead><tr><th>GOAL</th><th>TARGET DATE</th></tr></thead><tbody>' + dated.map(function(r){
             return '<tr><td>'+esc(r.title)+'</td><td>'+esc(G.niceDate(r.target_date))+'</td></tr>'; }).join('') + '</tbody></table>'
-        : '<div class="muted small">No goal has a target date yet.</div>';
+        : (LIST_FAILED ? '' : '<div class="muted small">No goal has a target date yet.</div>');
       if (progress) {
         $('gl-summary').innerHTML = G.summaryHtml(progress.summary);
         $('gl-asof').textContent = 'Figures as of the week ending ' + (G.niceDate(progress.as_of) || progress.as_of || '') + '.';
@@ -133,6 +136,7 @@
         (window.flEntities && flEntities.listX) ? flEntities.listX() : Promise.resolve({ok:false,status:0,data:null})])
         .then(function(res){
           var list = res[0], prog = res[1], entsRes = res[2];
+          LIST_FAILED = !list.ok;
           if (!list.ok) {
             showState(esc(G.errorWords(list, signedIn())));
             rows = []; progress = null; $('gl-summary').innerHTML=''; render();

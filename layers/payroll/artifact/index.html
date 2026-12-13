@@ -53,10 +53,10 @@
       <div style="margin-top:12px">
         <div class="pay-lab" id="pay-tpl-form-title">New check template</div>
         <div class="pay-grid">
-          <div class="pay-field"><span class="pay-lab">Name</span><input class="pay-in" id="pay-tpl-name" maxlength="80" placeholder="e.g. Operating account checks"></div>
+          <div class="pay-field"><span class="pay-lab">Name</span><input aria-label="Name" class="pay-in" id="pay-tpl-name" maxlength="80" placeholder="e.g. Operating account checks"></div>
           <div id="pay-tpl-new-only" class="pay-field">
-            <span class="pay-lab">Bank account</span><select class="pay-in" id="pay-tpl-account"></select>
-            <span class="pay-lab" style="margin-top:8px">First check number in the box of stock</span><input class="pay-in" id="pay-tpl-first" type="number" min="1" placeholder="1001">
+            <span class="pay-lab">Bank account</span><select aria-label="Bank account" class="pay-in" id="pay-tpl-account"></select>
+            <span class="pay-lab" style="margin-top:8px">First check number in the box of stock</span><input aria-label="First check number in the box of stock" class="pay-in" id="pay-tpl-first" type="number" min="1" placeholder="1001">
           </div>
         </div>
         <div class="small muted" style="margin-top:8px">Each box is a share of the page: x and y from the top left, w and h its size (0 to 1). The shaded strip is the check at the top of a letter page.</div>
@@ -82,17 +82,17 @@
 
       <div class="pay-lab" style="margin-top:14px">Write a check</div>
       <div class="pay-grid">
-        <div class="pay-field"><span class="pay-lab">Template</span><select class="pay-in" id="pay-chk-template"></select></div>
-        <div class="pay-field"><span class="pay-lab">Pay to</span><select class="pay-in" id="pay-chk-payee"></select></div>
-        <div class="pay-field"><span class="pay-lab">Amount</span><input class="pay-in" id="pay-chk-amount" inputmode="decimal" placeholder="1,250.00"></div>
-        <div class="pay-field"><span class="pay-lab">Date</span><input class="pay-in" id="pay-chk-date" type="date"></div>
-        <div class="pay-field full"><span class="pay-lab">Memo (up to 60 characters)</span><input class="pay-in" id="pay-chk-memo" maxlength="60"></div>
+        <div class="pay-field"><span class="pay-lab">Template</span><select aria-label="Template" class="pay-in" id="pay-chk-template"></select></div>
+        <div class="pay-field"><span class="pay-lab">Pay to</span><select aria-label="Pay to" class="pay-in" id="pay-chk-payee"></select></div>
+        <div class="pay-field"><span class="pay-lab">Amount</span><input aria-label="Amount" class="pay-in" id="pay-chk-amount" inputmode="decimal" placeholder="1,250.00"></div>
+        <div class="pay-field"><span class="pay-lab">Date</span><input aria-label="Date" class="pay-in" id="pay-chk-date" type="date"></div>
+        <div class="pay-field full"><span class="pay-lab">Memo (up to 60 characters)</span><input aria-label="Memo (up to 60 characters)" class="pay-in" id="pay-chk-memo" maxlength="60"></div>
       </div>
       <button type="button" class="pay-btn" id="pay-chk-save">Record the check</button>
       <div class="pay-msg" id="pay-chk-msg" role="status"></div>
 
       <div class="pay-lab" style="margin-top:14px">Write several checks at once (up to 50)</div>
-      <div class="pay-field"><span class="pay-lab">Template</span><select class="pay-in" id="pay-batch-template"></select></div>
+      <div class="pay-field"><span class="pay-lab">Template</span><select aria-label="Template" class="pay-in" id="pay-batch-template"></select></div>
       <div id="pay-batch-lines"></div>
       <button type="button" class="pay-act" id="pay-batch-add">Add a line</button>
       <button type="button" class="pay-btn" id="pay-batch-save">Record all</button>
@@ -113,14 +113,15 @@
       <div class="section-label">RECONCILIATION</div>
       <div class="small muted">Not posted to your books. Compare with your bank statement.</div>
       <div class="pay-grid">
-        <div class="pay-field"><span class="pay-lab">From</span><input class="pay-in" id="pay-from" type="date"></div>
-        <div class="pay-field"><span class="pay-lab">To</span><input class="pay-in" id="pay-to" type="date"></div>
+        <div class="pay-field"><span class="pay-lab">From</span><input aria-label="From" class="pay-in" id="pay-from" type="date"></div>
+        <div class="pay-field"><span class="pay-lab">To</span><input aria-label="To" class="pay-in" id="pay-to" type="date"></div>
       </div>
       <button type="button" class="pay-btn" id="pay-recon-go" style="margin-top:8px">Show totals</button>
       <div id="pay-recon-list"></div>
     </div>
   </div>
 </div>
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>

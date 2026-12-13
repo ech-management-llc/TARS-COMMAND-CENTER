@@ -58,11 +58,11 @@
       return { ok: false, status: 0, data: null };
     });
   }
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
   function flOpen(id) {
     try {
       if (window.parent && window.parent !== window) {
-        var o = window.location && window.location.origin;
-        window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, (o && o !== 'null') ? o : '*');
+        window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, ownOrigin());
       }
     } catch (e) {}
   }

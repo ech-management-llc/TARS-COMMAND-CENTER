@@ -58,6 +58,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-state.js?v=20261212e"></script>
@@ -82,9 +83,9 @@
   var RECORD_NOTE = '', FILES_NOTE = '', SEARCH_SEQ = 0, SEARCH_T = null;
 
   function authed(){ return !!(window.flApi && flApi.authed && flApi.authed()); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   // TD-264: the browser copy is this person's — FLState keys it by account
-  function overlayDocs(){ try{ var ov=(window.FLState&&FLState.local) ? FLState.local(DOCKEY) : JSON.parse(localStorage.getItem(DOCKEY)); return (ov||{added:[]}).added||[]; }catch(e){ return []; } }
+  function overlayDocs(){ try{ var ov=(window.FLState&&FLState.local) ? FLState.local(DOCKEY) : JSON.parse(localStorage.getItem(DOCKEY)); return (ov||{added:[]}).added||[]; }catch(e){ return []; } } /* TD-264 fallback: no FLState on the page */
   function navMsg(html){ var el=document.getElementById('nav-msg'); if(el) el.innerHTML=html||''; }
   function say(cls, text){ navMsg('<span class="'+cls+'">'+esc(text)+'</span>'); }
   function folderById(id){ return VOC.byId[id] || CUSTOM.folders.filter(function(f){ return f.id===id; }).map(function(f){ return {id:f.id,label:f.label,icon:'🗂️',custom:true,kinds:[],upload_kind:null}; })[0] || null; }
@@ -499,7 +500,7 @@
     });
   }
   window.addEventListener('message', function(e){
-    if (e.source !== window.parent) return;
+    if (!e || e.origin !== location.origin || e.source !== window.parent) return;
     var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops);
   });
 
@@ -518,7 +519,7 @@
     if(window.flApi && flApi.authExpired && flApi.authExpired()){
       say('err', 'Your session expired (sign-ins last about an hour). Sign in to the Command Center again to see your documents. Nothing was lost.');
     }
-    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }).catch(function(){ document.getElementById('fview').innerHTML='<div class="muted small">The document list could not be shown. Reload the page to try again.</div>'; });
 </script>
 <script src="../../../shared/quinn.js?v=20261212e"></script>
