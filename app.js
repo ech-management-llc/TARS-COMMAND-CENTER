@@ -1786,7 +1786,11 @@ function renderLoginGate(opts){
     const company = coEl ? (coEl.value||'').trim().slice(0, 120) : '';   // optional; fl-api.js sends it only when not empty
     const err = el.querySelector('#gate-err'); err.style.color = 'var(--red)';
     if(!email || !pass){ err.style.display='block'; err.textContent='Enter your email and password above, then the access code.'; return; }
-    if(pass.length < 8){ err.style.display='block'; err.textContent='Choose a password of at least 8 characters.'; return; }
+    // W6-INT RC-2: the same shape the API checks (signup.py _clean_email / min_length=8), never stricter: an '@' with
+    // something before it, a '.' after it, 5 characters at least; the password counted in characters as the API does.
+    const at = email.indexOf('@'), dom = at >= 0 ? email.slice(at + 1) : '';
+    if(at < 1 || dom.indexOf('.') < 0 || email.length < 5){ err.style.display='block'; err.textContent='Check the email address: it should look like name@example.com.'; return; }
+    if(Array.from(pass).length < 8){ err.style.display='block'; err.textContent='Choose a password of at least 8 characters.'; return; }
     if(!code){ err.style.display='block'; err.textContent='Enter your invitation access code.'; return; }
     if(!window.flSignup){ err.style.display='block'; err.textContent='Sign-up is unavailable right now.'; return; }
     const btn = el.querySelector('#gate-create-btn'); btn.disabled=true; btn.textContent='Creating…';
@@ -1814,6 +1818,7 @@ function renderLoginGate(opts){
       : st===503 && detail === 'sign-up is temporarily unavailable' ? 'Sign-up is busy right now. Please try again shortly.'
       : st===409 ? 'An account with that email already exists — try Sign in.'
       : st===429 ? 'Too many attempts. Wait a few minutes and try again.'
+      : st===422 ? 'Check the email address and use a password of at least 8 characters.'
       : st===503 ? 'Sign-up isn’t enabled yet. Ask your administrator for an invite.'
       : 'Couldn’t create the account just now. Please try again.';
   }

@@ -59,10 +59,10 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261212e"></script>
-<script src="../../../shared/fl-api.js?v=20261212e"></script>
-<script src="../../../shared/fl-state.js?v=20261212e"></script>
-<script src="../../../shared/docdrop.js?v=20261212e"></script>
+<script src="../../../shared/fl-auth.js?v=20261212f"></script>
+<script src="../../../shared/fl-api.js?v=20261212f"></script>
+<script src="../../../shared/fl-state.js?v=20261212f"></script>
+<script src="../../../shared/docdrop.js?v=20261212f"></script>
 <script src="navigator.js"></script>
 <script>
   // Document Navigator (W2-33). SIGNED IN = REAL ONLY: files from GET /api/documents, records from
@@ -522,7 +522,7 @@
     try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }).catch(function(){ document.getElementById('fview').innerHTML='<div class="muted small">The document list could not be shown. Reload the page to try again.</div>'; });
 </script>
-<script src="../../../shared/quinn.js?v=20261212e"></script>
+<script src="../../../shared/quinn.js?v=20261212f"></script>
 <script>
   // Quinn Auto-File (4c L1): drop box + proposal/ask cards. Renders ONLY for a signed-in
   // tenant; hidden entirely unless Quinn is hired (owner sees the hire control). On an
@@ -536,7 +536,7 @@
     }
   })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212f"></script>
 <script>FLSettings.mount({tileId:'document-navigator'});</script>
 </body>
 </html>

@@ -16,7 +16,7 @@
 // 'shared/fl-api.js?v=20261128a' when there is no network. Each path keeps ONE cached copy: a newer
 // response replaces every older ?v= variant of the same path.
 
-const CACHE_NAME = 'tcc-tilehome-live-20261212e';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
+const CACHE_NAME = 'tcc-tilehome-live-20261212f';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
 
 const ASSETS = [
   './',
@@ -31,7 +31,7 @@ const ASSETS = [
   // registry
   './config/tenant.json',
   './config/layers.json',
-  './config/env.js',          // W6-01: picks production/staging/local; three pages load it first
+  './config/env.js',          // W6-01: picks production/staging/local; every page loads it first
   // committed data snapshots (present today)
   './data/REVENTURE_LATEST.json',
   './data/CENSUS_VACANCY_LATEST.json',

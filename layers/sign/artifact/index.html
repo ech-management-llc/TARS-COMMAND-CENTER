@@ -38,11 +38,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261212e"></script>
-<script src="../../../shared/fl-api.js?v=20261212e"></script>
-<script src="../../../shared/fl-api-legal.js?v=20261212e"></script>
-<script src="../../../shared/fl-state.js?v=20261212e"></script>
-<script src="../../../shared/docdrop.js?v=20261212e"></script>
+<script src="../../../shared/fl-auth.js?v=20261212f"></script>
+<script src="../../../shared/fl-api.js?v=20261212f"></script>
+<script src="../../../shared/fl-api-legal.js?v=20261212f"></script>
+<script src="../../../shared/fl-state.js?v=20261212f"></script>
+<script src="../../../shared/docdrop.js?v=20261212f"></script>
 <script>
   function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, ownOrigin()); }catch(e){} }
@@ -167,7 +167,7 @@
   window.FLSignPage = { load: load, state: function(){ return { DOCS: DOCS, LINKS: LINKS }; } };
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212f"></script>
 <script>FLSettings.mount({tileId:'sign'});</script>
 </body>
 </html>

@@ -83,10 +83,6 @@ const PROD_DOMAINS = ['foundationlayerhq.com', 'fly.dev', 'supabase.co', 'echman
 const HOST_ALLOW = [
   { file: 'layers/system-requirements/artifact/index.html', line: "var DEFAULT_BOARD_HOST = 'tcc.echmanagement.services';" },
 ];
-// The five wave 2b pages whose listener tests/w2b_fix_round.test.js lifts out and runs in a context with no
-// `window`: there the origin check alone is accepted until that test's context carries a window (W6-INT).
-const ORIGIN_ONLY_OK = ['taxes', 'deal-finder', 'watchlist', 'system', 'capital-rules']
-  .map((d) => 'layers/' + d + '/artifact/index.html');
 const FROZEN_1 = "You don't have access to any companies yet.";
 const FROZEN_2 = 'Ask the owner of this account to give you access.';
 const SKIP_TYPES = ['hidden', 'button', 'submit', 'reset', 'image'];
@@ -492,9 +488,7 @@ function scanMessaging(file, text) {
     const semi = body.indexOf('return;');
     const first = squash(semi < 0 ? body.slice(0, 200) : body.slice(0, semi + 'return;'.length));
     const full = 'if(!' + p + '||' + p + '.origin!==location.origin||' + p + '.source!==window.parent)return;';
-    const originOnly = 'if(!' + p + '||' + p + '.origin!==location.origin)return;';
     if (first === full) continue;
-    if (first === originOnly && ORIGIN_ONLY_OK.indexOf(file) >= 0) continue;
     out.push(hit(file, js, m.index, 'messaging', 'a message listener does not start with the origin and source check'));
   }
   const om = /\bonmessage\s*=/.exec(js);

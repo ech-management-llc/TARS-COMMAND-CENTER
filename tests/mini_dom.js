@@ -39,13 +39,36 @@ class Event {
 }
 class CustomEvent extends Event {}
 
+/* Capture is honoured the way a browser does it (W6B-INT): a listener added with `true` or { capture: true } runs
+   on the way down, ancestors first, before any listener on the target; at the target capture listeners run before
+   the others; on the way up only the non-capture listeners of each ancestor run. A window object that is not a
+   mini_dom node (it only has _fire) is called on the way up, as before. */
+function isCapture(opts) { return opts === true || !!(opts && typeof opts === 'object' && opts.capture); }
 class EventTarget {
-  constructor() { this._listeners = {}; }
-  addEventListener(type, fn) { if (typeof fn !== 'function') return; (this._listeners[type] = this._listeners[type] || []).push(fn); }
-  removeEventListener(type, fn) { const l = this._listeners[type]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
-  _fire(ev) {
+  constructor() { this._listeners = {}; this._capture = {}; }
+  addEventListener(type, fn, opts) {
+    if (typeof fn !== 'function') return;
+    const cap = isCapture(opts), caps = this._capture[type] = this._capture[type] || [];
+    const l = this._listeners[type] = this._listeners[type] || [];
+    for (let i = 0; i < l.length; i++) if (l[i] === fn && (caps.indexOf(fn) >= 0) === cap) return;   // the same pair twice is one listener
+    l.push(fn); if (cap) caps.push(fn);
+  }
+  removeEventListener(type, fn, opts) {
+    const l = this._listeners[type], caps = this._capture[type] || [], cap = isCapture(opts);
+    if (!l) return;
+    const ci = caps.indexOf(fn);
+    if ((ci >= 0) !== cap) return;
+    const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1);
+    if (ci >= 0) caps.splice(ci, 1);
+  }
+  // phase: 'capture' (only capture listeners), 'bubble' (only the others) or none (at the target: capture first)
+  _fire(ev, phase) {
     ev.currentTarget = this;
-    (this._listeners[ev.type] || []).slice().forEach((fn) => fn.call(this, ev));
+    const all = (this._listeners[ev.type] || []).slice(), caps = (this._capture && this._capture[ev.type]) || [];
+    const capFns = all.filter((fn) => caps.indexOf(fn) >= 0), rest = all.filter((fn) => caps.indexOf(fn) < 0);
+    const run = phase === 'capture' ? capFns : phase === 'bubble' ? rest : capFns.concat(rest);
+    for (const fn of run) { fn.call(this, ev); }
+    if (phase === 'capture') return;
     const h = this['on' + ev.type];
     if (typeof h === 'function') h.call(this, ev);
   }
@@ -53,7 +76,12 @@ class EventTarget {
     ev.target = ev.target || this;
     const path = [];
     for (let n = this; n; n = n.parentNode || (n._isDocument ? n._window : null)) path.push(n);
-    for (const n of path) { n._fire(ev); if (!ev.bubbles || ev._stop) break; }
+    for (let i = path.length - 1; i > 0; i--) {
+      const n = path[i];
+      if (n instanceof EventTarget) { n._fire(ev, 'capture'); if (ev._stop) return !ev.defaultPrevented; }
+    }
+    this._fire(ev);
+    for (let i = 1; i < path.length && ev.bubbles && !ev._stop; i++) path[i]._fire(ev, 'bubble');
     return !ev.defaultPrevented;
   }
 }
@@ -438,6 +466,22 @@ if (require.main === module) {
   doc.addEventListener('click', (e) => { delegated = e.target.closest('.wrap'); });
   btn.click();
   ok(clicks === 2 && delegated && delegated.className === 'wrap', 'click runs onclick + listeners and bubbles to the document');
+  {
+    const order = [];
+    const bubbleFn = () => order.push('doc-bubble');
+    doc.addEventListener('keydown', bubbleFn);                                   // added first, but bubble phase
+    btn.addEventListener('keydown', () => order.push('target'));
+    btn.addEventListener('keydown', () => order.push('target-capture'), true);
+    doc.addEventListener('keydown', () => order.push('doc-capture'), { capture: true });
+    btn.dispatchEvent(new Event('keydown', { bubbles: true }));
+    ok(order.join(',') === 'doc-capture,target-capture,target,doc-bubble', 'capture runs ancestors first, then the target, then bubbling (' + order.join(',') + ')');
+    doc.removeEventListener('keydown', bubbleFn, true);                          // wrong phase: not removed
+    order.length = 0; btn.dispatchEvent(new Event('keydown', { bubbles: true }));
+    ok(order.indexOf('doc-bubble') >= 0, 'removeEventListener with the wrong capture flag leaves the listener');
+    doc.removeEventListener('keydown', bubbleFn);
+    order.length = 0; btn.dispatchEvent(new Event('keydown', { bubbles: true }));
+    ok(order.indexOf('doc-bubble') < 0, 'removeEventListener with the right flag removes it');
+  }
   btn.classList.add('on'); btn.classList.toggle('x'); btn.classList.toggle('x'); btn.classList.remove('nope');
   ok(btn.className === 'on' && btn.classList.contains('on'), 'classList');
   btn.style.display = 'none'; btn.style.cssText = 'color:red;display:block';

@@ -223,6 +223,9 @@ async function main() {
       ok(/still talk\s+to PRODUCTION until W6-09/.test(header), 'the header says the main board still talks to production until W6-09');
     } else {
       ok(true, 'index.html loads config/env.js (W6-09 landed)');
+      ok(!/ONLY account\//.test(header) && !/still talk\s+to PRODUCTION until/.test(header),
+        'the header no longer says the main board or the layer pages still talk to production');
+      ok(/Which pages follow it today: every page of the board\./.test(header), 'the header says every page follows it now');
     }
   }
 

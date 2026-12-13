@@ -1097,8 +1097,10 @@
     var lender = $('bp-to-lender');
     if (lender) {
       lender.addEventListener('click', function () {
+        // W6-INT RB-3: to the board's own origin, like every other tile message (W6-08), never '*'
+        function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }
         var open = function () {
-          try { if (win.parent && win.parent !== win) win.parent.postMessage({ type: 'tcc:open-layer', layer: 'lender-packet' }, '*'); } catch (e) {}
+          try { if (win.parent && win.parent !== win) win.parent.postMessage({ type: 'tcc:open-layer', layer: 'lender-packet' }, ownOrigin()); } catch (e) {}
         };
         if (window.FLState && FLState.flush) FLState.flush();
         flushSave().then(open, open);

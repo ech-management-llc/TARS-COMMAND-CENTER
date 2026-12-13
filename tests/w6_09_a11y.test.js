@@ -23,6 +23,10 @@
     11  onboarding/index.html: every control has a label pointing at it, no two labels point at one id
     13  sign-up (W6-04 carry-forward): an optional company name with a label goes to flSignup.create as the 4th argument;
         the 403 and the two 503 answers have their own words; no terms version is sent
+    14  sign-up (W6-INT RC-2): the board asks for the API's email shape and an 8-character password (counted as the API
+        counts) before sending, never stricter; the API's 422 says what to fix, never "try again"
+    15  chat history (W6-INT RB-2): the saved thread goes into the TARS and dock logs while they are switched off, so a
+        screen reader does not read it all aloud; new turns land in a live log
 
    Plain node:   node tests/w6_09_a11y.test.js      (exit 1 on any failure) */
 'use strict';
@@ -148,6 +152,7 @@ async function makeBoard(opts) {
   win.flConnections = { status: () => callX('GET', '/api/connections/status') };
   win.FLState = fakeFLState(win, opts.server || {});
   if (opts.flSignup) win.flSignup = opts.flSignup;
+  if (opts.flAiMemory) win.flAiMemory = opts.flAiMemory;
   const ctx = vm.createContext(win);
   for (const s of SCRIPTS) vm.runInContext(read(s), ctx, { filename: s });
   await wait();
@@ -778,6 +783,51 @@ function drillLayer(b) {
       key(rdoc, 'Escape');
       ok(!rm.classList.contains('on') && !inert(rdoc.getElementById('page')), 'V1-1: Escape then closes the chooser and lifts the inert');
     }
+    // V2-1: fl-auth.js adds its own bubble-phase Escape listener for the report card at page load, before either
+    // in-file dialog adds its listener. One Escape with the report card on top must close the report card only.
+    function flAuthEscape(rdoc) {
+      rdoc.addEventListener('keydown', function (e) {
+        const modal = rdoc.getElementById('fl-report-modal');
+        if (e.key === 'Escape' && modal.classList.contains('open')) modal.classList.remove('open');
+      });
+    }
+    {
+      const rdoc = createDocument('<div id="page"><button id="opener" type="button">Settings</button><div id="host"></div></div>' + REPORT);
+      flAuthEscape(rdoc);
+      const rwin = { document: rdoc, console, Promise, localStorage: new FakeStorage(),
+        fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(CFG) }),
+        getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(10, 10, 10)' }) };
+      rwin.window = rwin;
+      vm.runInContext(read('shared/fl-tile-settings.js'), vm.createContext(rwin), { filename: 'fl-tile-settings.js' });
+      const rc = rwin.FLSettings.mount({ tileId: 'deal-analyzer', host: '#host', greet: false, employee: { name: 'Scout', avatar: 'S', intro: 'Hi' } });
+      await settle();
+      rdoc.getElementById('opener').focus();
+      rc.openSetup('manual');
+      const rm = rdoc.querySelector('.fls-modal');
+      rdoc.getElementById('fl-report-modal').classList.add('open'); rdoc.getElementById('rb').focus();
+      key(rdoc, 'Escape');
+      ok(!rdoc.getElementById('fl-report-modal').classList.contains('open') && rm.classList.contains('on'),
+        'V2-1: with fl-auth\'s listener in place, one Escape closes the report card only; tile settings stay open');
+      key(rdoc, 'Escape');
+      ok(!rm.classList.contains('on') && !inert(rdoc.getElementById('page')), 'V2-1: a second Escape closes tile settings');
+    }
+    {
+      const rdoc = createDocument('<div id="page"><div id="host"></div></div>' + REPORT);
+      flAuthEscape(rdoc);
+      const rwin = { document: rdoc, console, localStorage: new FakeStorage() };
+      rwin.window = rwin;
+      vm.runInContext(read('shared/fl-scope-select.js'), vm.createContext(rwin), { filename: 'fl-scope-select.js' });
+      rwin.FLScope.create({ items: [{ id: 'a', label: 'Rivergate A' }, { id: 'b', label: 'Rivergate B' }], unit: 'property', unitPlural: 'properties', persistKey: 'sc3', host: '#host' });
+      const ro = rdoc.querySelector('#host [data-flsc="open"]');
+      ro.focus(); click(ro);
+      const rm = rdoc.querySelector('.flsc-modal');
+      rdoc.getElementById('fl-report-modal').classList.add('open'); rdoc.getElementById('rb').focus();
+      key(rdoc, 'Escape');
+      ok(!rdoc.getElementById('fl-report-modal').classList.contains('open') && rm.classList.contains('on'),
+        'V2-1: with fl-auth\'s listener in place, one Escape closes the report card only; the chooser stays open');
+      key(rdoc, 'Escape');
+      ok(!rm.classList.contains('on') && !inert(rdoc.getElementById('page')), 'V2-1: a second Escape closes the chooser');
+    }
   }
 
   /* ── 11 ── */
@@ -833,6 +883,79 @@ function drillLayer(b) {
     ok(src.indexOf('terms_version') < 0, 'the board does not send terms_version');
     ok(src.indexOf("You don't have access to any companies yet.") >= 0 || src.indexOf('You don’t have access to any companies yet.') >= 0, 'the frozen no-access wording is still there');
     ok(src.indexOf('Ask the owner of this account to give you access.') >= 0, 'both frozen lines');
+  }
+
+  section('14. sign-up: an address or password the API cannot accept (W6-INT RC-2)');
+  {
+    const runs = [];
+    let answer = { ok: false, status: 422, body: { detail: [{ loc: ['body', 'email'], msg: 'Value error, a valid email is required' }] } };
+    const g = await makeBoard({ flSignup: { create: function () { runs.push(Array.from(arguments)); return Promise.resolve(answer); } } });
+    const gate = g.doc.getElementById('login-gate');
+    click(gate.querySelector('#gate-create-toggle'));
+    const err = () => gate.querySelector('#gate-err').textContent;
+    const fill = (email, pass) => { gate.querySelector('#gate-email').value = email; gate.querySelector('#gate-pass').value = pass; gate.querySelector('#gate-code').value = 'RIV-CODE'; };
+    // the board asks for the same shape the API does, so these never reach the API
+    fill('jo@gmail', 'not-a-real-pass');
+    click(gate.querySelector('#gate-create-btn')); await wait();
+    eq(runs.length, 0, "an address with no '.' after the @ is not sent");
+    eq(err(), 'Check the email address: it should look like name@example.com.', 'and the person is told the address is the problem');
+    fill('@rivergate.example.test', 'not-a-real-pass');
+    click(gate.querySelector('#gate-create-btn')); await wait();
+    eq(runs.length, 0, 'an address with nothing before the @ is not sent');
+    fill('pat@rivergate.example.test', '\u{1F600}\u{1F600}\u{1F600}\u{1F600}');
+    click(gate.querySelector('#gate-create-btn')); await wait();
+    eq(runs.length, 0, 'four emoji (8 in JavaScript, 4 characters to the API) are not sent');
+    eq(err(), 'Choose a password of at least 8 characters.', 'and the person is told the password is too short');
+    // never stricter than the API: these shapes go through
+    fill('a@b.c', 'not-a-real-pass');
+    click(gate.querySelector('#gate-create-btn')); await wait();
+    eq(runs.length, 1, 'the shortest address the API takes (a@b.c) is sent');
+    // and when the API answers 422 anyway, the person is told what to fix, not to try again
+    eq(err(), 'Check the email address and use a password of at least 8 characters.', '422: says the address or password is the problem');
+    ok(err().indexOf('try again') < 0, '422: never "try again"');
+    answer = { ok: false, status: 500, body: null };
+    click(gate.querySelector('#gate-create-btn')); await wait();
+    eq(err(), 'Couldn’t create the account just now. Please try again.', 'other failures keep the general words');
+  }
+
+  section('15. chat history goes in quietly (W6-INT RB-2)');
+  {
+    const SAVED = [];
+    for (let i = 0; i < 12; i++) SAVED.push({ role: i % 2 ? 'assistant' : 'user', content: 'Saved turn ' + i });
+    const mem = { conversations: () => Promise.resolve([{ id: 'conv-1' }]), messages: () => Promise.resolve(SAVED) };
+    const b = await makeBoard(Object.assign(OWNER(), { api: table({}), flAiMemory: mem }));
+    function record(el) {
+      const seen = [];
+      const orig = el.insertAdjacentHTML.bind(el);
+      el.insertAdjacentHTML = function (where, h) { seen.push({ live: el.getAttribute('aria-live'), history: h.indexOf('Saved turn 0') >= 0 }); return orig(where, h); };
+      return seen;
+    }
+    click(b.doc.getElementById('tars-btn'));
+    const gm = b.doc.getElementById('gmsgs');
+    const seen = record(gm);
+    await wait();
+    const hist = seen.filter((x) => x.history);
+    eq(hist.length, 1, 'the saved TARS thread is put in once');
+    eq(hist[0] && hist[0].live, 'off', 'while it goes in, the log is switched off (role=log alone would read it all aloud)');
+    ok(gm.textContent.indexOf('Saved turn 11') >= 0, 'the whole saved thread is on screen');
+    eq([gm.getAttribute('role'), gm.getAttribute('aria-live')], ['log', 'polite'], 'then the log is a polite log again');
+    b.doc.getElementById('ginput').value = 'What needs me today?';
+    click(b.doc.getElementById('gsend'));
+    await wait();
+    ok(seen.length > 1 && seen.slice(1).every((x) => x.live === 'polite' && !x.history), 'new turns land while the log is live, so they are read');
+    click(b.doc.getElementById('gclose'));
+    // the per-layer chat dock
+    const l = drillLayer(b);
+    click(b.home.querySelector('button[data-tile="' + l.id + '"]'));
+    const chip = Array.from(b.doc.querySelectorAll('#panel .empchip')).find((c) => !c.classList.contains('explain-chip'));
+    const dock = b.doc.getElementById(chip.getAttribute('aria-controls'));
+    const em = dock.querySelector('.emsgs');
+    const dseen = record(em);
+    click(chip);
+    await wait();
+    const dh = dseen.filter((x) => x.history);
+    eq(dh.length === 1 && dh[0].live, 'off', 'the dock\'s saved thread also goes in while its log is off');
+    eq([em.getAttribute('role'), em.getAttribute('aria-live')], ['log', 'polite'], 'and the dock log is live again after');
   }
 
   console.log((failed ? 'FAILED ' : 'ok ') + passed + ' passed, ' + failed + ' failed');

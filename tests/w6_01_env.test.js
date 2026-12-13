@@ -142,8 +142,9 @@ section('2. drift: one set of production values across the board');
      SRC.indexOf("apiBase: '" + PROD.api + "'") >= 0 && SRC.indexOf("agentBase: '" + PROD.agent + "'") >= 0,
      'config/env.js production row is written with the same literals');
   const reset = read('reset-password/index.html');
-  ok(reset.indexOf("var SUPA = window.FL_SUPABASE || { url:'" + PROD.url + "',") >= 0, 'reset-password reads FL_SUPABASE first, production literal as fallback');
-  ok(reset.indexOf("anon:'" + PROD.anon + "' };") >= 0, 'reset-password keeps the same publishable key as its fallback');
+  ok(reset.indexOf("var SUPA = window.FL_SUPABASE || { url:'https://staging-not-configured.invalid', anon:'' };") >= 0,
+     'reset-password reads FL_SUPABASE first and, without it, fails closed (never the production address)');
+  ok(reset.indexOf(PROD.url) < 0 && reset.indexOf(PROD.anon) < 0, 'reset-password carries no production literal to fall back to');
 }
 
 section('3. developer hosts');

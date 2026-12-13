@@ -51,10 +51,10 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261212e"></script>
-<script src="../../../shared/fl-api.js?v=20261212e"></script>
-<script src="../../../shared/fl-state.js?v=20261212e"></script>
-<script src="../../../shared/fl-api-plans.js?v=20261212e"></script>
+<script src="../../../shared/fl-auth.js?v=20261212f"></script>
+<script src="../../../shared/fl-api.js?v=20261212f"></script>
+<script src="../../../shared/fl-state.js?v=20261212f"></script>
+<script src="../../../shared/fl-api-plans.js?v=20261212f"></script>
 <script>
   // The whole controller lives in shared/fl-api-plans.js (W2-37): the eight sections save to the
   // account's plan, the one the Lender Packet reads, not to this tile.
@@ -67,7 +67,7 @@
   function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, ownOrigin()); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212e"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261212f"></script>
 <script>FLSettings.mount({tileId:'business-plan'});</script>
 </body>
 </html>

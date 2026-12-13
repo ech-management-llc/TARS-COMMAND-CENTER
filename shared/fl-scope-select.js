@@ -31,7 +31,7 @@
   if (window.FLScope) return;                            // singleton guard
   var cssDone=false, modalEl=null;
 
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 
   function injectCss(){
     if(cssDone) return; cssDone=true;
@@ -116,8 +116,13 @@
       var b=e.target && e.target.closest ? e.target.closest('[data-flsc]') : null;
       if(b) dlg.last=dlgKey(b);
     }, true);   // capture: before the row's own handler repaints
+    // V2-1: fl-auth.js's own Escape listener (added at page load, so it runs before this one) has already shut the
+    // report card by the time the listener below runs. Whether the card was open is therefore read on the way
+    // down (capture phase, before any bubble listener), so one Escape closes only the dialog on top.
+    var reportAtKey=false;
+    document.addEventListener('keydown', function(){ reportAtKey=dlgReportOpen(); }, true);
     document.addEventListener('keydown', function(e){
-      if(dlg.open && dlgReportOpen()) return;   // the report card is open over the chooser: it owns both keys
+      if(dlg.open && (reportAtKey || dlgReportOpen())) return;   // the report card is open over the chooser: it owns both keys
       if(e.key==='Escape'){ closeModal(); return; }
       if(!dlg.open) return;
       var a=document.activeElement;

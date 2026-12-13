@@ -233,8 +233,13 @@
     // the control just used, so a repaint (mode switch, owner change) gives focus back to it
     var remember=function(e){ var b=e.target && e.target.closest ? e.target.closest('[data-fls]') : null; if(b) dlg.last=b.getAttribute('data-fls'); };
     modalEl.addEventListener('click', remember, true); modalEl.addEventListener('change', remember, true);   // capture: before the control's own handler repaints
+    // V2-1: fl-auth.js's own Escape listener (added at page load, so it runs before this one) has already shut the
+    // report card by the time the listener below runs. Whether the card was open is therefore read on the way
+    // down (capture phase, before any bubble listener), so one Escape closes only the dialog on top.
+    var reportAtKey=false;
+    document.addEventListener('keydown', function(){ reportAtKey=dlgReportOpen(); }, true);
     document.addEventListener('keydown', function(e){
-      if(dlg.open && dlgReportOpen()) return;   // the report card is open over the setup card: it owns both keys
+      if(dlg.open && (reportAtKey || dlgReportOpen())) return;   // the report card is open over the setup card: it owns both keys
       if(e.key==='Escape'){ closeModal(); return; }
       if(e.key!=='Tab' || !dlg.open) return;
       var list=dlgTabList(); if(!list.length) return;

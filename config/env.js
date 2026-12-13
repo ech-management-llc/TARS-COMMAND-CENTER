@@ -30,11 +30,12 @@
    reload. Off production a small,
    non-interactive notice (#fl-env-banner, role=status) says which copy this is.
 
-   Which pages follow it today: ONLY account/, onboarding/ and reset-password/ load this file. The main
-   board (index.html, with its inline production config) and the layer pages (every layers/<id>/artifact/ page, which
-   fall back to production through shared/fl-auth.js and shared/fl-api.js) ignore ?env= and still talk
-   to PRODUCTION until W6-09 (index.html) and W6-08 (layer pages) add this file to them. Do not sign in
-   on the main board with ?env=staging before then.
+   Which pages follow it today: every page of the board. The main board (index.html, since W6-09, in
+   place of its old inline production config), account/, onboarding/, reset-password/ and every layer
+   page (every layers/<id>/artifact/ page and the template, since W6-08) load this file first. A new
+   page must too: tests/w6_08_sweep_rules.js checks every layer page. shared/fl-auth.js and
+   shared/fl-api.js still carry production values as a fallback for a page where this file did not run;
+   reset-password/ has no such fallback and fails closed to the never-resolving address instead.
 
    Load it as the FIRST script on a page, before shared/fl-auth.js, with no ?v= (config/ is
    network-first in sw.js). Plain ES5, no network calls, no secrets: the publishable (anon) key is

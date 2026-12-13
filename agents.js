@@ -106,6 +106,26 @@ async function flChat(scope, text, hint){
   return res;
 }
 
+// W6-INT RB-2: the chat containers are polite logs (role="log"), so a screen reader reads whatever is added to them.
+// The saved thread (up to 50 turns) goes in while the log is switched off (aria-live="off" wins over the role's own
+// "polite"), and the log is switched back on shortly after, so only new turns are read aloud, not the whole history.
+const QUIET_RESTORE_MS = 400;
+function quietInsert(el, html){
+  if (!(el.setAttribute && el.getAttribute && el.hasAttribute && el.removeAttribute)) { el.insertAdjacentHTML('beforeend', html); return; }
+  const had = el.hasAttribute('aria-live');
+  const prev = had ? el.getAttribute('aria-live') : null;
+  el.quietDepth = (el.quietDepth || 0) + 1;
+  if (el.quietDepth === 1) el.quietPrev = { had: had, prev: prev };
+  el.setAttribute('aria-live', 'off');
+  el.insertAdjacentHTML('beforeend', html);
+  setTimeout(function(){
+    el.quietDepth -= 1;
+    if (el.quietDepth > 0) return;
+    const p = el.quietPrev || { had: false };
+    if (p.had) el.setAttribute('aria-live', p.prev); else el.removeAttribute('aria-live');
+  }, QUIET_RESTORE_MS);
+}
+
 // Load + render a scope's persisted history into a messages container (best-effort, honest).
 // Signed-out or hub-unreachable -> leaves the fresh greeting in place (ephemeral session); never
 // crashes, never fabricates a turn. Returns true if it rendered prior turns.
@@ -124,7 +144,7 @@ async function hydrateHistory(scope, msgsEl){
       if (m.role === 'user') html += '<div class="emsg u">'+escd(m.content||'')+'</div>';
       else if (m.role === 'assistant') html += '<div class="emsg a">'+formatAnswer(m.content||'')+'</div>';
     });
-    msgsEl.insertAdjacentHTML('beforeend', html);
+    quietInsert(msgsEl, html);
     msgsEl.scrollTop = msgsEl.scrollHeight;
     return true;
   } catch(e){ return false; }                          // ephemeral fallback — keep the greeting

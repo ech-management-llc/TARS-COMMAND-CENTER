@@ -48,10 +48,10 @@
 <script src="../config/env.js"></script>
 <script>
 (function(){
-  // Public config (same publishable anon key the app ships — safe client-side).
-  // config/env.js (loaded first) picks the copy; the literal is the production fallback.
-  var SUPA = window.FL_SUPABASE || { url:'https://vnsbmzbnvszgsibttkot.supabase.co',
-               anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL' };
+  // config/env.js (loaded first) picks the copy and sets FL_SUPABASE. If it did not run, this page FAILS
+  // CLOSED the same way env.js does for a copy that is not set up: an address that can never resolve and
+  // no key. It never falls back to production, so a staging tab can never send a reset to the live service.
+  var SUPA = window.FL_SUPABASE || { url:'https://staging-not-configured.invalid', anon:'' };
 
   // config/env.js's '?env=<copy>' on a developer address off production, else '' (so an emailed link opened in a
   // new tab lands on the copy that sent it). Only that exact shape is accepted.
