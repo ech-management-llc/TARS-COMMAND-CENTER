@@ -64,6 +64,10 @@
         return;
       }
       if(res && res.status===401){ mountRecords(); return; }   // signed out: the renderer explains
+      if(res && res.status===403){   // refused, not unreachable (TD-257)
+        gate('NOT SHARED WITH YOU', 'This is not shared with you. Ask the owner of this account for access.');
+        return;
+      }
       if(res && res.status===404){
         gate('NOT SWITCHED ON YET', 'Resources is not on this server yet, so nothing can be saved here.');
         return;
