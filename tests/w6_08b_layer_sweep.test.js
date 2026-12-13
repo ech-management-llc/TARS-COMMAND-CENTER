@@ -117,6 +117,23 @@ function rowText(doc, name) {
       ok(w.FL_ENV.name === 'staging' && w.flApi.base === 'https://foundation-layer-staging.fly.dev', 'env.js then fl-api.js: flApi talks to the staging API (' + w.flApi.base + ')');
       ok(!prodHost(w.flApi.base), 'not to production');
     }
+    // a developer machine: the real env.js on localhost:3000 names the page itself as the board, and the
+    // domain row must still not call it a working domain (with ?env=local and with ?env=staging)
+    for (const q of ['?env=local', '?env=staging']) {
+      const w = { location: { hostname: 'localhost', host: 'localhost:3000', search: q, href: 'http://localhost:3000/' + q },
+        sessionStorage: store(), localStorage: store(), document: createDocument('<div></div>'), console: { warn() {}, log() {}, error() {} },
+        addEventListener() {} };
+      w.window = w; vm.createContext(w);
+      vm.runInContext(ENV_SRC, w, { filename: 'config/env.js' });
+      const env = { name: w.FL_ENV.name, boardHost: w.FL_ENV.boardHost };
+      ok(env.boardHost === 'localhost:3000', 'env.js ' + q + ' on a developer machine names localhost:3000 as the board (' + env.boardHost + ')');
+      const routes2 = { 'GET /api/connections/status': { status: 200, data: { db: { ok: true }, agent: { checked: true, reachable: true }, switches: {}, host: {} } },
+        'GET /api/me': { status: 200, data: { is_genesis: true, role: 'genesis' } } };
+      const dev = P.runPage('layers/system-requirements/artifact/index.html', { hostname: 'localhost', host: 'localhost:3000', env, routes: routes2 });
+      await dev.settle(30);
+      const devRow = rowText(dev.doc, 'Domain and web addresses') || '';
+      ok(dev.errors.length === 0 && /can't check this from here/.test(devRow) && !/this page loaded from/.test(devRow), 'System Requirements ' + q + ' on localhost:3000 does not call a developer machine a working domain: ' + devRow);
+    }
     const blank = boot(ENV_SRC);
     ok(new URL(blank.flApi.base).hostname.endsWith('.invalid') && !prodHost(blank.flApi.base), 'staging not set up yet: flApi points at an address that cannot resolve, never production (' + blank.flApi.base + ')');
   }
@@ -135,8 +152,23 @@ function rowText(doc, name) {
     ok(sectionShown(t.doc, sec), id + ': from the right origin but another window, still shown');
     t.dispatch('message', viewMsg(ORIGIN, t.win, sec));
     ok(!sectionShown(t.doc, sec), id + ': the same message from the board hides it');
-    t.dispatch('message', viewMsg(ORIGIN, t.win, 'x"],[data-view-section'));
-    ok(t.errors.length === 0, id + ': an odd target is skipped without an error');
+    // a target that would break out of the selector and hide the section is skipped whole
+    t.dispatch('message', viewMsg(ORIGIN, t.win, 'zzz"],[data-view-section="' + sec));
+    ok(t.errors.length === 0 && sectionShown(t.doc, sec), id + ': a target that breaks out of the selector cannot hide "' + sec + '"');
+  }
+
+  // the other tiles that build the selector into a variable first: the target check still holds
+  for (const [id, sec] of [['compliance', 'permits'], ['sign', 'file-signed']]) {
+    const t = P.runPage('layers/' + id + '/artifact/index.html', { routes: P.poisonRoutes() });
+    await t.settle(30);
+    ok(t.errors.length === 0, id + ' runs: ' + t.errors.join('; '));
+    ok(sectionShown(t.doc, sec), id + ': the "' + sec + '" section starts shown');
+    t.dispatch('message', viewMsg('https://evil.test', t.win, sec));
+    ok(sectionShown(t.doc, sec), id + ': a view-config message from another site leaves it shown');
+    t.dispatch('message', viewMsg(ORIGIN, t.win, 'zzz"],[data-view-section="' + sec));
+    ok(t.errors.length === 0 && sectionShown(t.doc, sec), id + ': a target that breaks out of the selector cannot hide "' + sec + '"');
+    t.dispatch('message', viewMsg(ORIGIN, t.win, sec));
+    ok(!sectionShown(t.doc, sec), id + ': the board can hide it');
   }
 
   section('4. Entities cross-links: the id rides in data-open');

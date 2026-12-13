@@ -55,8 +55,9 @@ function sectionShown(doc, name) {
     ok(sectionShown(t.doc, '1031'), 'a message from the right origin but another window leaves it shown');
     t.dispatch('message', viewMsg(ORIGIN, t.win, '1031'));
     ok(!sectionShown(t.doc, '1031'), 'the same message from the board hides it');
-    t.dispatch('message', viewMsg(ORIGIN, t.win, 'x"],[data-view-section'));
-    ok(t.errors.length === 0 && sectionShown(t.doc, 'recommendations'), 'an odd target is skipped without an error');
+    // a target that would break out of the selector and hide another section is skipped whole
+    t.dispatch('message', viewMsg(ORIGIN, t.win, 'zzz"],[data-view-section="recommendations'));
+    ok(t.errors.length === 0 && sectionShown(t.doc, 'recommendations'), 'a target that breaks out of the selector cannot hide another section');
   }
   {
     const t = P.runPage('layers/insurance/artifact/index.html', { routes: { 'GET /api/insurance': { status: 200, data: [] } } });
@@ -74,6 +75,20 @@ function sectionShown(doc, name) {
     ok(sectionShown(t.doc, 'forecast'), 'Reserves & CapEx: another site cannot hide a section');
     t.dispatch('message', viewMsg(ORIGIN, t.win, 'forecast'));
     ok(!sectionShown(t.doc, 'forecast'), 'Reserves & CapEx: the board can');
+  }
+
+  {
+    // Goals & Growth builds the selector into a variable first: the target check still holds
+    const t = P.runPage('layers/goals-growth/artifact/index.html', { routes: P.poisonRoutes() });
+    await t.settle(30);
+    ok(t.errors.length === 0, 'Goals & Growth runs: ' + t.errors.join('; '));
+    ok(sectionShown(t.doc, 'milestones'), 'Goals & Growth: the milestones section starts shown');
+    t.dispatch('message', viewMsg('https://evil.test', t.win, 'milestones'));
+    ok(sectionShown(t.doc, 'milestones'), 'Goals & Growth: another site cannot hide a section');
+    t.dispatch('message', viewMsg(ORIGIN, t.win, 'zzz"],[data-view-section="milestones'));
+    ok(t.errors.length === 0 && sectionShown(t.doc, 'milestones'), 'Goals & Growth: a target that breaks out of the selector cannot hide another section');
+    t.dispatch('message', viewMsg(ORIGIN, t.win, 'milestones'));
+    ok(!sectionShown(t.doc, 'milestones'), 'Goals & Growth: the board can hide it');
   }
 
   section('3. Sell / Exit escapes all five characters');

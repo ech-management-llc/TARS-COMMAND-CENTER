@@ -7,6 +7,7 @@
                     the status); the query string is ignored when matching; '*' catches the rest; else 404
      opts.authed    (default true) whether a session token exists
      opts.hostname  location.hostname (default 'board.test'; the origin stays https://board.test)
+     opts.host      location.host, when it carries a port (default: the hostname)
      opts.env       a window.FL_ENV to set before the page runs (config/env.js is not run: it would pick
                     production for this made-up host)
    The real shared/fl-api.js runs against a fake fetch (FL_API_BASE = https://api.board.test, a made-up
@@ -79,7 +80,7 @@ function runPage(rel, opts) {
     document: doc, console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {}, setImmediate, Promise, URL,
     URLSearchParams, Object, Array, String, Number, Boolean, Date, JSON, Math, RegExp, Error, TypeError, Map, Set, isNaN, isFinite,
     parseInt, parseFloat, encodeURIComponent, decodeURIComponent, navigator: { userAgent: 'node' },
-    location: { origin: ORIGIN, protocol: 'https:', hostname: opts.hostname || 'board.test', host: opts.hostname || 'board.test',
+    location: { origin: ORIGIN, protocol: 'https:', hostname: opts.hostname || 'board.test', host: opts.host || opts.hostname || 'board.test',
       href: ORIGIN + '/' + rel, pathname: '/' + rel, search: '', hash: '', reload() {} },
     localStorage: memStore(), sessionStorage: memStore(),
     confirm: () => true, alert: () => {}, prompt: () => null, open: () => null, scrollTo: () => {},
@@ -101,7 +102,7 @@ function runPage(rel, opts) {
   win.FL_API_BASE = API; win.FL_AGENT_BASE = AGENT;
   if (opts.authed !== false) win.localStorage.setItem('fl_auth_token', 'tok-made-up');
   win.fetch = function (url, init) {
-    const u = new URL(String(url));
+    const u = new URL(String(url), win.location.href);   // a relative fetch (shared/jurisdiction.js) resolves against the page
     const method = (init && init.method) || 'GET';
     const body = init && typeof init.body === 'string' ? JSON.parse(init.body) : (init && init.body) || null;
     const p = u.pathname + u.search;

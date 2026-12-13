@@ -351,7 +351,40 @@ function scanEscapers(file, text) {
     }
     i = text.indexOf('replace(/[', j);
   }
+  // a chained escaper, .replace(/&/g,'&amp;').replace(/</g,'&lt;')...: the whole chain must map all five
+  let c = text.indexOf('.replace(/</g');
+  while (c >= 0) {
+    const chain = chainAround(text, c);
+    const has = (ch) => CHAIN_RE[ch].test(chain);
+    const missing = ['&', '<', '>', '"', "'"].filter((ch) => !has(ch));
+    if (missing.length) out.push(hit(file, text, c, 'escaper', 'chained HTML escaper without ' + missing.join(' ')));
+    c = text.indexOf('.replace(/</g', c + 1);
+  }
   return out;
+}
+const CHAIN_RE = {
+  '&': /\.replace\(\/&\/g/, '<': /\.replace\(\/<\/g/, '>': /\.replace\(\/>\/g/,
+  '"': /\.replace\(\/\\?"\/g/, "'": /\.replace\(\/\\?'\/g/,
+};
+// The statement a .replace( at i belongs to: back over continuation lines that start with '.', forward
+// (strings respected) to the ';' or closing bracket that ends it.
+function chainAround(text, i) {
+  let start = text.lastIndexOf('\n', i) + 1;
+  while (start > 0) {
+    const prevStart = text.lastIndexOf('\n', start - 2) + 1;
+    if (text.slice(start, text.indexOf('\n', start) < 0 ? text.length : text.indexOf('\n', start)).trim()[0] !== '.') break;
+    start = prevStart;
+  }
+  let depth = 0, j = i;
+  for (; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === "'" || ch === '"' || ch === '`') { let k = j + 1; while (k < text.length && text[k] !== ch && text[k] !== '\n') { if (text[k] === '\\') k++; k++; } j = k; continue; }
+    if (ch === '/' && text[j - 1] === '(') { let k = j + 1; while (k < text.length && text[k] !== '/' && text[k] !== '\n') { if (text[k] === '\\') k++; k++; } j = k; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') { depth--; if (depth < 0) break; }
+    else if (ch === ';' && depth === 0) break;
+  }
+  return text.slice(start, j);
 }
 
 // ── inline-handler ─────────────────────────────────────────────────
@@ -373,7 +406,14 @@ function scanInlineHandlers(file, text) {
     let escaped = false;
     if (text[k] === '\\') { escaped = true; k++; }
     const q = text[k];
-    if (q !== '"' && q !== "'" && q !== '`') continue;
+    if (q !== '"' && q !== "'" && q !== '`') {
+      // an unquoted handler value, onclick=go('+id+'): it runs to the next space or '>'
+      let e = k;
+      while (e < n && !isSpace(text[e]) && text[e] !== '>') e++;
+      const uv = text.slice(k, e);
+      if (/['"`]\s*\+|\+\s*['"`]|\$\{/.test(uv)) out.push(hit(file, text, i, 'inline-handler', 'a value is concatenated into an unquoted ' + text.slice(i, j) + '=: ' + uv.slice(0, 80)));
+      continue;
+    }
     const eol = text.indexOf('\n', k);
     const stopAt = eol < 0 ? n : eol;
     const end = escaped ? text.indexOf('\\' + q, k + 1) : text.indexOf(q, k + 1);
@@ -388,6 +428,15 @@ function scanInlineHandlers(file, text) {
       if (before || after) bad = true;
     }
     if (bad) out.push(hit(file, text, i, 'inline-handler', 'a value is concatenated into ' + text.slice(i, j) + '=: ' + value.slice(0, 80)));
+  }
+  // setAttribute('onclick', ...) with anything but one plain string
+  const sa = /\.setAttribute\(\s*(['"`])on[a-zA-Z]+\1\s*,/g;
+  let m;
+  while ((m = sa.exec(text))) {
+    const r = callArgs(text, text.indexOf('(', m.index));
+    const v = (r.args[1] || '').trim();
+    const plain = /^(['"])(?:(?!\1)[^\\]|\\.)*\1$/.test(v);
+    if (!plain) out.push(hit(file, text, m.index, 'inline-handler', 'setAttribute puts a value into an event handler: ' + v.slice(0, 80)));
   }
   return out;
 }
@@ -450,10 +499,12 @@ function scanMessaging(file, text) {
   }
   const om = /\bonmessage\s*=/.exec(js);
   if (om) out.push(hit(file, js, om.index, 'messaging', 'onmessage= listener (use addEventListener with the origin and source check)'));
-  // (c) a view-config target is checked before it is built into a selector
+  // (c) a view-config target is checked before it is built into a selector, whether the selector is
+  // written inside querySelector(...) or built into a variable first (var sel = '[data-view-...="'+op.target+'"]')
   const lines = js.split('\n');
+  const intoSelector = /\+\s*(?:String\(\s*)?op\.target\b/;
   lines.forEach((ln, idx) => {
-    if (!/querySelector(?:All)?\([^)]*\+\s*op\.target/.test(ln)) return;
+    if (!intoSelector.test(ln) || !/querySelector|\[data-/.test(ln)) return;
     const prior = lines.slice(Math.max(0, idx - 8), idx + 1).join('\n');
     if (prior.indexOf('/^[\\w-]+$/.test(') < 0) out.push({ file, line: idx + 1, rule: 'messaging', snippet: 'a view-config target goes into a selector without the /^[\\w-]+$/ check' });
   });
@@ -600,6 +651,11 @@ if (require.main === module) {
   ok(n('scanEscapers', J, good) === 0, 'escaper: five characters pass');
   ok(n('scanEscapers', J, noApos) === 1, 'escaper: an escaper without the apostrophe fails');
   ok(n('scanEscapers', J, "x.replace(/[\\s-]/g, '')") === 0, 'escaper: a class that is not an HTML escaper is ignored');
+  const chainOk = "function esc(s){\n  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}";
+  const chainNoApos = "function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'); }";
+  ok(n('scanEscapers', J, chainOk) === 0, 'escaper: a chained escaper over two lines with all five passes');
+  ok(n('scanEscapers', J, chainNoApos) === 1, 'escaper: a chained escaper without the apostrophe fails');
+  ok(n('scanEscapers', J, "var t = s.replace(/</g, '&lt;');") === 1, 'escaper: a chain that maps only < fails');
 
   // inline-handler
   ok(n('scanInlineHandlers', J, "h += '<a onclick=\"flOpen(\\''+id+'\\')\">x</a>';") === 1, "inline-handler: onclick=\"flOpen(\\''+id+'\\')\" fails");
@@ -608,6 +664,11 @@ if (require.main === module) {
   ok(n('scanInlineHandlers', J, "h += '<button onclick=\"flOpen(\\'calendar\\')\" title=\"'+esc(t)+'\">x</button>';") === 0, 'inline-handler: a static handler beside a data attribute passes');
   ok(n('scanInlineHandlers', F, '<button onclick="flOpen(\'calendar\')">Calendar</button>') === 0, 'inline-handler: static markup passes');
   ok(n('scanInlineHandlers', J, "h += '<a data-open=\"'+esc(id)+'\">x</a>';") === 0, 'inline-handler: a data-open attribute passes');
+  ok(n('scanInlineHandlers', J, "b.setAttribute('onclick','flOpen(\"'+id+'\")');") === 1, "inline-handler: setAttribute('onclick', ...+id+...) fails");
+  ok(n('scanInlineHandlers', J, "b.setAttribute('onclick', handler);") === 1, "inline-handler: setAttribute('onclick', a variable) fails");
+  ok(n('scanInlineHandlers', J, "b.setAttribute('onclick', 'go()');") === 0, "inline-handler: setAttribute('onclick', one plain string) passes");
+  ok(n('scanInlineHandlers', J, "h += '<a onclick=go('+id+')>x</a>';") === 1, 'inline-handler: an unquoted handler with a value fails');
+  ok(n('scanInlineHandlers', F, '<button onclick=go()>Go</button>') === 0, 'inline-handler: an unquoted static handler passes');
 
   // messaging
   const LISTEN_OK = "window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; go(e.data); });";
@@ -626,6 +687,9 @@ if (require.main === module) {
   ok(n('scanMessaging', J, "window.onmessage = function(e){};") === 1, 'messaging: onmessage= fails');
   ok(n('scanMessaging', J, "document.querySelectorAll('[data-view-section=\"'+op.target+'\"]');") === 1, 'messaging: an unchecked target in a selector fails');
   ok(n('scanMessaging', J, "if(!/^[\\w-]+$/.test(String(op.target))) return;\ndocument.querySelectorAll('[data-view-section=\"'+op.target+'\"]');") === 0, 'messaging: a checked target passes');
+  ok(n('scanMessaging', J, "var sel = '[data-view-section=\"'+op.target+'\"]';\ndocument.querySelectorAll(sel);") === 1, 'messaging: an unchecked target built into a selector variable first fails');
+  ok(n('scanMessaging', J, "var sel = op.target_type==='section' ? '[data-view-section=\"'+op.target+'\"]' : '[data-view-row=\"'+op.target+'\"]';") === 1, 'messaging: the two-way selector variable without the check fails');
+  ok(n('scanMessaging', J, "if(!op || !/^[\\w-]+$/.test(String(op.target))) return;\nvar sel = '[data-view-section=\"'+op.target+'\"]';\ndocument.querySelectorAll(sel);") === 0, 'messaging: a checked target in a selector variable passes');
 
   // copy
   ok(n('scanCopy', F, page(ENV, '<p>Tracked as TD-123.</p>')) === 1, "copy: the visible text 'TD-123' fails");
