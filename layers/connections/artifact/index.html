@@ -58,6 +58,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-text-tars.js?v=20261212e"></script>
@@ -664,7 +665,7 @@
     });
   }
   window.addEventListener('message', function(e){
-    if(e && e.origin && e.origin !== location.origin) return;
+    if (!e || e.origin !== location.origin || e.source !== window.parent) return;
     var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
   });
   try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}

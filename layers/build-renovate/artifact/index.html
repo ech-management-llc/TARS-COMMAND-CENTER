@@ -174,6 +174,7 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Every cost links to the paying company. Permits gate the work — see <button class="xref" type="button" onclick="flOpen('compliance')" title="Open Compliance, Inspections &amp; Permits">Compliance, Inspections &amp; Permits</button>.</div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script src="../../../shared/fl-auth.js?v=20261212e"></script>
 <script src="../../../shared/fl-api.js?v=20261212e"></script>
 <script src="../../../shared/fl-api-reno.js?v=20261212e"></script>
@@ -184,7 +185,7 @@
   // chooses a provider. Off = nothing is fetched or drawn, and the tile says "not connected".
   var RENO_SWITCHES = { design_renders: false, material_feed: false };
 
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   function esc2(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 
   // the FIRST real data carry in the funnel: estimates write to the shared reno-estimate record —
@@ -196,7 +197,7 @@
   // TD-264: the browser copy is this person's — FLState keys it by account; the plain read is the no-FLState fallback only
   function lsEstimates(){
     if(window.FLState && FLState.local) return FLState.local('fl_reno_estimate_v1');
-    try{ return JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(e){ return null; }
+    try{ return JSON.parse(localStorage.getItem('fl_reno_estimate_v1')); }catch(e){ return null; } /* TD-264 fallback: no FLState on the page */
   }
   function fieldVal(id){ var el=document.getElementById(id); return el&&el.value?String(el.value).trim():''; }
   // One estimate per property: the id comes from the property the person typed, so sending a
@@ -227,7 +228,7 @@
       ov.estimates.forEach(function(e){ e.active = e.id===entry.id; }); // last sent = the analyzer's active input
       var live = !!(window.FLState && window.flApi && flApi.authed && flApi.authed());
       if(window.FLState){ FLState.save('reno_estimates','fl_reno_estimate_v1', ov); }
-      else{ try{ localStorage.setItem('fl_reno_estimate_v1', JSON.stringify(ov)); }catch(e){} }
+      else{ try{ localStorage.setItem('fl_reno_estimate_v1', JSON.stringify(ov)); }catch(e){} } /* TD-264 fallback: no FLState on the page */
       document.querySelectorAll('[data-est-note]').forEach(function(n){
         n.innerHTML = live
           ? '✓ estimate saved to your account — Deal Analyzer, Reserves &amp; Sell/Exit all read it'
