@@ -77,17 +77,17 @@
       <!-- TD-252: the same form re-opens an existing property; this line says which one -->
       <div class="pf-editnote" id="pf-editnote" style="display:none"></div>
       <div class="pf-grid">
-        <div class="pf-field full"><span class="pf-lab">Address *</span><input class="pf-in" id="pf_address" placeholder="required"></div>
-        <div class="pf-field"><span class="pf-lab">Owning company <span id="pf_entity_note" style="display:none;font-weight:400">— changing it moves the property</span></span><select class="pf-in" id="pf_entity"><option value="">— unassigned —</option></select></div>
-        <div class="pf-field"><span class="pf-lab">Status</span><select class="pf-in" id="pf_status"><option value="">—</option><option value="occupied">occupied</option><option value="vacant">vacant</option><option value="rehab">rehab</option><option value="listed">listed</option></select></div>
-        <div class="pf-field"><span class="pf-lab">Doors</span><input class="pf-in" id="pf_units" inputmode="numeric" placeholder="blank = not known yet"></div>
-        <div class="pf-field"><span class="pf-lab">Market value ($)</span><input class="pf-in" id="pf_value" inputmode="decimal" placeholder="blank = not known yet"></div>
-        <div class="pf-field"><span class="pf-lab">Purchase price ($)</span><input class="pf-in" id="pf_price" inputmode="decimal" placeholder="blank = not known yet"></div>
-        <div class="pf-field"><span class="pf-lab">Purchase date</span><input class="pf-in" id="pf_pdate" type="date"></div>
-        <div class="pf-field"><span class="pf-lab">Beds</span><input class="pf-in" id="pf_beds" inputmode="decimal" placeholder=""></div>
-        <div class="pf-field"><span class="pf-lab">Baths</span><input class="pf-in" id="pf_baths" inputmode="decimal" placeholder=""></div>
-        <div class="pf-field"><span class="pf-lab">Sqft</span><input class="pf-in" id="pf_sqft" inputmode="numeric" placeholder=""></div>
-        <div class="pf-field full"><span class="pf-lab">Notes</span><textarea class="pf-in" id="pf_notes" placeholder="anything worth remembering about this property"></textarea></div>
+        <div class="pf-field full"><span class="pf-lab">Address *</span><input aria-label="Address" class="pf-in" id="pf_address" placeholder="required"></div>
+        <div class="pf-field"><span class="pf-lab">Owning company <span id="pf_entity_note" style="display:none;font-weight:400">— changing it moves the property</span></span><select aria-label="Owning company" class="pf-in" id="pf_entity"><option value="">— unassigned —</option></select></div>
+        <div class="pf-field"><span class="pf-lab">Status</span><select aria-label="Status" class="pf-in" id="pf_status"><option value="">—</option><option value="occupied">occupied</option><option value="vacant">vacant</option><option value="rehab">rehab</option><option value="listed">listed</option></select></div>
+        <div class="pf-field"><span class="pf-lab">Doors</span><input aria-label="Doors" class="pf-in" id="pf_units" inputmode="numeric" placeholder="blank = not known yet"></div>
+        <div class="pf-field"><span class="pf-lab">Market value ($)</span><input aria-label="Market value ($)" class="pf-in" id="pf_value" inputmode="decimal" placeholder="blank = not known yet"></div>
+        <div class="pf-field"><span class="pf-lab">Purchase price ($)</span><input aria-label="Purchase price ($)" class="pf-in" id="pf_price" inputmode="decimal" placeholder="blank = not known yet"></div>
+        <div class="pf-field"><span class="pf-lab">Purchase date</span><input aria-label="Purchase date" class="pf-in" id="pf_pdate" type="date"></div>
+        <div class="pf-field"><span class="pf-lab">Beds</span><input aria-label="Beds" class="pf-in" id="pf_beds" inputmode="decimal" placeholder=""></div>
+        <div class="pf-field"><span class="pf-lab">Baths</span><input aria-label="Baths" class="pf-in" id="pf_baths" inputmode="decimal" placeholder=""></div>
+        <div class="pf-field"><span class="pf-lab">Sqft</span><input aria-label="Sqft" class="pf-in" id="pf_sqft" inputmode="numeric" placeholder=""></div>
+        <div class="pf-field full"><span class="pf-lab">Notes</span><textarea aria-label="Notes" class="pf-in" id="pf_notes" placeholder="anything worth remembering about this property"></textarea></div>
       </div>
       <button type="button" class="pf-save" id="pf-savebtn">Save property</button><button type="button" class="pf-cancel" id="pf-cancelbtn" style="display:none">Cancel</button>
       <div class="pf-msg" id="pf-msg"></div>

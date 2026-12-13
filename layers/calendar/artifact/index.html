@@ -128,11 +128,11 @@
     <div class="card cal-form">
       <div class="section-label">ADD A DEADLINE</div>
       <div class="cal-grid">
-        <div class="cal-field full"><span class="cal-lab">Item *</span><input class="cal-in" id="cal_item" placeholder="e.g. Rivergate Holdings annual report"></div>
-        <div class="cal-field"><span class="cal-lab">Due date *</span><input class="cal-in" id="cal_due" type="date"></div>
-        <div class="cal-field"><span class="cal-lab">Type</span><select class="cal-in" id="cal_type"><option value="">—</option><option value="filing">filing</option><option value="loan">loan</option><option value="insurance">insurance</option><option value="lease">lease</option><option value="tax">tax</option><option value="other">other</option></select></div>
-        <div class="cal-field"><span class="cal-lab">Owning entity</span><select class="cal-in" id="cal_entity"><option value="">— not entity-specific —</option></select></div>
-        <div class="cal-field"><span class="cal-lab">Property</span><select class="cal-in" id="cal_property"><option value="">— none —</option></select></div>
+        <div class="cal-field full"><span class="cal-lab">Item *</span><input aria-label="Item" class="cal-in" id="cal_item" placeholder="e.g. Rivergate Holdings annual report"></div>
+        <div class="cal-field"><span class="cal-lab">Due date *</span><input aria-label="Due date" class="cal-in" id="cal_due" type="date"></div>
+        <div class="cal-field"><span class="cal-lab">Type</span><select aria-label="Type" class="cal-in" id="cal_type"><option value="">—</option><option value="filing">filing</option><option value="loan">loan</option><option value="insurance">insurance</option><option value="lease">lease</option><option value="tax">tax</option><option value="other">other</option></select></div>
+        <div class="cal-field"><span class="cal-lab">Owning entity</span><select aria-label="Owning entity" class="cal-in" id="cal_entity"><option value="">— not entity-specific —</option></select></div>
+        <div class="cal-field"><span class="cal-lab">Property</span><select aria-label="Property" class="cal-in" id="cal_property"><option value="">— none —</option></select></div>
       </div>
       <label class="cal-chk"><input type="checkbox" id="cal_hard"> Hard deadline (must-not-miss)</label>
       <button type="button" class="cal-save" id="cal-savebtn">Save deadline</button>
@@ -143,12 +143,12 @@
       <div class="section-label">ADD AN APPOINTMENT</div>
       <div class="small muted">It goes to WAITING FOR YOUR OK first. Approve it there and it is on the calendar.</div>
       <div class="cal-grid">
-        <div class="cal-field full"><span class="cal-lab">What *</span><input class="cal-in" id="ap_title" placeholder="e.g. Walk-through with the inspector"></div>
-        <div class="cal-field"><span class="cal-lab">Day *</span><input class="cal-in" id="ap_date" type="date"></div>
-        <div class="cal-field"><span class="cal-lab">Where</span><input class="cal-in" id="ap_location" placeholder="Address or place"></div>
-        <div class="cal-field"><span class="cal-lab">Starts *</span><input class="cal-in" id="ap_start" type="time"></div>
-        <div class="cal-field"><span class="cal-lab">Ends *</span><input class="cal-in" id="ap_end" type="time"></div>
-        <div class="cal-field full"><span class="cal-lab">Notes</span><textarea class="cal-in" id="ap_notes" rows="2"></textarea></div>
+        <div class="cal-field full"><span class="cal-lab">What *</span><input aria-label="What" class="cal-in" id="ap_title" placeholder="e.g. Walk-through with the inspector"></div>
+        <div class="cal-field"><span class="cal-lab">Day *</span><input aria-label="Day" class="cal-in" id="ap_date" type="date"></div>
+        <div class="cal-field"><span class="cal-lab">Where</span><input aria-label="Where" class="cal-in" id="ap_location" placeholder="Address or place"></div>
+        <div class="cal-field"><span class="cal-lab">Starts *</span><input aria-label="Starts" class="cal-in" id="ap_start" type="time"></div>
+        <div class="cal-field"><span class="cal-lab">Ends *</span><input aria-label="Ends" class="cal-in" id="ap_end" type="time"></div>
+        <div class="cal-field full"><span class="cal-lab">Notes</span><textarea aria-label="Notes" class="cal-in" id="ap_notes" rows="2"></textarea></div>
       </div>
       <button type="button" class="cal-save" id="ap-savebtn">Send for approval</button>
       <div class="cal-msg" id="ap-msg"></div>

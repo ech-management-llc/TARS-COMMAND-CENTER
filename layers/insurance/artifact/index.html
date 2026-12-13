@@ -43,7 +43,7 @@
 
     <div class="card">
       <div class="section-label">POLICIES</div>
-      <div class="in-filter"><span class="in-lab" style="margin:0">Show</span><select class="in-in" id="in_filter" style="max-width:320px"><option value="">All properties</option></select></div>
+      <div class="in-filter"><span class="in-lab" style="margin:0">Show</span><select aria-label="Show" class="in-in" id="in_filter" style="max-width:320px"><option value="">All properties</option></select></div>
       <div id="in-loading" class="small muted" style="padding:6px 2px">Loading…</div>
       <table><thead><tr><th>CARRIER</th><th>COVERAGE</th><th>PROPERTY</th><th>PREMIUM</th><th>RENEWS</th><th></th></tr></thead>
         <tbody id="in-rows"></tbody>
@@ -54,17 +54,17 @@
     <div class="card in-form">
       <div class="section-label" id="in-formtitle">ADD A POLICY</div>
       <div class="in-grid">
-        <div class="in-field"><span class="in-lab">Carrier *</span><input class="in-in" id="in_carrier" placeholder="e.g. Rivergate Mutual"></div>
-        <div class="in-field"><span class="in-lab">Policy number</span><input class="in-in" id="in_policy" placeholder="optional"></div>
-        <div class="in-field"><span class="in-lab">Coverage type</span><input class="in-in" id="in_coverage" placeholder="property / liability / umbrella / flood"></div>
-        <div class="in-field"><span class="in-lab">Premium ($ per year)</span><input class="in-in" id="in_premium" inputmode="decimal" placeholder="0 = none · blank = not known"></div>
-        <div class="in-field"><span class="in-lab">Renewal date</span><input class="in-in" id="in_renewal" type="date"></div>
-        <div class="in-field"><span class="in-lab">Owning company</span><select class="in-in" id="in_entity"><option value="">— not company-specific —</option></select></div>
-        <div class="in-field"><span class="in-lab">Covered property</span><select class="in-in" id="in_property"><option value="">— none —</option></select></div>
-        <div class="in-field"><span class="in-lab">Agent (optional)</span><input class="in-in" id="in_agent" placeholder="name / contact"></div>
-        <div class="in-field"><span class="in-lab">Coverage limits (optional)</span><input class="in-in" id="in_limits" placeholder="e.g. dwelling $185K · liability $300K"></div>
-        <div class="in-field"><span class="in-lab">Deductible ($, optional)</span><input class="in-in" id="in_deductible" inputmode="decimal" placeholder="e.g. 2500"></div>
-        <div class="in-field full"><span class="in-lab">Notes</span><textarea class="in-in" id="in_notes" rows="2" placeholder="optional: exclusions, wind/hail deductible, anything to remember"></textarea></div>
+        <div class="in-field"><span class="in-lab">Carrier *</span><input aria-label="Carrier" class="in-in" id="in_carrier" placeholder="e.g. Rivergate Mutual"></div>
+        <div class="in-field"><span class="in-lab">Policy number</span><input aria-label="Policy number" class="in-in" id="in_policy" placeholder="optional"></div>
+        <div class="in-field"><span class="in-lab">Coverage type</span><input aria-label="Coverage type" class="in-in" id="in_coverage" placeholder="property / liability / umbrella / flood"></div>
+        <div class="in-field"><span class="in-lab">Premium ($ per year)</span><input aria-label="Premium ($ per year)" class="in-in" id="in_premium" inputmode="decimal" placeholder="0 = none · blank = not known"></div>
+        <div class="in-field"><span class="in-lab">Renewal date</span><input aria-label="Renewal date" class="in-in" id="in_renewal" type="date"></div>
+        <div class="in-field"><span class="in-lab">Owning company</span><select aria-label="Owning company" class="in-in" id="in_entity"><option value="">— not company-specific —</option></select></div>
+        <div class="in-field"><span class="in-lab">Covered property</span><select aria-label="Covered property" class="in-in" id="in_property"><option value="">— none —</option></select></div>
+        <div class="in-field"><span class="in-lab">Agent (optional)</span><input aria-label="Agent (optional)" class="in-in" id="in_agent" placeholder="name / contact"></div>
+        <div class="in-field"><span class="in-lab">Coverage limits (optional)</span><input aria-label="Coverage limits (optional)" class="in-in" id="in_limits" placeholder="e.g. dwelling $185K · liability $300K"></div>
+        <div class="in-field"><span class="in-lab">Deductible ($, optional)</span><input aria-label="Deductible ($, optional)" class="in-in" id="in_deductible" inputmode="decimal" placeholder="e.g. 2500"></div>
+        <div class="in-field full"><span class="in-lab">Notes</span><textarea aria-label="Notes" class="in-in" id="in_notes" rows="2" placeholder="optional: exclusions, wind/hail deductible, anything to remember"></textarea></div>
       </div>
       <button type="button" class="in-save" id="in-savebtn">Save policy</button><button type="button" class="in-ghost" id="in-cancel" style="display:none">Cancel edit</button>
       <div class="in-msg" id="in-msg"></div>
