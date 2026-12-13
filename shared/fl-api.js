@@ -575,12 +575,16 @@
   // (403 bad code · 409 email exists · 429 slow down · 503 not enabled). On ok, the caller signs
   // in through flAuth.signIn (the normal JWT path — this never mints a token itself).
   window.flSignup = {
-    create: async function (email, password, accessCode) {
+    // W6-04: companyName is optional; company_name is sent only when it is a non-empty string, so
+    // three-argument callers send exactly what they sent before.
+    create: async function (email, password, accessCode, companyName) {
       try {
+        var payload = { email: email, password: password, access_code: accessCode };
+        if (typeof companyName === 'string' && companyName.trim() !== '') payload.company_name = companyName.trim();
         var res = await fetch(BASE + '/api/signup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: email, password: password, access_code: accessCode }),
+          body: JSON.stringify(payload),
         });
         var body = await res.json().catch(function () { return null; });
         return { ok: res.ok, status: res.status, body: body };

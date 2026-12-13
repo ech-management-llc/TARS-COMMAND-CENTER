@@ -53,6 +53,11 @@
   var SUPA = window.FL_SUPABASE || { url:'https://vnsbmzbnvszgsibttkot.supabase.co',
                anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL' };
 
+  // config/env.js's '?env=<copy>' on a developer address off production, else '' (so an emailed link opened in a
+  // new tab lands on the copy that sent it). Only that exact shape is accepted.
+  var ENV_SUFFIX = (window.FL_ENV && typeof window.FL_ENV.redirectSuffix === 'string' &&
+                    /^\?env=[a-z]+$/.test(window.FL_ENV.redirectSuffix)) ? window.FL_ENV.redirectSuffix : '';
+
   function $(id){ return document.getElementById(id); }
   function parseHash(){
     var out = {}, h = (location.hash || '').replace(/^#/, '');
@@ -95,7 +100,7 @@
       if(em.indexOf('@') < 1){ setMsg('err', 'Enter your email address.'); return; }
       go.disabled = true; setMsg('', 'Sending…');
       fetch(SUPA.url + '/auth/v1/recover?redirect_to=' +
-            encodeURIComponent(location.origin + '/reset-password/'), {
+            encodeURIComponent(location.origin + '/reset-password/' + ENV_SUFFIX), {
         method:'POST',
         headers:{ 'apikey':SUPA.anon, 'Content-Type':'application/json' },
         body: JSON.stringify({ email: em })

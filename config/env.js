@@ -17,7 +17,10 @@
    back to the production values.
 
    It sets window.FL_SUPABASE {url, anon}, window.FL_API_BASE, window.FL_AGENT_BASE and window.FL_ENV
-   {name, configured, apiBase, agentBase, supabaseUrl, boardHost}. When the chosen copy differs from
+   {name, configured, apiBase, agentBase, supabaseUrl, boardHost, redirectSuffix}. redirectSuffix is
+   '?env=<copy>' on a developer address off production and '' everywhere else (always '' on a production
+   host): pages append it to the redirect_to of an emailed link (password reset, magic link), so a link
+   opened in a fresh tab (empty sessionStorage) lands on the same copy that sent it, not production. When the chosen copy differs from
    the last one this browser used (localStorage 'fl_env_last'), the sign-in keys are removed so a
    token from one copy is never sent to another. On a developer address two tabs can be on two
    copies at once while sharing one localStorage, so there every later read of a sign-in key also
@@ -26,6 +29,12 @@
    keys. A tab whose copy is no longer the current one shows a notice (#fl-env-stale) asking for a
    reload. Off production a small,
    non-interactive notice (#fl-env-banner, role=status) says which copy this is.
+
+   Which pages follow it today: ONLY account/, onboarding/ and reset-password/ load this file. The main
+   board (index.html, with its inline production config) and the layer pages (every layers/<id>/artifact/ page, which
+   fall back to production through shared/fl-auth.js and shared/fl-api.js) ignore ?env= and still talk
+   to PRODUCTION until W6-09 (index.html) and W6-08 (layer pages) add this file to them. Do not sign in
+   on the main board with ?env=staging before then.
 
    Load it as the FIRST script on a page, before shared/fl-auth.js, with no ?v= (config/ is
    network-first in sw.js). Plain ES5, no network calls, no secrets: the publishable (anon) key is
@@ -129,6 +138,8 @@
   var apiBase = configured ? cfg.apiBase : NOT_CONFIGURED;
   var agentBase = configured ? cfg.agentBase : NOT_CONFIGURED;
   if (!configured) warn('the ' + name + ' copy is not set up yet; every address points at ' + NOT_CONFIGURED);
+  // Carried on emailed-link redirects so the copy survives a new tab. Never on a production host.
+  var redirectSuffix = (isDevHost(hostname) && name !== 'production') ? '?env=' + name : '';
 
   window.FL_SUPABASE = { url: supabaseUrl, anon: anon };
   window.FL_API_BASE = apiBase;
@@ -139,7 +150,8 @@
     apiBase: apiBase,
     agentBase: agentBase,
     supabaseUrl: supabaseUrl,
-    boardHost: name === 'production' ? PROD_BOARD_HOST : host
+    boardHost: name === 'production' ? PROD_BOARD_HOST : host,
+    redirectSuffix: redirectSuffix
   };
 
   // The sign-in keys: the five fl-auth.js writes, plus any supabase-js session blob

@@ -113,7 +113,7 @@ section('1. production hosts are always production');
   const r = load({ hostname: h });
   ok(isProduction(r), h + ': exactly the production table');
   eq(r.env, { name: 'production', configured: true, apiBase: PROD.api, agentBase: PROD.agent, supabaseUrl: PROD.url,
-    boardHost: 'tcc.echmanagement.services' }, h + ': FL_ENV');
+    boardHost: 'tcc.echmanagement.services', redirectSuffix: '' }, h + ': FL_ENV');
   eq(Object.keys(r.win.FL_SUPABASE).sort(), ['anon', 'url'], h + ': FL_SUPABASE carries {url, anon}');
   const s = store();
   const r2 = load({ hostname: h, search: '?env=staging', session: s });
@@ -179,7 +179,8 @@ section('3. developer hosts');
   if (FILLED) {
     const f = load({ hostname: 'localhost', port: 3000, search: '?env=staging', src: FILLED });
     eq(f.env, { name: 'staging', configured: true, apiBase: 'https://foundation-layer-staging.fly.dev',
-      agentBase: 'https://fl-agent-staging.fly.dev', supabaseUrl: FAKE_STAGING_URL, boardHost: 'localhost:3000' },
+      agentBase: 'https://fl-agent-staging.fly.dev', supabaseUrl: FAKE_STAGING_URL, boardHost: 'localhost:3000',
+      redirectSuffix: '?env=staging' },
       'set up: the staging table');
     eq(f.win.FL_SUPABASE, { url: FAKE_STAGING_URL, anon: FAKE_STAGING_ANON }, 'set up: FL_SUPABASE is the staging project');
     eq([f.win.FL_API_BASE, f.win.FL_AGENT_BASE], ['https://foundation-layer-staging.fly.dev', 'https://fl-agent-staging.fly.dev'],
