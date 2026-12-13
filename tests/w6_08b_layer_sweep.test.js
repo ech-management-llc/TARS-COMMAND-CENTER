@@ -25,6 +25,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const R = require('./w6_08_sweep_rules');
 const P = require('./w6_08_page_harness');
 const { createDocument } = require('./mini_dom');
+const H = require('./_html_scan');
 
 let passed = 0, failed = 0;
 function ok(c, m) { if (c) passed++; else { failed++; console.log('  FAIL: ' + m); } }
@@ -38,6 +39,15 @@ function viewMsg(origin, win, target) {
 function sectionShown(doc, name) {
   const el = doc.querySelector('[data-view-section="' + name + '"]');
   return !!el && String(el.style.display).trim() !== 'none';
+}
+// the row's note (the bold words after its purpose), as text
+function rowNote(doc, name) {
+  const rows = doc.querySelectorAll('.sr-row');
+  for (let i = 0; i < rows.length; i++) {
+    const nm = rows[i].querySelector('.sr-nm'), b = rows[i].querySelector('.sr-for b');
+    if (nm && nm.textContent.indexOf(name) >= 0) return b ? b.textContent : '';
+  }
+  return null;
 }
 function rowText(doc, name) {
   const rows = doc.querySelectorAll('.sr-row');
@@ -69,13 +79,15 @@ function rowText(doc, name) {
     };
     const st = P.runPage('layers/system-requirements/artifact/index.html', { hostname: STAGING_BOARD, env: { name: 'staging', boardHost: STAGING_BOARD }, routes });
     await st.settle(30);
-    const row = rowText(st.doc, 'Domain and web addresses') || '';
+    const row = rowNote(st.doc, 'Domain and web addresses') || '';
     ok(st.errors.length === 0, 'System Requirements runs: ' + st.errors.join('; '));
-    ok(row.indexOf('this page loaded from ' + STAGING_BOARD) >= 0, 'on a staging board the live row names the staging address: ' + row);
-    ok(row.indexOf(LIVE_BOARD) < 0, 'and never the live board\'s address');
+    const hostsIn = (t) => H.hostTokens(t);   // host names compared whole, never by substring
+    ok(/this page loaded from/.test(row) && hostsIn(row).includes(STAGING_BOARD), 'on a staging board the live row names the staging address: ' + row);
+    ok(!hostsIn(row).includes(LIVE_BOARD), 'and never the live board\'s address');
     const live = P.runPage('layers/system-requirements/artifact/index.html', { hostname: LIVE_BOARD, routes });
     await live.settle(30);
-    ok((rowText(live.doc, 'Domain and web addresses') || '').indexOf('this page loaded from ' + LIVE_BOARD) >= 0, 'with no FL_ENV the live board is the default');
+    const liveRow = rowNote(live.doc, 'Domain and web addresses') || '';
+    ok(/this page loaded from/.test(liveRow) && hostsIn(liveRow).includes(LIVE_BOARD), 'with no FL_ENV the live board is the default');
     const other = P.runPage('layers/system-requirements/artifact/index.html', { hostname: STAGING_BOARD, routes });
     await other.settle(30);
     ok(/can't check this from here/.test(rowText(other.doc, 'Domain and web addresses') || ''), 'a page that is not the board config/env.js names is not called live');
@@ -99,7 +111,7 @@ function rowText(doc, name) {
       vm.runInContext(API_SRC, win, { filename: 'shared/fl-api.js' });
       return win;
     }
-    const prodHost = (u) => { try { const h = new URL(u).hostname; return h === 'api.foundationlayerhq.com' || h.endsWith('.foundationlayerhq.com'); } catch (e) { return false; } };
+    const prodHost = (u) => { try { return H.hostIsOrUnder(new URL(u).hostname, 'foundationlayerhq.com'); } catch (e) { return false; } };
     if (FILLED) {
       const w = boot(FILLED);
       ok(w.FL_ENV.name === 'staging' && w.flApi.base === 'https://foundation-layer-staging.fly.dev', 'env.js then fl-api.js: flApi talks to the staging API (' + w.flApi.base + ')');
