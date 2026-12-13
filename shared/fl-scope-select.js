@@ -67,6 +67,21 @@
     }
     return out;
   }
+  // The tester's "Report an issue" button and card (#fl-report-btn, #fl-report-modal, mounted by fl-auth.js when a tile
+  // page is the top window) and anything marked data-fl-dialog-keep are never made inert, the same as fl-dialog.js:
+  // Tab also reaches the button while it shows, and while the report card is open it owns Tab and Escape.
+  function dlgKept(n){ return !!n && n.nodeType===1 && (n.id==='fl-report-btn' || n.id==='fl-report-modal' || n.hasAttribute('data-fl-dialog-keep')); }
+  function dlgReportOpen(){ var m=document.getElementById('fl-report-modal'); return !!(m && m.classList && m.classList.contains('open')); }
+  function dlgKeptShowing(){
+    var out=[], kids=document.body.children;
+    for(var i=0;i<kids.length;i++){ var n=kids[i];
+      if(!dlgKept(n) || (n.id==='fl-report-modal' && !dlgReportOpen())) continue;
+      if(n.hasAttribute('hidden') || n.hasAttribute('inert') || (n.style && n.style.display==='none')) continue;
+      out.push(n); }
+    return out;
+  }
+  function dlgTabList(){ var list=dlgFocusables(document.getElementById('flsc-card')); if(!list.length) return list; dlgKeptShowing().forEach(function(k){ list=list.concat(k.id==='fl-report-btn' ? [k] : dlgFocusables(k)); }); return list; }
+  function dlgInside(a){ if(!a) return false; if(modalEl.contains(a)) return true; var ks=dlgKeptShowing(); for(var i=0;i<ks.length;i++) if(ks[i]===a || ks[i].contains(a)) return true; return false; }
   function dlgOpen(){
     var card=document.getElementById('flsc-card');
     modalEl.setAttribute('role','dialog'); modalEl.setAttribute('aria-modal','true'); modalEl.setAttribute('aria-labelledby','flsc-title');
@@ -74,7 +89,7 @@
     if(!again){
       dlg.open=true; dlg.ret=document.activeElement; dlg.covered=[];
       var kids=document.body.children;
-      for(var i=0;i<kids.length;i++){ var n=kids[i]; if(n===modalEl || n.tagName==='SCRIPT' || n.hasAttribute('inert')) continue; n.setAttribute('inert',''); dlg.covered.push(n); }
+      for(var i=0;i<kids.length;i++){ var n=kids[i]; if(n===modalEl || n.tagName==='SCRIPT' || n.hasAttribute('inert') || dlgKept(n)) continue; n.setAttribute('inert',''); dlg.covered.push(n); }
     }
     var t=null, L=dlg.last;
     if(again && L){ card.querySelectorAll('[data-flsc]').forEach(function(el){ if(!t && el.getAttribute('data-flsc')===L.a && (L.id===null || el.getAttribute('data-id')===L.id) && (L.qpi===null || el.getAttribute('data-qpi')===L.qpi)) t=el; }); }
@@ -102,6 +117,7 @@
       if(b) dlg.last=dlgKey(b);
     }, true);   // capture: before the row's own handler repaints
     document.addEventListener('keydown', function(e){
+      if(dlg.open && dlgReportOpen()) return;   // the report card is open over the chooser: it owns both keys
       if(e.key==='Escape'){ closeModal(); return; }
       if(!dlg.open) return;
       var a=document.activeElement;
@@ -109,8 +125,10 @@
         e.preventDefault(); a.click(); return;
       }
       if(e.key!=='Tab') return;
-      var list=dlgFocusables(document.getElementById('flsc-card')); if(!list.length) return;
-      var first=list[0], last=list[list.length-1], inside=a && modalEl.contains(a);
+      var list=dlgTabList(); if(!list.length) return;
+      var first=list[0], last=list[list.length-1], inside=dlgInside(a);
+      var at=inside ? list.indexOf(a) : -1;   // with a kept control showing, step through the joined list (it is not in DOM order)
+      if(at>=0 && dlgKeptShowing().length){ e.preventDefault(); list[(at+(e.shiftKey ? list.length-1 : 1))%list.length].focus(); return; }
       if(e.shiftKey){ if(!inside || a===first){ e.preventDefault(); last.focus(); } }
       else if(!inside || a===last){ e.preventDefault(); first.focus(); }
     });

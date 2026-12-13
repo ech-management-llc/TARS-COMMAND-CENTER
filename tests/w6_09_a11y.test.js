@@ -721,6 +721,63 @@ function drillLayer(b) {
     key(sdoc, 'Escape');
     ok(!sm.classList.contains('on') && !inert(sdoc.getElementById('page')), 'Esc closes the chooser and lifts the inert');
     ok(sdoc.activeElement === sdoc.querySelector('#host [data-flsc="open"]'), 'focus goes back to the (redrawn) Choose button');
+
+    // V1-1: a tile page opened as the top window carries fl-auth.js's "Report an issue" button and card. Neither
+    // in-file dialog makes them inert; Tab reaches the button; while the report card is open it owns Tab and Escape.
+    const REPORT = '<button id="fl-report-btn" type="button">Report an issue</button>' +
+      '<div id="fl-report-modal"><textarea id="rb" aria-label="What happened"></textarea><button id="rc" type="button">Cancel</button></div>' +
+      '<div id="keepme" data-fl-dialog-keep>status</div>';
+    {
+      const rdoc = createDocument('<div id="page"><button id="opener" type="button">Settings</button><div id="host"></div></div>' + REPORT);
+      const rwin = { document: rdoc, console, Promise, localStorage: new FakeStorage(),
+        fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(CFG) }),
+        getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: 'rgb(10, 10, 10)' }) };
+      rwin.window = rwin;
+      vm.runInContext(read('shared/fl-tile-settings.js'), vm.createContext(rwin), { filename: 'fl-tile-settings.js' });
+      const rc = rwin.FLSettings.mount({ tileId: 'deal-analyzer', host: '#host', greet: false, employee: { name: 'Scout', avatar: 'S', intro: 'Hi' } });
+      await settle();
+      rdoc.getElementById('opener').focus();
+      rc.openSetup('manual');
+      const rm = rdoc.querySelector('.fls-modal');
+      ok(inert(rdoc.getElementById('page')) && !inert(rdoc.getElementById('fl-report-btn')) && !inert(rdoc.getElementById('fl-report-modal')) && !inert(rdoc.getElementById('keepme')),
+        'V1-1: with tile settings open the page is inert but Report an issue, its card and a data-fl-dialog-keep node are not');
+      const rl = Array.from(rm.querySelectorAll('button, select, input'));
+      rl[rl.length - 1].focus(); key(rdoc, 'Tab');
+      ok(rdoc.activeElement.id === 'fl-report-btn', 'V1-1: Tab from the last settings control reaches Report an issue');
+      key(rdoc, 'Tab');
+      ok(rdoc.activeElement === rl[0], 'V1-1: and Tab from it wraps back into the settings card');
+      rl[0].focus(); key(rdoc, 'Tab', { shiftKey: true });
+      ok(rdoc.activeElement.id === 'fl-report-btn', 'V1-1: Shift+Tab from the first settings control reaches Report an issue');
+      rdoc.getElementById('fl-report-modal').classList.add('open'); rdoc.getElementById('rb').focus();
+      key(rdoc, 'Tab');
+      ok(rdoc.activeElement.id === 'rb', 'V1-1: while the report card is open, Tab is not pulled back into the settings card');
+      key(rdoc, 'Escape');
+      ok(rm.classList.contains('on'), 'V1-1: while the report card is open, Escape leaves the settings card open');
+      rdoc.getElementById('fl-report-modal').classList.remove('open');
+      key(rdoc, 'Escape');
+      ok(!rm.classList.contains('on') && !inert(rdoc.getElementById('page')) && !inert(rdoc.getElementById('fl-report-btn')), 'V1-1: Escape then closes the card and nothing is left inert');
+    }
+    {
+      const rdoc = createDocument('<div id="page"><div id="host"></div></div>' + REPORT);
+      const rwin = { document: rdoc, console, localStorage: new FakeStorage() };
+      rwin.window = rwin;
+      vm.runInContext(read('shared/fl-scope-select.js'), vm.createContext(rwin), { filename: 'fl-scope-select.js' });
+      rwin.FLScope.create({ items: [{ id: 'a', label: 'Rivergate A' }, { id: 'b', label: 'Rivergate B' }], unit: 'property', unitPlural: 'properties', persistKey: 'sc2', host: '#host' });
+      const ro = rdoc.querySelector('#host [data-flsc="open"]');
+      ro.focus(); click(ro);
+      const rm = rdoc.querySelector('.flsc-modal');
+      ok(rm.classList.contains('on') && inert(rdoc.getElementById('page')) && !inert(rdoc.getElementById('fl-report-btn')) && !inert(rdoc.getElementById('fl-report-modal')) && !inert(rdoc.getElementById('keepme')),
+        'V1-1: with the scope chooser open the page is inert but Report an issue, its card and a data-fl-dialog-keep node are not');
+      const list = Array.from(rm.querySelectorAll('button, [tabindex]')).filter((n) => n.getAttribute('tabindex') !== '-1');
+      list[list.length - 1].focus(); key(rdoc, 'Tab');
+      ok(rdoc.activeElement.id === 'fl-report-btn', 'V1-1: Tab from the last chooser control reaches Report an issue');
+      rdoc.getElementById('fl-report-modal').classList.add('open'); rdoc.getElementById('rb').focus();
+      key(rdoc, 'Escape');
+      ok(rm.classList.contains('on'), 'V1-1: while the report card is open, Escape leaves the chooser open');
+      rdoc.getElementById('fl-report-modal').classList.remove('open');
+      key(rdoc, 'Escape');
+      ok(!rm.classList.contains('on') && !inert(rdoc.getElementById('page')), 'V1-1: Escape then closes the chooser and lifts the inert');
+    }
   }
 
   /* ── 11 ── */
