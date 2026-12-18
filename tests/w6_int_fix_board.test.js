@@ -19,7 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { scriptBlocks } = require('./_html_scan');
+const { scriptBlocks, inlineScriptBodies } = require('./_html_scan');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -45,8 +45,8 @@ const FILLED = (function () {
 })();
 
 function inlineScript(html, marker) {
-  const re = /<script>([\s\S]*?)<\/script>/g; let m;
-  while ((m = re.exec(html))) if (m[1].indexOf(marker) >= 0) return m[1];
+  const found = inlineScriptBodies(html).find((b) => b.indexOf(marker) >= 0);
+  if (found !== undefined) return found;
   throw new Error('inline script with ' + marker + ' not found');
 }
 const RESET_SRC = inlineScript(RESET_HTML, 'parseHash');
@@ -172,7 +172,7 @@ async function main() {
     await settle();
     eq(p.calls.length, 1, 'one call to set the password');
     eq(p.calls[0] && p.calls[0].url, FAKE_STAGING_URL + '/auth/v1/user', 'the staging recovery token goes to the staging project');
-    ok(p.calls.every((c) => c.url.indexOf(PROD_SUPA) !== 0), 'nothing is sent to the production project');
+    ok(p.calls.every((c) => new URL(c.url).origin !== PROD_SUPA), 'nothing is sent to the production project');
   } else {
     ok(false, 'section 2 produced the emailed link');
   }

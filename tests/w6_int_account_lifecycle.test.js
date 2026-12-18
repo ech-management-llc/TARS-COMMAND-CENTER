@@ -32,6 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { createDocument, Event } = require('./mini_dom');
+const H = require('./_html_scan');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -52,7 +53,7 @@ async function settle(n) { for (let i = 0; i < (n || 16); i++) await tick(); }
 
 function bodyHtml() {
   const m = /<body>([\s\S]*)<\/body>/.exec(HTML);
-  return m[1].replace(/<script[\s\S]*?<\/script>/g, '');
+  return H.stripScripts(m[1]);
 }
 
 // routes: { 'METHOD /path': {status, body, headers, blob} | 'throw' }. Anything not listed answers 404.
@@ -311,8 +312,7 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
 
   section('5. the page source');
   {
-    const srcs = []; const re = /<script\b([^>]*)>/g; let m;
-    while ((m = re.exec(HTML))) { const s = /src="([^"]*)"/.exec(m[1]); srcs.push(s ? s[1] : null); }
+    const srcs = H.scriptTags(HTML).map((t) => t.src);
     eq(srcs[0], '../config/env.js', 'env.js stays first');
     const api = srcs.findIndex((s) => s && s.split('?')[0] === '../shared/fl-api.js');
     const data = srcs.findIndex((s) => s && s.split('?')[0] === 'account-data.js');

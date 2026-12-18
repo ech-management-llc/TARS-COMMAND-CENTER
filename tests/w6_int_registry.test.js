@@ -10,6 +10,7 @@
       list has no duplicates.
    (CACHE_NAME and the ?v= tokens are the integrator's single stamp at the end of the wave; not pinned here.) */
 const fs = require('fs'), path = require('path'), vm = require('vm');
+const { scriptTags } = require('./_html_scan');
 const P = path.posix;
 
 const ROOT = path.join(__dirname, '..');
@@ -54,10 +55,9 @@ pages.forEach((rel) => {
   ok(HAVE.has('./' + rel), 'sw.js precaches ./' + rel);
   if (!exists(rel)) return;
   const dir = P.dirname(rel);
-  const re = /<script\b[^>]*\bsrc="([^"]+)"/g; let m;
-  const html = read(rel);
-  while ((m = re.exec(html))) {
-    const src = m[1].split(/[?#]/)[0];
+  for (const t of scriptTags(read(rel))) {
+    if (!t.src) continue;
+    const src = t.src.split(/[?#]/)[0];
     if (/^(?:[a-z]+:|\/)/i.test(src)) continue;
     const n = P.normalize(P.join(dir, src));
     if (P.dirname(n) === dir) scripts.add(n);
