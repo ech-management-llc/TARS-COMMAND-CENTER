@@ -367,7 +367,7 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
     const closeText = w.$('acct-close').textContent;
     ok(/Download your data first/.test(closeText) && /switches off every sign-in/.test(closeText) && !/download again/.test(closeText),
        'RC-2: says to download first');
-    ok(/still download your data/.test(closeText) && /while the account is closing/.test(closeText) && /30 days hold/.test(closeText)
+    ok(/still download your data/.test(closeText) && /while the account is closing/.test(closeText) && /until its hold ends 30 days after closing/.test(closeText)
        && /After that date downloading is no longer available/.test(closeText), 'owner ruling: says downloading stays while closing, until the hold date, and not after');
     ok(/two minutes/.test(closeText), 'RB-1: says closing needs a sign-in in the last two minutes');
     // RP-2: the redaction marker is quoted as the file writes it

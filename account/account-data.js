@@ -117,7 +117,8 @@
         'bank. After closing you will see how to do each of those.</p>' +
         '<p id="acct-close-first"><strong>Download your data first</strong> if you can. Closing switches off every ' +
         'sign-in in the account, but as its owner you can still download your data from this page while the ' +
-        'account is closing, until the end of the ' + esc(hold) + ' hold. After that date downloading is no longer ' +
+        'account is closing, until its hold ends ' + esc(hold) + ' after closing. After that date downloading is no ' +
+        'longer ' +
         'available here and support can help with the data.</p>' +
         '<p id="acct-close-fresh">Closing needs a sign-in from the last two minutes. If you signed in earlier, sign ' +
         'out, sign back in, then come straight back here.</p>' +
