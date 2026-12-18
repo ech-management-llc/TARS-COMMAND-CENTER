@@ -42,7 +42,8 @@ _INCLUDE_RE = re.compile(
 # W5-INT (W5-12 follow-up): a drill-in page's OWN script that already carries a ?v= token, in the same folder as
 # the page (`./people.js?v=` on the Employees page, `roadmap.js?v=` on Learn). Only an include that already has a
 # token is stamped: a bare page-own script (navigator.js) stays bare, and the shared/shell includes above keep
-# their own pattern. Read only in layers/*/artifact/*.html.
+# their own pattern. Read only in layers/*/artifact/*.html and account/index.html (W6-INT review RX-5: the Account
+# page's own account.js and account-data.js move with the one stamp instead of being bumped by hand).
 _LOCAL_RE = re.compile(
     r'(?P<pre>src=")(?P<path>(?:\./)?)(?P<name>(?!(?:app|agents)\.js")[\w-]+\.js)(?P<ver>\?v=[\w.\-]+)(?P<post>")'
 )
@@ -51,8 +52,8 @@ _VERSION_RE = re.compile(r"^[\w.\-]+$")
 
 
 def _includers() -> list[Path]:
-    # account/index.html (W3-11) loads ../shared/fl-auth.js; its own account.js?v= is not a shared/shell include
-    # and is bumped by hand.
+    # account/index.html (W3-11) loads ../shared/fl-auth.js; its own account.js?v= and account-data.js?v= are
+    # page-own scripts, stamped through _LOCAL_RE (see _has_local_includes).
     files = [ROOT / "index.html", ROOT / "onboarding" / "index.html", ROOT / "account" / "index.html"]
     # every drill-in page, not only index.html: W5-12's layers/rent-roll/artifact/import.html loads shared scripts too
     files += sorted(ROOT.glob("layers/*/artifact/*.html"))
@@ -67,9 +68,14 @@ def _is_layer_page(f: Path) -> bool:
     return len(parts) == 4 and parts[0] == "layers" and parts[2] == "artifact"
 
 
+def _has_local_includes(f: Path) -> bool:
+    """Pages whose own same-folder ?v= scripts are stamped: every drill-in page, and the Account page."""
+    return _is_layer_page(f) or f.resolve() == (ROOT / "account" / "index.html").resolve()
+
+
 def _local_name(f: Path, name: str) -> str:
     """The key a page-own script is reported under: its path from the root, e.g. layers/employees/artifact/people.js."""
-    return "/".join(f.relative_to(ROOT).parts[:3] + (name,))
+    return "/".join(f.parent.relative_to(ROOT).parts + (name,))
 
 
 def _versions_in_use() -> dict[str, set[str]]:
@@ -80,7 +86,7 @@ def _versions_in_use() -> dict[str, set[str]]:
         for m in _INCLUDE_RE.finditer(txt):
             ver = (m.group("ver") or "").replace("?v=", "") or "(none)"
             seen.setdefault(m.group("name"), set()).add(ver)
-        if _is_layer_page(f):
+        if _has_local_includes(f):
             for m in _LOCAL_RE.finditer(txt):
                 seen.setdefault(_local_name(f, m.group("name")), set()).add(m.group("ver").replace("?v=", ""))
     return seen
@@ -94,7 +100,7 @@ def stamp(version: str) -> int:
             lambda m: f'{m.group("pre")}{m.group("path")}{m.group("name")}?v={version}{m.group("post")}',
             txt,
         )
-        if _is_layer_page(f):
+        if _has_local_includes(f):
             new = _LOCAL_RE.sub(
                 lambda m: f'{m.group("pre")}{m.group("path")}{m.group("name")}?v={version}{m.group("post")}',
                 new,

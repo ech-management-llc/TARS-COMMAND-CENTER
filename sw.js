@@ -103,6 +103,33 @@ const ASSETS = [
   './layers/rent-roll/artifact/import.html',          // W5-12: the rent-export import page
   './layers/deal-finder/artifact/index.html',
   './layers/payroll/artifact/index.html',            // W5-14: Payroll & Checks
+  // W6-INT item 7: every other drill-in config/layers.json opens (tests/w6_int_registry.test.js keeps this complete)
+  './layers/accounts-banking/artifact/index.html',
+  './layers/business-plan/artifact/index.html',
+  './layers/calendar/artifact/index.html',
+  './layers/compliance/artifact/index.html',
+  './layers/connections/artifact/index.html',
+  './layers/entities/artifact/index.html',
+  './layers/feedback/artifact/index.html',
+  './layers/goals-growth/artifact/index.html',
+  './layers/insurance/artifact/index.html',
+  './layers/learn-coach/artifact/index.html',
+  './layers/legal/artifact/index.html',
+  './layers/loans-lenders/artifact/index.html',
+  './layers/market-info/artifact/index.html',
+  './layers/personal-information/artifact/index.html',
+  './layers/portfolio-facts/artifact/index.html',
+  './layers/property-file/artifact/index.html',
+  './layers/recurring/artifact/index.html',
+  './layers/reserves-capex/artifact/index.html',
+  './layers/resources/artifact/index.html',
+  './layers/sell-exit/artifact/index.html',
+  './layers/sign/artifact/index.html',
+  './layers/system-requirements/artifact/index.html',
+  './layers/taxes/artifact/index.html',
+  './layers/tenant-screening/artifact/index.html',
+  './layers/vendors-professionals/artifact/index.html',
+  './layers/watchlist/artifact/index.html',
   // the page scripts those drill-ins load from their own folder (a page is no use offline without them)
   './layers/document-navigator/artifact/navigator.js',
   './layers/maintenance/artifact/wo-logic.js',
@@ -113,7 +140,10 @@ const ASSETS = [
   './layers/deal-finder/artifact/candidates.js',      // W5-13: the listing candidates card
   './layers/payroll/artifact/payroll-api.js',         // W5-14
   './layers/payroll/artifact/payroll-print.js',
-  './layers/payroll/artifact/payroll.js'
+  './layers/payroll/artifact/payroll.js',
+  './layers/learn-coach/artifact/roadmap.js',         // W6-INT item 7
+  './layers/recurring/artifact/recurring-logic.js',
+  './layers/recurring/artifact/recurring-occurrences.js'
 ];
 
 const ANY_VERSION = { ignoreSearch: true };
