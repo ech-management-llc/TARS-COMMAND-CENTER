@@ -146,7 +146,7 @@ jobs:
           mkdir _site
           cp index.html app.js agents.js sw.js styles.css artifact.css manifest.json \
              icon-192.png icon-512.png CNAME .nojekyll .last-deployed _site/
-          cp -r config data layers shared onboarding reset-password _site/
+          cp -r account config data layers shared onboarding reset-password _site/
           printf 'Last deployed: %s\nTriggered by: %s\nReason: %s\n' \
             "$DEPLOYED_AT" "$EVENT_NAME" "$REASON" > _site/.last-deployed
           echo "site files: $(find _site -type f | wc -l)"

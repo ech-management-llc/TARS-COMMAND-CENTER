@@ -410,6 +410,13 @@ drills.forEach((d) => ok(covered(d), 'the registry opens ' + d + ' and _site car
 });
 ok(copied.includes('.last-deployed'), 'the deploy marker is published (the live copy verifies a deploy)');
 ok(copied.includes('CNAME'), 'CNAME is published (the custom domain)');
+// W6 read-back 2026-12-18: account/ (opened by flAuth.openSecurity) was never copied, so the live
+// Account page answered 404. Every top-level folder holding a page (index.html) is published.
+const pageDirs = fs.readdirSync(ROOT, { withFileTypes: true })
+  .filter((e) => e.isDirectory() && !e.name.startsWith('.') && fs.existsSync(path.join(ROOT, e.name, 'index.html')))
+  .map((e) => e.name);
+ok(pageDirs.includes('account'), 'derive-zero: the page-folder scan finds account/');
+pageDirs.forEach((d) => ok(covered(d + '/index.html'), 'the page folder ' + d + '/ is published'));
 
 /* ── 4. scripts/check_registry.js ────────────────────────────────────────────────────────── */
 section('4. check_registry');
