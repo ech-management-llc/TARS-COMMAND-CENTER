@@ -100,11 +100,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261218a"></script>
-<script src="../../../shared/fl-api.js?v=20261218a"></script>
-<script src="../../../shared/fl-api-legal.js?v=20261218a"></script>
-<script src="../../../shared/fl-state.js?v=20261218a"></script>
-<script src="../../../shared/docdrop.js?v=20261218a"></script>
+<script src="../../../shared/fl-auth.js?v=20261218b"></script>
+<script src="../../../shared/fl-api.js?v=20261218b"></script>
+<script src="../../../shared/fl-api-legal.js?v=20261218b"></script>
+<script src="../../../shared/fl-state.js?v=20261218b"></script>
+<script src="../../../shared/docdrop.js?v=20261218b"></script>
 <script>
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
@@ -340,7 +340,7 @@
   window.FLLegalPage = { load: load, state: function(){ return { MATTERS: MATTERS, LEASES: LEASES, EDITING: EDITING, LOAD_ERROR: LOAD_ERROR }; } };
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218b"></script>
 <script>FLSettings.mount({tileId:'legal'});</script>
 </body>
 </html>

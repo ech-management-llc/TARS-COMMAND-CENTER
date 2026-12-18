@@ -31,9 +31,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261218a"></script>
-<script src="../../../shared/fl-api.js?v=20261218a"></script>
-<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-auth.js?v=20261218b"></script>
+<script src="../../../shared/fl-api.js?v=20261218b"></script>
+<script src="../../../shared/fl-state.js?v=20261218b"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
 
@@ -80,7 +80,7 @@
   window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218b"></script>
 <script>FLSettings.mount({tileId:'sell-exit'});</script>
 </body>
 </html>

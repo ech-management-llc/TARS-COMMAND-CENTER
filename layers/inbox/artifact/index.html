@@ -84,9 +84,9 @@
 <!-- shared scripts BEFORE the tile script (TD-264): a fetch callback below can run while a later blocking
      script include is still downloading, and would then read the plain key instead of this person's copy -->
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261218a"></script>
-<script src="../../../shared/fl-api.js?v=20261218a"></script>
-<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-auth.js?v=20261218b"></script>
+<script src="../../../shared/fl-api.js?v=20261218b"></script>
+<script src="../../../shared/fl-state.js?v=20261218b"></script>
 <script>
   // W2-32. What this screen does, all of it real:
   //   · mail     — the connected Gmail inbox, read-only (metadata + snippet); a message's attachments
@@ -935,7 +935,7 @@
   selectText=function(id){ FIL.moving=false; var r=filBaseSelectText(id); filMount(); return r; };
   bootInbox=function(){ return Promise.resolve(filBaseBoot()).then(function(){ return filRefresh(); }); };
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218b"></script>
 <script>FLSettings.mount({tileId:'inbox'});</script>
 <script>bootInbox(); /* AFTER fl-auth/fl-api so the live paths can actually run */</script>
 </body>
