@@ -52,11 +52,13 @@
 <link rel="stylesheet" href="styles.css">
 <style>
   /* Phase 2 — first-run locked board + flashing "Set up with TARS" entry */
-  .grp-locked { opacity:.5; filter:grayscale(1); }
+  /* W6-09: a locked area is clickable (it opens "Set up …"), so its words must stay readable: no opacity (its --mut text
+     read at about 2.5:1 under .5), grayscale and a dashed border say "not on yet" instead */
+  .grp-locked { filter:grayscale(1); border:1px dashed var(--line,#26262c); border-radius:12px; }
   .grp-locked .grp-head { cursor:default; }
   .grp-toggle-locked { display:flex; align-items:center; gap:8px; width:100%; background:transparent; border:none; color:var(--mut,#9aa3b2); padding:10px 4px; font-weight:800; text-align:left; font-family:inherit; }
   .grp-lock { margin-left:auto; font-size:11px; font-weight:700; letter-spacing:.03em; white-space:nowrap; }
-  .art.locked-tile { opacity:.45; filter:grayscale(1); cursor:default; }
+  .art.locked-tile { opacity:.6; filter:grayscale(1); cursor:default; }
   .setup-cta { background:linear-gradient(180deg,var(--purplebg,#1c1830),#14101f); border:1.5px solid var(--purpleln,#5b4b8a); border-radius:14px; padding:16px 18px; margin:12px 0 8px; line-height:1.55; animation:setupPulse 1.7s ease-in-out infinite; }
   .setup-cta-row { display:flex; gap:12px; align-items:flex-start; }
   .setup-cta-row b { color:var(--fg,#fff); }
@@ -120,6 +122,11 @@
 </style>
 </head>
 <body>
+<a class="skip-link" href="#home">Skip to the board</a>
+<!-- W6-09: the board's one polite status line, written only by announce() in app.js (a REFRESH the person pressed,
+     its failure, what you can see has changed). A body child that dialogs never make inert (data-fl-dialog-keep), so
+     what it says while a tile or TARS is open is still read out. -->
+<div id="board-status" class="sr-only" role="status" aria-live="polite" data-fl-dialog-keep></div>
 <div class="wrap">
 
   <!-- Source-of-data ribbon (built from the registry's source tags) -->
@@ -137,7 +144,8 @@
   <!-- (Live · updated · REFRESH moved up into the top ribbon #verbar) -->
 
   <!-- Home — all groups + tiles render here from config/layers.json -->
-  <main id="home" aria-live="polite"></main>
+  <!-- (no aria-live here: the whole board is redrawn on every refresh, which read the board out in full) -->
+  <main id="home" tabindex="-1"></main>
 
   <div class="foot" id="foot"></div>
 </div>
@@ -148,22 +156,25 @@
 <!-- Global TARS chat overlay -->
 <div class="ov" id="gov"><div class="panel" id="gpanel" style="min-height:auto"></div></div>
 
-<!-- Supabase Auth: PUBLIC publishable (anon) key — safe to ship client-side (RLS + JWT verification enforce security). Disable public sign-ups in Supabase for a single-operator install. -->
-<script>window.FL_SUPABASE={url:'https://vnsbmzbnvszgsibttkot.supabase.co',anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL'};window.FL_API_BASE='https://api.foundationlayerhq.com';window.FL_AGENT_BASE='https://fl-agent.fly.dev';</script>
-<script src="shared/fl-auth.js?v=20261212d" defer></script>
-<script src="shared/fl-api.js?v=20261212d" defer></script>
-<script src="shared/fl-access.js?v=20261212d" defer></script>
-<script src="shared/fl-state.js?v=20261212d" defer></script>
-<script src="shared/fl-text-tars.js?v=20261212d" defer></script>
-<script src="agents.js?v=20261212d" defer></script>
-<script src="shared/fl-coach-companion.js?v=20261212d" defer></script>
-<script src="shared/fl-brief-router.js?v=20261212d" defer></script>
-<script src="shared/fl-api-market.js?v=20261212d" defer></script>
-<script src="shared/fl-home-market.js?v=20261212d" defer></script>
-<script src="shared/fl-api-punch.js?v=20261212d" defer></script>
-<script src="shared/fl-api-calendar.js?v=20261212d" defer></script>
-<script src="shared/fl-approvals.js?v=20261212d" defer></script>
-<script src="shared/fl-api-billing.js?v=20261212d" defer></script>
-<script src="app.js?v=20261212d" defer></script>
+<!-- Which copy the board talks to (W6-01 config/env.js): production on a production address, always; a developer address
+     may pick staging or local. A classic script (not defer, no ?v=: config/ is network-first in sw.js), so
+     FL_SUPABASE, FL_API_BASE and FL_AGENT_BASE exist before the deferred scripts below run. -->
+<script src="config/env.js"></script>
+<script src="shared/fl-auth.js?v=20261218a" defer></script>
+<script src="shared/fl-api.js?v=20261218a" defer></script>
+<script src="shared/fl-access.js?v=20261218a" defer></script>
+<script src="shared/fl-state.js?v=20261218a" defer></script>
+<script src="shared/fl-text-tars.js?v=20261218a" defer></script>
+<script src="shared/fl-dialog.js?v=20261218a" defer></script>
+<script src="agents.js?v=20261218a" defer></script>
+<script src="shared/fl-coach-companion.js?v=20261218a" defer></script>
+<script src="shared/fl-brief-router.js?v=20261218a" defer></script>
+<script src="shared/fl-api-market.js?v=20261218a" defer></script>
+<script src="shared/fl-home-market.js?v=20261218a" defer></script>
+<script src="shared/fl-api-punch.js?v=20261218a" defer></script>
+<script src="shared/fl-api-calendar.js?v=20261218a" defer></script>
+<script src="shared/fl-approvals.js?v=20261218a" defer></script>
+<script src="shared/fl-api-billing.js?v=20261218a" defer></script>
+<script src="app.js?v=20261218a" defer></script>
 </body>
 </html>

@@ -83,9 +83,10 @@
 
 <!-- shared scripts BEFORE the tile script (TD-264): a fetch callback below can run while a later blocking
      script include is still downloading, and would then read the plain key instead of this person's copy -->
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
 <script>
   // W2-32. What this screen does, all of it real:
   //   · mail     — the connected Gmail inbox, read-only (metadata + snippet); a message's attachments
@@ -98,7 +99,7 @@
   //                Gmail and Twilio sending are not built on this screen.
   // There is no sample inbox, no scripted walkthrough and no "auto dispatch" switch.
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   // Every cross-tile button carries data-open="<tile id>" (no data in an inline handler).
   document.addEventListener('click', function(e){
     var b=e.target && e.target.closest ? e.target.closest('[data-open]') : null;
@@ -111,12 +112,13 @@
     viewOps=ops||[];
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       if(op.target_type==='section'){
         document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){ el.style.display=(op.type==='remove')?'none':''; });
       }
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
 
   /* ── the API calls this tile makes, all through the shared status-carrying helper (flApi.callX) ── */
   function apiReady(){ return !!(window.flApi && flApi.callX && flApi.authed && flApi.authed()); }
@@ -517,7 +519,7 @@
     if(bannerHtml){ var b=document.getElementById('inbox-banner'); if(b) b.innerHTML=bannerHtml; }
     renderList();
     if(!SEL) showNothingSelected();
-    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }
   // Plain words for a failed mailbox pull (TD-173: a 403 is a clearance refusal, not a reload problem).
   function pullFailText(status){
@@ -933,7 +935,7 @@
   selectText=function(id){ FIL.moving=false; var r=filBaseSelectText(id); filMount(); return r; };
   bootInbox=function(){ return Promise.resolve(filBaseBoot()).then(function(){ return filRefresh(); }); };
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>FLSettings.mount({tileId:'inbox'});</script>
 <script>bootInbox(); /* AFTER fl-auth/fl-api so the live paths can actually run */</script>
 </body>

@@ -77,9 +77,10 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account's recurring items and their calendar dates, read live. Autopay is a label; nothing on this screen pays a bill.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
 <script src="recurring-logic.js"></script>
 <script src="recurring-occurrences.js"></script>
 <script>
@@ -90,7 +91,7 @@
   var OCC_NOT_SET_UP='Marking items done needs a database update that has not been applied yet.';
   function $(id){ return document.getElementById(id); }
   function val(id){ var el=$(id); return el ? String(el.value||'') : ''; }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function opts(list, selected){ return list.map(function(o){ return '<option value="'+esc(o.value)+'"'+(String(o.value)===String(selected)?' selected':'')+'>'+esc(o.label)+'</option>'; }).join(''); }
 
@@ -369,7 +370,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>try{ FLSettings.mount({tileId:'recurring'}); }catch(e){}</script>
 </body>
 </html>

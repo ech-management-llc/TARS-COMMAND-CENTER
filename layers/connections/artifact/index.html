@@ -58,9 +58,10 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-text-tars.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-text-tars.js?v=20261218a"></script>
 <script>
 /* Connections tile (W2-30). One read, GET /api/connections/status (W1-11), draws every section; the only
    writes are the person's own clicks: Google connect/disconnect and adding/removing an allow-listed phone,
@@ -664,7 +665,7 @@
     });
   }
   window.addEventListener('message', function(e){
-    if(e && e.origin && e.origin !== location.origin) return;
+    if (!e || e.origin !== location.origin || e.source !== window.parent) return;
     var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
   });
   try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
@@ -673,7 +674,7 @@
   load();
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>FLSettings.mount({tileId:'connections'});</script>
 </body>
 </html>

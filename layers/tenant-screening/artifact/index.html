@@ -65,14 +65,14 @@
     <div class="card" data-view-section="add">
       <div style="font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.5px">ADD AN APPLICANT</div>
       <div class="ts-grid">
-        <div class="ts-field"><span class="ts-lab">Name</span><input id="ts-f-name" class="ts-in" autocomplete="off"></div>
-        <div class="ts-field"><span class="ts-lab">Property</span><select id="ts-f-property" class="ts-in"></select></div>
-        <div class="ts-field"><span class="ts-lab">Unit (as written on the application)</span><input id="ts-f-unit" class="ts-in" autocomplete="off"></div>
-        <div class="ts-field"><span class="ts-lab">Date applied</span><input id="ts-f-date" class="ts-in" type="date"></div>
-        <div class="ts-field"><span class="ts-lab">Phone</span><input id="ts-f-phone" class="ts-in" autocomplete="off"></div>
-        <div class="ts-field"><span class="ts-lab">Email</span><input id="ts-f-email" class="ts-in" autocomplete="off"></div>
-        <div class="ts-field"><span class="ts-lab">Monthly income</span><input id="ts-f-income" class="ts-in" inputmode="decimal" autocomplete="off"></div>
-        <div class="ts-field full"><span class="ts-lab">Notes</span><input id="ts-f-notes" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Name</span><input aria-label="Name" id="ts-f-name" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Property</span><select aria-label="Property" id="ts-f-property" class="ts-in"></select></div>
+        <div class="ts-field"><span class="ts-lab">Unit (as written on the application)</span><input aria-label="Unit (as written on the application)" id="ts-f-unit" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Date applied</span><input aria-label="Date applied" id="ts-f-date" class="ts-in" type="date"></div>
+        <div class="ts-field"><span class="ts-lab">Phone</span><input aria-label="Phone" id="ts-f-phone" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Email</span><input aria-label="Email" id="ts-f-email" class="ts-in" autocomplete="off"></div>
+        <div class="ts-field"><span class="ts-lab">Monthly income</span><input aria-label="Monthly income" id="ts-f-income" class="ts-in" inputmode="decimal" autocomplete="off"></div>
+        <div class="ts-field full"><span class="ts-lab">Notes</span><input aria-label="Notes" id="ts-f-notes" class="ts-in" autocomplete="off"></div>
       </div>
       <div class="ts-hint">Phone, email, income and notes save only for the owner or someone the owner cleared for renter details. Leave a box blank when it is not known.</div>
       <button type="button" id="ts-add" class="ts-save">Add applicant</button>
@@ -93,8 +93,9 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   document.addEventListener('click', function(e){
     var t = e.target && e.target.closest ? e.target.closest('[data-open-layer]') : null;
     if(t) flOpen(t.getAttribute('data-open-layer'));
@@ -102,6 +103,7 @@
   // In-tile view config from the core: show/hide sections. Never touches data.
   function applyViewCfg(ops){
     (ops||[]).forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       if(op.target_type==='section'){
         document.querySelectorAll('[data-view-section="'+op.target+'"]').forEach(function(el){
           el.style.display = (op.type==='remove') ? 'none' : '';
@@ -110,15 +112,16 @@
     });
   }
   window.addEventListener('message', function(e){
+    if (!e || e.origin !== location.origin || e.source !== window.parent) return;
     var d = e.data||{};
     if(d && d.type==='tcc:viewcfg') applyViewCfg(d.ops);
   });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════
    The Tenant Screening tile, wired to the Foundation Layer API (W2-28).

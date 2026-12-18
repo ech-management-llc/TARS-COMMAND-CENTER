@@ -75,15 +75,15 @@
       <div id="rr-ledger"></div>
       <div id="rr-ledger-form" style="display:none">
         <div class="rr-grid">
-          <div class="rr-field"><span class="rr-lab">What</span><select class="rr-in" id="led_kind">
+          <div class="rr-field"><span class="rr-lab">What</span><select aria-label="What" class="rr-in" id="led_kind">
             <option value="payment">Record a payment</option>
             <option value="charge">Add the rent charge for a month</option>
             <option value="fee">Add another charge or fee</option>
             <option value="credit">Add a credit</option>
           </select></div>
-          <div class="rr-field"><span class="rr-lab">Amount ($) *</span><input class="rr-in" id="led_amount" inputmode="decimal" placeholder="required"></div>
-          <div class="rr-field"><span class="rr-lab">Date *</span><input class="rr-in" id="led_date" type="date"></div>
-          <div class="rr-field"><span class="rr-lab">Note</span><input class="rr-in" id="led_memo" placeholder="for example: check number, late fee"></div>
+          <div class="rr-field"><span class="rr-lab">Amount ($) *</span><input aria-label="Amount ($)" class="rr-in" id="led_amount" inputmode="decimal" placeholder="required"></div>
+          <div class="rr-field"><span class="rr-lab">Date *</span><input aria-label="Date" class="rr-in" id="led_date" type="date"></div>
+          <div class="rr-field"><span class="rr-lab">Note</span><input aria-label="Note" class="rr-in" id="led_memo" placeholder="for example: check number, late fee"></div>
         </div>
         <button type="button" class="rr-save" id="led-save">Save to the books</button>
       </div>
@@ -101,17 +101,17 @@
       <div class="section-label" id="lf-label">ADD A LEASE</div>
       <div class="small muted" id="lf-note">Pick the door and the tenant. A draft lease does not count on the rent roll until you mark it Active.</div>
       <div class="rr-grid">
-        <div class="rr-field"><span class="rr-lab">Door *</span><select class="rr-in" id="lf_unit"></select></div>
-        <div class="rr-field"><span class="rr-lab">Tenant *</span><select class="rr-in" id="lf_occ"></select></div>
-        <div class="rr-field"><span class="rr-lab">Starts *</span><input class="rr-in" id="lf_start" type="date"></div>
-        <div class="rr-field"><span class="rr-lab">Ends (blank = month to month)</span><input class="rr-in" id="lf_end" type="date"></div>
-        <div class="rr-field"><span class="rr-lab">Monthly rent ($) *</span><input class="rr-in" id="lf_rent" inputmode="decimal" placeholder="required"></div>
-        <div class="rr-field"><span class="rr-lab">Rent due day (1–31)</span><input class="rr-in" id="lf_due" inputmode="numeric" placeholder="1"></div>
-        <div class="rr-field"><span class="rr-lab">Deposit ($)</span><input class="rr-in" id="lf_dep" inputmode="decimal" placeholder="blank = not recorded"></div>
-        <div class="rr-field"><span class="rr-lab">Status</span><select class="rr-in" id="lf_status">
+        <div class="rr-field"><span class="rr-lab">Door *</span><select aria-label="Door" class="rr-in" id="lf_unit"></select></div>
+        <div class="rr-field"><span class="rr-lab">Tenant *</span><select aria-label="Tenant" class="rr-in" id="lf_occ"></select></div>
+        <div class="rr-field"><span class="rr-lab">Starts *</span><input aria-label="Starts" class="rr-in" id="lf_start" type="date"></div>
+        <div class="rr-field"><span class="rr-lab">Ends (blank = month to month)</span><input aria-label="Ends (blank = month to month)" class="rr-in" id="lf_end" type="date"></div>
+        <div class="rr-field"><span class="rr-lab">Monthly rent ($) *</span><input aria-label="Monthly rent ($)" class="rr-in" id="lf_rent" inputmode="decimal" placeholder="required"></div>
+        <div class="rr-field"><span class="rr-lab">Rent due day (1–31)</span><input aria-label="Rent due day (1–31)" class="rr-in" id="lf_due" inputmode="numeric" placeholder="1"></div>
+        <div class="rr-field"><span class="rr-lab">Deposit ($)</span><input aria-label="Deposit ($)" class="rr-in" id="lf_dep" inputmode="decimal" placeholder="blank = not recorded"></div>
+        <div class="rr-field"><span class="rr-lab">Status</span><select aria-label="Status" class="rr-in" id="lf_status">
           <option value="active">Active</option><option value="draft">Draft</option><option value="ended">Ended</option><option value="broken">Broken early</option>
         </select></div>
-        <div class="rr-field full"><span class="rr-lab">Notes</span><textarea class="rr-in" id="lf_notes"></textarea></div>
+        <div class="rr-field full"><span class="rr-lab">Notes</span><textarea aria-label="Notes" class="rr-in" id="lf_notes"></textarea></div>
       </div>
       <button type="button" class="rr-save" id="lf-save">Save lease</button><button type="button" class="rr-cancel" id="lf-cancel" style="display:none">Cancel</button>
       <div class="rr-msg" id="lf-msg"></div>
@@ -126,12 +126,12 @@
     <div class="card" id="rr-occ-form" style="margin-top:8px">
       <div class="section-label" id="of-label">ADD A TENANT</div>
       <div class="rr-grid">
-        <div class="rr-field full"><span class="rr-lab">Full name *</span><input class="rr-in" id="of_name" placeholder="required"></div>
-        <div class="rr-field"><span class="rr-lab">Phone</span><input class="rr-in" id="of_phone"></div>
-        <div class="rr-field"><span class="rr-lab">Email</span><input class="rr-in" id="of_email"></div>
-        <div class="rr-field"><span class="rr-lab">Emergency contact</span><input class="rr-in" id="of_emname"></div>
-        <div class="rr-field"><span class="rr-lab">Emergency phone</span><input class="rr-in" id="of_emphone"></div>
-        <div class="rr-field full"><span class="rr-lab">Notes</span><textarea class="rr-in" id="of_notes"></textarea></div>
+        <div class="rr-field full"><span class="rr-lab">Full name *</span><input aria-label="Full name" class="rr-in" id="of_name" placeholder="required"></div>
+        <div class="rr-field"><span class="rr-lab">Phone</span><input aria-label="Phone" class="rr-in" id="of_phone"></div>
+        <div class="rr-field"><span class="rr-lab">Email</span><input aria-label="Email" class="rr-in" id="of_email"></div>
+        <div class="rr-field"><span class="rr-lab">Emergency contact</span><input aria-label="Emergency contact" class="rr-in" id="of_emname"></div>
+        <div class="rr-field"><span class="rr-lab">Emergency phone</span><input aria-label="Emergency phone" class="rr-in" id="of_emphone"></div>
+        <div class="rr-field full"><span class="rr-lab">Notes</span><textarea aria-label="Notes" class="rr-in" id="of_notes"></textarea></div>
       </div>
       <button type="button" class="rr-save" id="of-save">Save tenant</button><button type="button" class="rr-cancel" id="of-cancel" style="display:none">Cancel</button>
       <div class="rr-msg" id="of-msg"></div>
@@ -141,11 +141,12 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Doors are set up on each property in <button class="xref" type="button" data-flopen="property-file" title="Open Property File">Property File</button>. Signed leases file in <button class="xref" type="button" data-flopen="document-navigator" title="Open Document Navigator">Document Navigator</button>.<br><a class="xref" id="rr-import-link" href="import.html">Import a rent export (CSV)</a></div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-api-portfolio.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-rent-roll.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-rent-roll.js?v=20261218a"></script>
 <script>
   var L = window.FLRentRollLogic;
   var SET = L.settings(null);
@@ -275,6 +276,7 @@
   }
 
   var ROLL_ERR='';
+  var NOT_SHARED='This is not shared with you. Ask the owner of this account for access.';   // a refused read (403) is never shown as "nothing here" (TD-257)
   function loadRoll(){
     return P().rentRoll({ as_of: L.isoToday() }).then(function(res){   // the owner's own day, not the server's UTC date
       if(res.ok && res.data){
@@ -283,7 +285,8 @@
       else {
         ROLL=null;
         ROLL_STATUS = res.status===503 ? 'degraded' : 'error';
-        ROLL_ERR = res.status===0 ? 'The server didn\'t answer, so the rent roll couldn\'t load. Check your connection and reload.' : 'Couldn\'t load the rent roll. Reload to try again.';
+        ROLL_ERR = res.status===0 ? 'The server didn\'t answer, so the rent roll couldn\'t load. Check your connection and reload.'
+          : res.status===403 ? NOT_SHARED : 'Couldn\'t load the rent roll. Reload to try again.';
       }
       renderAll();
     });
@@ -313,7 +316,7 @@
   function loadLeases(){
     return P().leases.list().then(function(res){
       if(res.ok && Array.isArray(res.data)){ LEASES=res.data; LEASE_STATUS='ok'; }
-      else { LEASES=[]; LEASE_STATUS='error'; LEASE_ERR = res.status===503 ? 'Leases need a database update that hasn\'t been applied yet.' : 'Couldn\'t load the leases. Reload to try again.'; }
+      else { LEASES=[]; LEASE_STATUS='error'; LEASE_ERR = res.status===503 ? 'Leases need a database update that hasn\'t been applied yet.' : res.status===403 ? NOT_SHARED : 'Couldn\'t load the leases. Reload to try again.'; }
       renderLeases(); fillLeaseSelects();
     });
   }
@@ -435,7 +438,7 @@
   function loadOccs(){
     return P().occupants.list().then(function(res){
       if(res.ok && Array.isArray(res.data)){ OCCS=res.data.slice().sort(function(a,b){ return String(a.full_name||'').localeCompare(String(b.full_name||'')); }); OCC_STATUS='ok'; }
-      else { OCCS=[]; OCC_STATUS='error'; OCC_ERR = res.status===503 ? 'Tenants need a database update that hasn\'t been applied yet.' : 'Couldn\'t load your tenants. Reload to try again.'; }
+      else { OCCS=[]; OCC_STATUS='error'; OCC_ERR = res.status===503 ? 'Tenants need a database update that hasn\'t been applied yet.' : res.status===403 ? NOT_SHARED : 'Couldn\'t load your tenants. Reload to try again.'; }
       renderOccs(); fillLeaseSelects(); renderLeases();
     });
   }
@@ -619,7 +622,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>try{ FLSettings.mount({tileId:'rent-roll', onChange:function(eff){ window.rrApplySettings(eff); }}); }catch(e){}</script>
 </body>
 </html>

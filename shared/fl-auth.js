@@ -26,6 +26,14 @@
     url: 'https://vnsbmzbnvszgsibttkot.supabase.co',
     anon: 'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL',
   };
+  // config/env.js's '?env=<copy>' (developer address, off production) for emailed-link redirects, else ''.
+  // Read at call time; no env.js (the main board and tiles today) means '' and the redirect is unchanged.
+  function envSuffix() {
+    try {
+      var s = window.FL_ENV && window.FL_ENV.redirectSuffix;
+      return (typeof s === 'string' && /^\?env=[a-z]+$/.test(s)) ? s : '';
+    } catch (e) { return ''; }
+  }
   var _expired = false;   // true once a refresh CONFIRMS the session is dead (vs merely signed-out)
 
   // The same fact, where every window can read it. `_expired` alone lives in ONE window for ONE page load, and
@@ -197,7 +205,7 @@
   // allow-listed reset page; 429 (rate-limited) is surfaced distinctly so the UI can say "wait".
   async function requestPasswordReset(emailAddr) {
     if (!configured()) return { error: 'not_configured' };
-    var redirectTo = location.origin + '/reset-password/';
+    var redirectTo = location.origin + '/reset-password/' + envSuffix();
     try {
       var res = await fetch(CFG.url + '/auth/v1/recover?redirect_to=' + encodeURIComponent(redirectTo), {
         method: 'POST',
@@ -228,7 +236,7 @@
     if (!configured()) return { error: 'not_configured' };
     var addr = String(emailAddr == null ? '' : emailAddr).trim();
     if (!addr) return { error: 'email_needed' };
-    var redirectTo = location.origin + '/';
+    var redirectTo = location.origin + '/' + envSuffix();
     try {
       var res = await fetch(CFG.url + '/auth/v1/otp?redirect_to=' + encodeURIComponent(redirectTo), {
         method: 'POST',

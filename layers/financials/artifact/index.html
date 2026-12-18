@@ -106,7 +106,7 @@
     <div class="section-label">TRANSACTIONS — fix a category</div>
     <div class="filt">
       <label class="small"><input type="checkbox" id="txonly" checked> Only ones that need a category</label>
-      <input type="search" id="txq" placeholder="Search description or company" class="small" style="flex:1;min-width:140px">
+      <input aria-label="Search transactions" type="search" id="txq" placeholder="Search description or company" class="small" style="flex:1;min-width:140px">
     </div>
     <div class="wire-note" id="txstatus">loading…</div>
     <div id="txlist"></div>
@@ -128,11 +128,12 @@
   <div class="wire-note" id="stamp" style="text-align:center;margin-top:14px"></div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-scope-select.js?v=20261212d"></script>
-<script src="../../../shared/fl-api-financials.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-scope-select.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-financials.js?v=20261218a"></script>
 <script>
   // FINANCIALS_TILE (W2-18). Reads the AUTHED, per-principal /api/dashboard/scoped. When the person
   // narrows the company selection, the SERVER recalculates (?entity_codes=): rules, headline, reports
@@ -551,12 +552,12 @@
       for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && k.indexOf(LEGACY_FIN)===0 && (!sfx || k.slice(-sfx.length)===sfx)) names.push(k); }
       var want={ltv_max:Math.round(ltv*1000)/10, per_door_floor:pd};
       if(names.length===1 && names[0]===mine){
-        var cur=null; try{ cur=JSON.parse(localStorage.getItem(mine)||'null'); }catch(e){}
+        var cur=null; try{ cur=JSON.parse(localStorage.getItem(mine)||'null'); }catch(e){} /* TD-264 legacy key migration */
         if(cur && cur.values && cur.values.ltv_max===want.ltv_max && cur.values.per_door_floor===want.per_door_floor) return;   // already current: no storage event
       }
       names.forEach(function(k){ if(fs) FLState.removeLocal(k.slice(0, k.length-sfx.length)); else localStorage.removeItem(k); });
       var rec={by:'account', values:want, at:s.updated_at||null};
-      if(fs) FLState.setLocal(LEGACY_FIN+LEGACY_OWNER, rec); else localStorage.setItem(LEGACY_FIN+LEGACY_OWNER, JSON.stringify(rec));
+      if(fs) FLState.setLocal(LEGACY_FIN+LEGACY_OWNER, rec); else localStorage.setItem(LEGACY_FIN+LEGACY_OWNER, JSON.stringify(rec)); /* TD-264 legacy key migration */
     }catch(e){}
   }
   function thrFmt(t, v){ if(v==null) return '—'; return t.kind==='pct'?fmtLtv(v):(t.kind==='x'?fmtDscr(v):money(v)); }
@@ -642,7 +643,7 @@
 
   function fail(err){
     DATA=null; VIEW=null; VIEW_ERR=err||{status:0}; VIEW_SEQ++;   // nothing rendered from this load
-    var last=''; try{ var s=(window.FLState&&FLState.local) ? FLState.local(LS) : JSON.parse(localStorage.getItem(LS)||'null'); if(s&&s.ts) last=' · last good '+ts(s.ts); }catch(e){}
+    var last=''; try{ var s=(window.FLState&&FLState.local) ? FLState.local(LS) : JSON.parse(localStorage.getItem(LS)||'null'); if(s&&s.ts) last=' · last good '+ts(s.ts); }catch(e){} /* TD-264 legacy key migration */
     var bar=$('statusbar'); bar.className='livewire apidown';
     var det=err&&err.data&&err.data.detail; det=(typeof det==='string' && det) ? det : null;
     // a sign-in state is claimed ONLY when fl-api is present to answer; with the shared scripts unloaded (offline: the

@@ -299,7 +299,12 @@
     var root = $('acct-root');
     if (!root) return Promise.resolve();
     var a = auth();
-    if (!a || !a.token || !a.token()) { renderSignedOut(root); return Promise.resolve(); }
+    if (!a || !a.token || !a.token()) {
+      renderSignedOut(root);
+      // the owner's "Your data" section (account-data.js) goes away too, with its controls (W6-INT review RB-2)
+      if (window.flAccountData && window.flAccountData.signedOut) window.flAccountData.signedOut();
+      return Promise.resolve();
+    }
     return renderSignedIn(root);
   }
 

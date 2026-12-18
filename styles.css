@@ -6,7 +6,7 @@
    ════════════════════════════════════════════════════════════════ */
 :root{
   --bg:#0a0a0b; --surf:#161618; --surf2:#1d1d20; --line:#2a2a2e;
-  --txt:#f4f4f5; --mut:#9a9aa2; --dim:#6b6b73;
+  --txt:#f4f4f5; --mut:#9a9aa2; --dim:#8a8a93; /* W6-09: --dim was #6b6b73 (3.75:1 on --bg); now 5.78:1 */
   --green:#10b981; --greenbg:#0e2a22; --greenln:#1c4d3e;
   --yellow:#eab308; --yellowbg:#2a2410; --yellowln:#54470f;
   --red:#ef4444; --redbg:#2a1414; --redln:#5a1f1f;
@@ -235,4 +235,19 @@ a.srcpill{cursor:pointer} a.srcpill:hover{filter:brightness(1.2)}
   .gridA{grid-template-columns:1fr 1fr}
   .panel{border-radius:0;border-left:0;border-right:0}
   .drillframe{height:82vh}
+}
+
+/* ── W6-09 accessibility ──────────────────────────────────────────
+   .sr-only     read by a screen reader, not drawn (the board's status line #board-status)
+   .skip-link   the first thing Tab reaches: off-screen until focused, then "Skip to the board"
+   :focus-visible  a keyboard user always sees where focus is (rules that set their own outline keep it)
+   reduced motion  no chevron turns; the setup pulse is already off there (index.html) */
+.sr-only{position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0}
+.skip-link{position:absolute; left:-9999px; top:8px; z-index:2000; background:var(--surf2); color:var(--txt); border:2px solid #c4b5fd; border-radius:8px; padding:8px 14px; font-weight:700; text-decoration:none}
+.skip-link:focus{left:12px}
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible{outline:2px solid #c4b5fd; outline-offset:2px}
+main#home:focus{outline:none}
+@media (prefers-reduced-motion: reduce){
+  .grp-chev, .bi-chev{transition:none}
+  .tile, .art{transition:none}
 }

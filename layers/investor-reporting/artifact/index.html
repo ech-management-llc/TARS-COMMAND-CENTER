@@ -50,10 +50,10 @@
       <div id="ir-investors" class="small">Loading…</div>
       <div id="ir-investor-form">
         <div class="ir-grid">
-          <div class="ir-field"><span class="ir-lab">Name *</span><input class="ir-in" id="inv_name" maxlength="200" placeholder="e.g. Rivergate Family Trust"></div>
-          <div class="ir-field"><span class="ir-lab">Kind</span><select class="ir-in" id="inv_kind"><option value="individual">Person</option><option value="company">Company</option><option value="trust">Trust</option><option value="lender">Private lender</option></select></div>
-          <div class="ir-field"><span class="ir-lab">Email</span><input class="ir-in" id="inv_email" maxlength="320"></div>
-          <div class="ir-field"><span class="ir-lab">Phone</span><input class="ir-in" id="inv_phone" maxlength="40"></div>
+          <div class="ir-field"><span class="ir-lab">Name *</span><input aria-label="Name" class="ir-in" id="inv_name" maxlength="200" placeholder="e.g. Rivergate Family Trust"></div>
+          <div class="ir-field"><span class="ir-lab">Kind</span><select aria-label="Kind" class="ir-in" id="inv_kind"><option value="individual">Person</option><option value="company">Company</option><option value="trust">Trust</option><option value="lender">Private lender</option></select></div>
+          <div class="ir-field"><span class="ir-lab">Email</span><input aria-label="Email" class="ir-in" id="inv_email" maxlength="320"></div>
+          <div class="ir-field"><span class="ir-lab">Phone</span><input aria-label="Phone" class="ir-in" id="inv_phone" maxlength="40"></div>
         </div>
         <button type="button" class="ir-btn" id="inv-save">Save investor</button><button type="button" class="ir-btn ghost" id="inv-cancel" style="display:none">Cancel edit</button>
         <div class="ir-msg" id="inv-msg" role="status"></div>
@@ -66,11 +66,11 @@
       <div class="ir-sub" id="stk-owner-note" style="display:none;margin-top:6px">Only the account owner records or changes stakes.</div>
       <div id="ir-stake-form">
         <div class="ir-grid">
-          <div class="ir-field"><span class="ir-lab">Investor *</span><select class="ir-in" id="stk_investor"></select></div>
-          <div class="ir-field"><span class="ir-lab">Company *</span><select class="ir-in" id="stk_company"></select></div>
-          <div class="ir-field"><span class="ir-lab">Percent owned</span><input class="ir-in" id="stk_pct" inputmode="decimal" placeholder="blank = not settled yet"></div>
-          <div class="ir-field"><span class="ir-lab">Committed ($)</span><input class="ir-in" id="stk_committed" inputmode="decimal" placeholder="blank = not known"></div>
-          <div class="ir-field"><span class="ir-lab">As of</span><input class="ir-in" id="stk_asof" type="date"></div>
+          <div class="ir-field"><span class="ir-lab">Investor *</span><select aria-label="Investor" class="ir-in" id="stk_investor"></select></div>
+          <div class="ir-field"><span class="ir-lab">Company *</span><select aria-label="Company" class="ir-in" id="stk_company"></select></div>
+          <div class="ir-field"><span class="ir-lab">Percent owned</span><input aria-label="Percent owned" class="ir-in" id="stk_pct" inputmode="decimal" placeholder="blank = not settled yet"></div>
+          <div class="ir-field"><span class="ir-lab">Committed ($)</span><input aria-label="Committed ($)" class="ir-in" id="stk_committed" inputmode="decimal" placeholder="blank = not known"></div>
+          <div class="ir-field"><span class="ir-lab">As of</span><input aria-label="As of" class="ir-in" id="stk_asof" type="date"></div>
         </div>
         <button type="button" class="ir-btn" id="stk-save">Save stake</button><button type="button" class="ir-btn ghost" id="stk-cancel" style="display:none">Cancel edit</button>
         <div class="ir-msg" id="stk-msg" role="status"></div>
@@ -84,12 +84,12 @@
       <div class="ir-sub" id="ev-owner-note" style="display:none;margin-top:6px">Only the account owner records or changes capital events.</div>
       <div id="ir-event-form">
         <div class="ir-grid">
-          <div class="ir-field"><span class="ir-lab">Investor *</span><select class="ir-in" id="ev_investor"></select></div>
-          <div class="ir-field"><span class="ir-lab">Company *</span><select class="ir-in" id="ev_company"></select></div>
-          <div class="ir-field"><span class="ir-lab">What moved *</span><select class="ir-in" id="ev_kind"><option value="contribution">Contribution (money in)</option><option value="distribution">Distribution (money out)</option><option value="return_of_capital">Return of capital</option></select></div>
-          <div class="ir-field"><span class="ir-lab">Amount ($) *</span><input class="ir-in" id="ev_amount" inputmode="decimal"></div>
-          <div class="ir-field"><span class="ir-lab">Date it moved *</span><input class="ir-in" id="ev_date" type="date"></div>
-          <div class="ir-field full"><span class="ir-lab">Note</span><input class="ir-in" id="ev_memo" maxlength="1000"></div>
+          <div class="ir-field"><span class="ir-lab">Investor *</span><select aria-label="Investor" class="ir-in" id="ev_investor"></select></div>
+          <div class="ir-field"><span class="ir-lab">Company *</span><select aria-label="Company" class="ir-in" id="ev_company"></select></div>
+          <div class="ir-field"><span class="ir-lab">What moved *</span><select aria-label="What moved" class="ir-in" id="ev_kind"><option value="contribution">Contribution (money in)</option><option value="distribution">Distribution (money out)</option><option value="return_of_capital">Return of capital</option></select></div>
+          <div class="ir-field"><span class="ir-lab">Amount ($) *</span><input aria-label="Amount ($)" class="ir-in" id="ev_amount" inputmode="decimal"></div>
+          <div class="ir-field"><span class="ir-lab">Date it moved *</span><input aria-label="Date it moved" class="ir-in" id="ev_date" type="date"></div>
+          <div class="ir-field full"><span class="ir-lab">Note</span><input aria-label="Note" class="ir-in" id="ev_memo" maxlength="1000"></div>
         </div>
         <button type="button" class="ir-btn" id="ev-save">Record event</button><button type="button" class="ir-btn ghost" id="ev-cancel" style="display:none">Cancel edit</button>
         <div class="ir-msg" id="ev-msg" role="status"></div>
@@ -106,11 +106,12 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
-<script src="../../../shared/fl-api-investor.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-investor.js?v=20261218a"></script>
 <script>
   /* W4-09 investor screen: live on /api/investor-reporting through flInvestor (shared/fl-api-investor.js). */
   (function () {

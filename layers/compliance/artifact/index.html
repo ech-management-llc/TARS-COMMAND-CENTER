@@ -61,15 +61,15 @@
     <div class="card">
       <div class="section-label" id="cmp-form-title">ADD AN ITEM</div>
       <div class="cm-grid">
-        <div class="cm-field full"><span class="cm-lab">What has to be done *</span><input class="cm-in" id="cm_item" placeholder="e.g. Rental registration, Fire inspection, Business license"></div>
-        <div class="cm-field"><span class="cm-lab">Kind</span><select class="cm-in" id="cm_kind"><option value="">Not set</option><option value="permit">Permit</option><option value="inspection">Inspection</option><option value="license">License</option><option value="registration">Registration</option><option value="other">Other</option></select></div>
-        <div class="cm-field"><span class="cm-lab">Status</span><select class="cm-in" id="cm_status"><option value="open">Open</option><option value="satisfied">Done</option><option value="expired">Expired</option></select></div>
-        <div class="cm-field"><span class="cm-lab">Property</span><select class="cm-in" id="cm_property"><option value="">Not for one property</option></select><span class="cm-hint" id="cm_property_note" style="display:none"></span></div>
-        <div class="cm-field"><span class="cm-lab">Company</span><select class="cm-in" id="cm_entity"><option value="">Not for one company</option></select><span class="cm-hint" id="cm_entity_note" style="display:none"></span></div>
-        <div class="cm-field"><span class="cm-lab">Due date</span><input class="cm-in" id="cm_due" type="date"></div>
-        <div class="cm-field"><span class="cm-lab">Repeats every (months)</span><input class="cm-in" id="cm_renew" inputmode="numeric" placeholder="12 = every year · blank = does not repeat"><span class="cm-hint">When you mark it done, the next one is added for you.</span></div>
-        <div class="cm-field"><span class="cm-lab">Remind me (days before)</span><input class="cm-in" id="cm_remind" inputmode="numeric" placeholder="blank = 30 days"><span class="cm-hint">How early it shows as "due soon".</span></div>
-        <div class="cm-field full"><span class="cm-lab">Notes</span><input class="cm-in" id="cm_notes" placeholder="who to call, where to file (optional)"></div>
+        <div class="cm-field full"><span class="cm-lab">What has to be done *</span><input aria-label="What has to be done" class="cm-in" id="cm_item" placeholder="e.g. Rental registration, Fire inspection, Business license"></div>
+        <div class="cm-field"><span class="cm-lab">Kind</span><select aria-label="Kind" class="cm-in" id="cm_kind"><option value="">Not set</option><option value="permit">Permit</option><option value="inspection">Inspection</option><option value="license">License</option><option value="registration">Registration</option><option value="other">Other</option></select></div>
+        <div class="cm-field"><span class="cm-lab">Status</span><select aria-label="Status" class="cm-in" id="cm_status"><option value="open">Open</option><option value="satisfied">Done</option><option value="expired">Expired</option></select></div>
+        <div class="cm-field"><span class="cm-lab">Property</span><select aria-label="Property" class="cm-in" id="cm_property"><option value="">Not for one property</option></select><span class="cm-hint" id="cm_property_note" style="display:none"></span></div>
+        <div class="cm-field"><span class="cm-lab">Company</span><select aria-label="Company" class="cm-in" id="cm_entity"><option value="">Not for one company</option></select><span class="cm-hint" id="cm_entity_note" style="display:none"></span></div>
+        <div class="cm-field"><span class="cm-lab">Due date</span><input aria-label="Due date" class="cm-in" id="cm_due" type="date"></div>
+        <div class="cm-field"><span class="cm-lab">Repeats every (months)</span><input aria-label="Repeats every (months)" class="cm-in" id="cm_renew" inputmode="numeric" placeholder="12 = every year · blank = does not repeat"><span class="cm-hint">When you mark it done, the next one is added for you.</span></div>
+        <div class="cm-field"><span class="cm-lab">Remind me (days before)</span><input aria-label="Remind me (days before)" class="cm-in" id="cm_remind" inputmode="numeric" placeholder="blank = 30 days"><span class="cm-hint">How early it shows as "due soon".</span></div>
+        <div class="cm-field full"><span class="cm-lab">Notes</span><input aria-label="Notes" class="cm-in" id="cm_notes" placeholder="who to call, where to file (optional)"></div>
       </div>
       <button type="button" class="cm-btn" id="cm-save">Save item</button><button type="button" class="cm-btn ghost" id="cm-cancel" style="display:none">Cancel edit</button>
       <div class="cm-msg" id="cmp-msg" role="status"></div>
@@ -94,18 +94,19 @@
 
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/jurisdiction.js?v=20261212d"></script>
-<script src="../../../shared/docdrop.js?v=20261212d"></script>
-<script src="../../../shared/fl-api-compliance.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/jurisdiction.js?v=20261218a"></script>
+<script src="../../../shared/docdrop.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-compliance.js?v=20261218a"></script>
 <script>
   /* Compliance register (W2-24): live on /api/compliance through flCompliance (shared/fl-api-compliance.js). */
   var CM = window.FLCompliance, ITEMS = [], PROPS = [], ENTITIES = [], EDITING = null;
   var esc = CM.esc;
   function $(id){ return document.getElementById(id); }
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
   function isAuthed(){ return !!(window.flApi&&flApi.authed&&flApi.authed()); }
   function today(){ return CM.todayStr(); }
   function msg(html){ $('cmp-msg').innerHTML=html; }
@@ -322,14 +323,15 @@
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     document.querySelectorAll('[data-view-row]').forEach(function(el){ el.style.display=''; });
     ops.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       var sel = op.target_type==='section' ? '[data-view-section="'+op.target+'"]' : '[data-view-row="'+op.target+'"]';
       document.querySelectorAll(sel).forEach(function(el){ el.style.display = (op.type==='remove')?'none':''; });
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>try{ FLSettings.mount({tileId:'compliance'}); }catch(e){}</script>
 </body>
 </html>

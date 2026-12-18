@@ -58,11 +58,11 @@
       return { ok: false, status: 0, data: null };
     });
   }
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
   function flOpen(id) {
     try {
       if (window.parent && window.parent !== window) {
-        var o = window.location && window.location.origin;
-        window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, (o && o !== 'null') ? o : '*');
+        window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, ownOrigin());
       }
     } catch (e) {}
   }
@@ -813,16 +813,75 @@
     });
   }
 
+  /* W6-INT RB-1: the edit drawer is marked a modal dialog (index.html: role=dialog, aria-modal=true), so it acts as one,
+     the same small contract as shared/fl-tile-settings.js (tile pages do not load the board's fl-dialog.js): the opener
+     is kept; every other child of <body> is inert while it is open (only the nodes set here are lifted); focus goes to
+     its heading; Tab wraps inside; on close focus goes back to the opener, or to that job's Edit button found again
+     after a redraw, or to the work-order list when the job is gone. The tester's "Report an issue" button and card
+     (#fl-report-btn, #fl-report-modal) and anything marked data-fl-dialog-keep are never made inert; while the card is
+     open it owns Escape and Tab. */
+  var dlg = { open: false, ret: null, retId: null, covered: [] };
+  function dlgKept(n) { return n.id === 'fl-report-btn' || n.id === 'fl-report-modal' || n.hasAttribute('data-fl-dialog-keep'); }
+  function dlgReportOpen() { var m = $('fl-report-modal'); return !!(m && m.classList && m.classList.contains('open')); }
+  function dlgFocusables(root) {
+    var all = root.querySelectorAll('button, a, input, select, textarea, [tabindex]'), out = [];
+    for (var i = 0; i < all.length; i++) {
+      var n = all[i], ok = !n.disabled && !(n.tagName === 'INPUT' && String(n.type).toLowerCase() === 'hidden') &&
+        !(n.tagName === 'A' && !n.hasAttribute('href')) && n.getAttribute('tabindex') !== '-1';
+      for (var p = n; ok && p && p !== root; p = p.parentNode) { if (p.nodeType !== 1) break; if (p.hasAttribute('hidden') || (p.style && p.style.display === 'none')) ok = false; }
+      if (ok) out.push(n);
+    }
+    return out;
+  }
+  function dlgOpen(d, id) {
+    if (!dlg.open) {
+      dlg.open = true; dlg.ret = document.activeElement; dlg.covered = [];
+      var kids = document.body.children;
+      for (var i = 0; i < kids.length; i++) {
+        var n = kids[i];
+        if (n === d || n.tagName === 'SCRIPT' || n.hasAttribute('inert') || dlgKept(n)) continue;
+        n.setAttribute('inert', ''); dlg.covered.push(n);
+      }
+    }
+    dlg.retId = String(id);
+    var t = $('wo-ed-title');
+    if (t) { if (!t.hasAttribute('tabindex')) t.setAttribute('tabindex', '-1'); try { t.focus(); } catch (e) {} }
+  }
+  function dlgUsable(el) {
+    if (!el || !el.focus || !document.body.contains(el)) return false;
+    for (var p = el; p && p.nodeType === 1; p = p.parentNode) if (p.hasAttribute('hidden') || p.hasAttribute('inert')) return false;
+    return true;
+  }
+  function dlgClose() {
+    if (!dlg.open) return;
+    dlg.open = false;
+    dlg.covered.forEach(function (n) { n.removeAttribute('inert'); }); dlg.covered = [];
+    var r = dlg.ret, id = dlg.retId; dlg.ret = null; dlg.retId = null;
+    if (id && !find(id)) r = null;   // the job was deleted: its row (still drawn for a moment) is about to go
+    else if (!dlgUsable(r)) {   // the list was redrawn (a save, a status change): that job's Edit button, matched by value
+      r = null;
+      var eds = document.querySelectorAll('[data-edit]');
+      for (var i = 0; i < eds.length && !r; i++) if (eds[i].getAttribute('data-edit') === id) r = eds[i];
+    }
+    if (!dlgUsable(r)) {   // the job is gone (deleted): the work-order list itself
+      var rows = $('wo-rows'); r = rows && rows.closest ? rows.closest('.card') : null;
+      if (r && !r.hasAttribute('tabindex')) r.setAttribute('tabindex', '-1');
+    }
+    if (dlgUsable(r)) { try { r.focus(); } catch (e) {} }
+  }
+
   function openDrawer(id) {
     if (!find(id)) return;
     S.editId = String(id); S.bills = null; S.billFormOpen = false; S.docs = null; S.disp = null;
     var d = $('wo-drawer'); if (d) d.hidden = false;
     renderEditForm(); renderPapers();
+    if (d) { try { dlgOpen(d, id); } catch (e) {} }   // the dialog part never stands in the way of the drawer
     return Promise.all([loadBills(), loadDocs(), loadDispatch()]);
   }
   function closeDrawer() {
     S.editId = null; S.disp = null;
     var d = $('wo-drawer'); if (d) d.hidden = true;
+    try { dlgClose(); } catch (e) {}
   }
 
   // ── events (delegated; data-* only) ─────────────────────────────────────────────────────────
@@ -852,7 +911,22 @@
     if (s.matches('#wo-disp-note')) { readNote(); return; }
   });
 
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && S.editId) closeDrawer(); });
+  // Whether the report card was open is read on the way down (capture), before fl-auth.js's own Escape shuts it, so one
+  // Escape closes only what is on top (W6-INT RB-1).
+  var reportAtKey = false;
+  document.addEventListener('keydown', function () { reportAtKey = dlgReportOpen(); }, true);
+  document.addEventListener('keydown', function (ev) {
+    if (!S.editId) return;
+    if (reportAtKey || dlgReportOpen()) return;
+    if (ev.key === 'Escape') { closeDrawer(); return; }
+    var d = $('wo-drawer');
+    if (ev.key !== 'Tab' || !dlg.open || !d) return;
+    var list = dlgFocusables(d); if (!list.length) return;
+    var a = document.activeElement, first = list[0], last = list[list.length - 1], inside = !!a && d.contains(a);
+    if (!inside && a && a !== document.body) { var k = a; while (k && k.parentNode !== document.body) k = k.parentNode; if (k && dlgKept(k)) return; }
+    if (ev.shiftKey) { if (!inside || a === first || list.indexOf(a) < 0) { ev.preventDefault(); last.focus(); } }
+    else if (!inside || a === last || list.indexOf(a) < 0) { ev.preventDefault(); first.focus(); }
+  });
 
   // ── start ───────────────────────────────────────────────────────────────────────────────────
   function load() {

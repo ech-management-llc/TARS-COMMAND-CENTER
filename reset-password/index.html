@@ -45,11 +45,18 @@
   <div id="state" class="msg hide"></div>
 </div>
 
+<script src="../config/env.js"></script>
 <script>
 (function(){
-  // Public config (same publishable anon key the app ships — safe client-side).
-  var SUPA = { url:'https://vnsbmzbnvszgsibttkot.supabase.co',
-               anon:'sb_publishable_lAyX64SeqyQz8dyA25i91w_1jp7dxaL' };
+  // config/env.js (loaded first) picks the copy and sets FL_SUPABASE. If it did not run, this page FAILS
+  // CLOSED the same way env.js does for a copy that is not set up: an address that can never resolve and
+  // no key. It never falls back to production, so a staging tab can never send a reset to the live service.
+  var SUPA = window.FL_SUPABASE || { url:'https://staging-not-configured.invalid', anon:'' };
+
+  // config/env.js's '?env=<copy>' on a developer address off production, else '' (so an emailed link opened in a
+  // new tab lands on the copy that sent it). Only that exact shape is accepted.
+  var ENV_SUFFIX = (window.FL_ENV && typeof window.FL_ENV.redirectSuffix === 'string' &&
+                    /^\?env=[a-z]+$/.test(window.FL_ENV.redirectSuffix)) ? window.FL_ENV.redirectSuffix : '';
 
   function $(id){ return document.getElementById(id); }
   function parseHash(){
@@ -93,7 +100,7 @@
       if(em.indexOf('@') < 1){ setMsg('err', 'Enter your email address.'); return; }
       go.disabled = true; setMsg('', 'Sending…');
       fetch(SUPA.url + '/auth/v1/recover?redirect_to=' +
-            encodeURIComponent(location.origin + '/reset-password/'), {
+            encodeURIComponent(location.origin + '/reset-password/' + ENV_SUFFIX), {
         method:'POST',
         headers:{ 'apikey':SUPA.anon, 'Content-Type':'application/json' },
         body: JSON.stringify({ email: em })

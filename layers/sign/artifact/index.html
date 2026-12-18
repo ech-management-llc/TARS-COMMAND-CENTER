@@ -37,13 +37,15 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-api-legal.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/docdrop.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-legal.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/docdrop.js?v=20261218a"></script>
 <script>
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
+  function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, ownOrigin()); }catch(e){} }
   var L = window.flLegal, esc = L.esc;
   var DOCS = [], LINKS = {}, PROPS = {}, viewOps = [];
   var LINK_LIMIT = 50;   // links are read for the newest 50 documents; older ones say so
@@ -154,17 +156,18 @@
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     document.querySelectorAll('[data-view-row]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       var sel = op.target_type==='section' ? '[data-view-section="'+op.target+'"]' : '[data-view-row="'+op.target+'"]';
       document.querySelectorAll(sel).forEach(function(el){ el.style.display = (op.type==='remove')?'none':''; });
     });
   }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
-  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, ownOrigin()); }catch(err){}
 
   window.FLSignPage = { load: load, state: function(){ return { DOCS: DOCS, LINKS: LINKS }; } };
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>FLSettings.mount({tileId:'sign'});</script>
 </body>
 </html>

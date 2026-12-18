@@ -114,6 +114,7 @@
   <div class="wire-note no-print" style="text-align:center">Every figure in the what-if comes from what you type. <button class="xref" type="button" onclick="flOpen('deal-analyzer')" title="Open Deal Analyzer">Deal Analyzer</button></div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function money(n){ if(isNaN(n)) return '—'; var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(n%1000?1:0)+'K'; return '$'+Math.round(n).toLocaleString('en-US'); }
@@ -153,11 +154,11 @@
   document.getElementById('lp-addr').addEventListener('input', recompute);
   recompute();
 </script>
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
-<script src="../../../shared/fl-lender-packet.js?v=20261212d"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
+<script src="../../../shared/fl-lender-packet.js?v=20261218a"></script>
 <script>
   (function(){
     // the settings bar holds the refinance bands (ltv_low_pct / ltv_high_pct); the property packet

@@ -15,6 +15,8 @@
   .acct-card{background:var(--surf,#161618);border:1px solid var(--line,#2a2a2e);border-radius:14px;
              padding:16px 16px 18px;margin:0 0 14px}
   .acct-card h2{font-size:15px;margin:0 0 8px}
+  .acct-card h3{font-size:14px;margin:16px 0 6px}
+  .acct-card ul{margin:0 0 8px;padding-left:20px;font-size:13.5px}
   .acct-card p{margin:0 0 8px;font-size:13.5px}
   .acct-card label{display:block;font-size:12px;font-weight:600;color:var(--txt2,#9ca3af);margin:10px 0 4px}
   .acct-card input{width:100%;box-sizing:border-box;background:var(--surf2,#1d1d20);color:inherit;
@@ -41,8 +43,15 @@
   <p class="sub">Your password, your devices, and two-step sign-in.</p>
   <div id="acct-notice" class="acct-msg" role="status"></div>
   <div id="acct-root"></div>
+  <section class="acct-card hide" id="acct-data" aria-labelledby="acct-data-h">
+    <h2 id="acct-data-h" tabindex="-1">Your data</h2>
+    <div id="acct-data-body"></div>
+  </section>
 </div>
-<script src="../shared/fl-auth.js?v=20261212d"></script>
-<script src="account.js?v=20261205a"></script>
+<script src="../config/env.js"></script>
+<script src="../shared/fl-auth.js?v=20261218a"></script>
+<script src="account.js?v=20261218a"></script>
+<script src="../shared/fl-api.js?v=20261218a"></script>
+<script src="account-data.js?v=20261218a"></script>
 </body>
 </html>

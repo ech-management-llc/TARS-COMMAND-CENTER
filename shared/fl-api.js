@@ -128,6 +128,45 @@
     }
   }
 
+  // Binary sibling of authedCallX for downloads (W6-INT): same token/refresh seam, but a 2xx body is read as a Blob.
+  // Resolves to { ok, status, data, blob, filename, retryAfter } and never throws. On a refusal data is the parsed
+  // JSON error body (null when unreadable) and retryAfter is the Retry-After header (the API exposes it to the
+  // board through CORS). filename is the Content-Disposition name when the browser lets the board read that header
+  // and it is a plain file name; otherwise null and the caller names the file itself.
+  function dispositionName(h) {
+    var m = /filename="?([\w-]+(?:\.[\w-]+)*)"?\s*(?:;|$)/i.exec(String(h || ''));
+    return m ? m[1] : null;
+  }
+  async function authedBlobX(path) {
+    var none = { ok: false, status: 0, data: null, blob: null, filename: null, retryAfter: null };
+    var t = token();
+    if (!t) return none;
+    if (window.flAuth && flAuth.needsRefresh && flAuth.needsRefresh()) {
+      await flAuth.refresh();
+      t = token();
+      if (!t) return none;
+    }
+    function doFetch(tok) {
+      return fetch(BASE + path, { method: 'GET', headers: { 'Authorization': 'Bearer ' + tok } });
+    }
+    try {
+      var res = await doFetch(t);
+      res = await recover401(res, t, doFetch);
+      var header = function (n) {
+        try { return res.headers && res.headers.get ? res.headers.get(n) : null; } catch (e) { return null; }
+      };
+      if (!res.ok) {
+        var data = await res.json().catch(function () { return null; });
+        return { ok: false, status: res.status, data: data, blob: null, filename: null, retryAfter: header('Retry-After') };
+      }
+      var blob = await res.blob();
+      return { ok: true, status: res.status, data: null, blob: blob,
+               filename: dispositionName(header('Content-Disposition')), retryAfter: null };
+    } catch (e) {
+      return none;
+    }
+  }
+
   window.flApi = { base: BASE, token: token, authed: authed, authExpired: authExpired,
                    call: call, callX: callX };
 
@@ -575,18 +614,135 @@
   // (403 bad code · 409 email exists · 429 slow down · 503 not enabled). On ok, the caller signs
   // in through flAuth.signIn (the normal JWT path — this never mints a token itself).
   window.flSignup = {
-    create: async function (email, password, accessCode) {
+    // W6-04: companyName is optional; company_name is sent only when it is a non-empty string, so
+    // three-argument callers send exactly what they sent before.
+    create: async function (email, password, accessCode, companyName) {
       try {
+        var payload = { email: email, password: password, access_code: accessCode };
+        if (typeof companyName === 'string' && companyName.trim() !== '') payload.company_name = companyName.trim();
         var res = await fetch(BASE + '/api/signup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: email, password: password, access_code: accessCode }),
+          body: JSON.stringify(payload),
         });
         var body = await res.json().catch(function () { return null; });
         return { ok: res.ok, status: res.status, body: body };
       } catch (e) {
         return { ok: false, status: 0, body: null };
       }
+    },
+  };
+
+  // The account owner's own data and closure (W6-05a / W6-05b, routes under /api/tenant). Status-carrying; the
+  // server decides who may do what. The three answers:
+  //   status()     GET /api/tenant/status -> {ok, status, data}. 200 only for the account owner (a member is 403,
+  //                a sign-in with no account 409, genesis without a tenant 422), so a 200 is the one sign that the
+  //                caller owns the account. 404 = the server predates the route. data.closure_enabled false =
+  //                patch 084 is not applied (the close route answers 503 until it is).
+  //   exportZip(tenantId)  GET /api/tenant/export, saved through a Blob link with the server's file name. The API
+  //                does not expose Content-Disposition through CORS, so when the browser hides it the name is built
+  //                the way the server builds it (fl-export-<first 8 of the account id>-<UTC yyyymmdd>.zip) from
+  //                the tenant_id status() gave. -> {ok, status, filename, retryAfter, message}.
+  //   close(confirmName)   POST /api/tenant/close with exactly {confirm: <the name as typed>}: the server compares
+  //                it to the account's exact name, so it is not trimmed or changed here. -> {ok, status, data,
+  //                message}. A stale sign-in is 403 {code: 'reauth_required'}.
+  //   status() may also carry name (the account's exact name, shown on the close form) and closable (false for an
+  //   account the server never closes). A sign-in switched off by a close is 403 {code: 'access_switched_off'}
+  //   everywhere, and gets its own words (W6-INT review RC-1, RB-4, RC-2).
+  // message is plain words for a refusal (empty on success). Nothing here decrypts, retries a close, or sends a
+  // tenant_id: an owner reads and closes only their own account.
+  function tenantDetail(r) {
+    var d = r && r.data ? r.data.detail : null;
+    if (d && typeof d === 'object') return { code: String(d.code || d.error || ''), text: String(d.message || '') };
+    return { code: '', text: typeof d === 'string' ? d : '' };
+  }
+  var TENANT_OFFLINE = 'Could not reach the server, or your sign-in has run out. Check your connection, sign in ' +
+    'again if asked, then try again.';
+  // Closing switches off every sign-in in the account, the owner's too; the server then answers 403
+  // access_switched_off, which is not the owner-only refusal (W6-INT review RC-2).
+  var TENANT_SWITCHED_OFF = 'Your access to this account has been switched off (the account may be closing), so ' +
+    'this cannot be done. Ask support.';
+  function exportWords(r) {
+    var s = r.status;
+    if (s === 0 || s === 401) return TENANT_OFFLINE;
+    if (s === 403 && r.code === 'access_switched_off') return TENANT_SWITCHED_OFF;
+    if (s === 403) return 'Only the account owner can download the account’s data, and only from the web app.';
+    if (s === 404) return 'Downloading your data is not available on this server yet.';
+    if (s === 409) return 'This sign-in is not linked to an account yet, so there is nothing to download.';
+    if (s === 429) {
+      var secs = parseInt(r.retryAfter, 10);
+      var mins = secs > 0 ? Math.ceil(secs / 60) : 0;
+      return 'You can download your data once an hour.' + (mins
+        ? ' Try again in about ' + mins + (mins === 1 ? ' minute.' : ' minutes.') : ' Try again later.');
+    }
+    if (s === 503) return 'The download could not be prepared just now, so nothing was sent. Try again in a few minutes.';
+    return 'The download did not work (error ' + s + '). Try again.';
+  }
+  function closeWords(r) {
+    var s = r.status, d = tenantDetail(r);
+    if (s === 0 || s === 401) return TENANT_OFFLINE;
+    if (s === 403 && d.code === 'reauth_required') {
+      return 'For safety, sign out, sign back in, then close the account straight away: closing needs a sign-in ' +
+        'from within two minutes.';
+    }
+    if (s === 403 && d.code === 'access_switched_off') return TENANT_SWITCHED_OFF + ' Nothing was changed.';
+    if (s === 403) return 'Only the account owner can close the account, and only from the web app.';
+    if (s === 404) return 'Closing an account is not available on this server yet. Nothing was changed.';
+    if (s === 422) return 'That is not the account’s exact name. Type it exactly, with the same capitals and ' +
+      'spaces. Nothing was changed.';
+    if (s === 409 && d.code === 'never_close_ech') return 'This account cannot be closed from here. Nothing was changed.';
+    if (s === 409 && d.code === 'not_active') return 'This account is not active, so it cannot be closed. It may ' +
+      'already be closing. Nothing was changed.';
+    if (s === 409) return 'This sign-in is not linked to an account that can be closed. Nothing was changed.';
+    if (s === 503 && /not enabled|database update|084/i.test(d.text)) {
+      return 'Closing an account needs a server update that has not been applied yet. Nothing was changed.';
+    }
+    if (s === 503) return 'The server could not finish this just now. Nothing was changed. Try again in a few minutes.';
+    return 'The account was not closed (error ' + s + '). Nothing was changed.';
+  }
+  function exportFileName(served, tenantId) {
+    if (served) return served;
+    var id = String(tenantId || '').replace(/[^0-9a-f-]/gi, '');
+    var d = new Date();
+    var day = String(d.getUTCFullYear()) + ('0' + (d.getUTCMonth() + 1)).slice(-2) + ('0' + d.getUTCDate()).slice(-2);
+    return id.length >= 8 ? 'fl-export-' + id.slice(0, 8) + '-' + day + '.zip' : 'fl-export-' + day + '.zip';
+  }
+  function saveBlob(blob, name) {
+    var URLs = window.URL || (typeof URL !== 'undefined' ? URL : null);
+    if (!URLs || !URLs.createObjectURL || !document || !document.createElement) return false;
+    var href = URLs.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.setAttribute('href', href);
+    a.setAttribute('download', name);
+    a.style.display = 'none';
+    (document.body || document.documentElement).appendChild(a);
+    a.click();
+    if (a.parentNode) a.parentNode.removeChild(a);
+    setTimeout(function () { try { URLs.revokeObjectURL(href); } catch (e) {} }, 30000);
+    return true;
+  }
+  window.flTenant = {
+    status: function () { return callX('GET', '/api/tenant/status'); },
+    exportZip: async function (tenantId) {
+      var r = await authedBlobX('/api/tenant/export');
+      if (!r.ok || !r.blob) {
+        var failed = { ok: false, status: r.ok ? 0 : r.status, retryAfter: r.retryAfter, filename: null,
+                       code: r.ok ? '' : tenantDetail(r).code };
+        failed.message = exportWords(failed);
+        return failed;
+      }
+      var name = exportFileName(r.filename, tenantId);
+      var saved = false;
+      try { saved = saveBlob(r.blob, name); } catch (e) { saved = false; }
+      if (!saved) {
+        return { ok: false, status: r.status, retryAfter: null, filename: name,
+                 message: 'The file arrived but this browser could not save it. Try another browser.' };
+      }
+      return { ok: true, status: r.status, retryAfter: null, filename: name, message: '' };
+    },
+    close: async function (confirmName) {
+      var r = await callX('POST', '/api/tenant/close', { confirm: String(confirmName == null ? '' : confirmName) });
+      return { ok: r.ok, status: r.status, data: r.data, message: r.ok ? '' : closeWords(r) };
     },
   };
 

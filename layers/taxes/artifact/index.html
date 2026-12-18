@@ -64,12 +64,12 @@
       <summary class="small" style="cursor:pointer;font-weight:700">Record a property tax bill</summary>
       <div class="tx-note">It is saved as a bill in Vendors &amp; Payables, marked as property tax, so it shows on the calendar and can be marked paid there. Recording it does not pay anything.</div>
       <div class="tx-grid">
-        <div class="tx-field full"><span class="tx-sub">What the bill is (required)</span><input class="tx-in" id="tx-b-item" placeholder="e.g. County property tax"></div>
-        <div class="tx-field"><span class="tx-sub">Property</span><select class="tx-in" id="tx-b-prop"><option value="">—</option></select></div>
-        <div class="tx-field"><span class="tx-sub">Company</span><select class="tx-in" id="tx-b-ent"><option value="">—</option></select></div>
-        <div class="tx-field"><span class="tx-sub">Amount (blank = not known yet)</span><input class="tx-in" id="tx-b-amount" inputmode="decimal"></div>
-        <div class="tx-field"><span class="tx-sub">Due date</span><input class="tx-in" id="tx-b-due" type="date"></div>
-        <div class="tx-field"><span class="tx-sub">Tax year</span><input class="tx-in" id="tx-b-year" inputmode="numeric"></div>
+        <div class="tx-field full"><span class="tx-sub">What the bill is (required)</span><input aria-label="What the bill is (required)" class="tx-in" id="tx-b-item" placeholder="e.g. County property tax"></div>
+        <div class="tx-field"><span class="tx-sub">Property</span><select aria-label="Property" class="tx-in" id="tx-b-prop"><option value="">—</option></select></div>
+        <div class="tx-field"><span class="tx-sub">Company</span><select aria-label="Company" class="tx-in" id="tx-b-ent"><option value="">—</option></select></div>
+        <div class="tx-field"><span class="tx-sub">Amount (blank = not known yet)</span><input aria-label="Amount (blank = not known yet)" class="tx-in" id="tx-b-amount" inputmode="decimal"></div>
+        <div class="tx-field"><span class="tx-sub">Due date</span><input aria-label="Due date" class="tx-in" id="tx-b-due" type="date"></div>
+        <div class="tx-field"><span class="tx-sub">Tax year</span><input aria-label="Tax year" class="tx-in" id="tx-b-year" inputmode="numeric"></div>
       </div>
       <button type="button" class="tx-btn" id="tx-b-save">Record bill</button>
       <div class="tx-msg" id="tx-b-msg"></div>
@@ -86,6 +86,7 @@
   </div>
 </div>
 
+<script src="../../../config/env.js"></script>
 <script>
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   // In-tile view config from the core: show/hide sections. Never touches data.
@@ -99,14 +100,14 @@
       }
     });
   }
-  window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-labels.js?v=20261212d"></script>
-<script src="../../../shared/fl-records-tile.js?v=20261212d"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-labels.js?v=20261218a"></script>
+<script src="../../../shared/fl-records-tile.js?v=20261218a"></script>
 <script>
 /* TAXES_TILE — W2-19. Three sections, each from a real record:
      property tax due   GET /api/taxes/summary -> property_tax (bills = payables marked details.kind 'property_tax')
@@ -404,7 +405,7 @@
   });
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>try{ FLSettings.mount({tileId:'taxes'}); }catch(e){}</script>
 </body>
 </html>

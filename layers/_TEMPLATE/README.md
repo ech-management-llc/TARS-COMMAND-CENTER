@@ -62,3 +62,28 @@ the core handles the rest.
 
 Keep the drill-in a clean static page with no browser-only hard dependencies, so the whole app
 stays wrappable (Tauri/Capacitor) with no rewrite. Mobile-first; it must look native on a phone.
+
+---
+
+## New layer checklist (the layer sweep, W6-08)
+
+Every page under `/layers/<id>/artifact/` must pass the static rules in `tests/w6_08_sweep_rules.js`
+(this template passes all of them). Add your new folder to `LASSO_A` or `LASSO_B` in that file, or the
+inventory rule fails. Run `node tests/run.js` before you push.
+
+| rule | what it asks of your page |
+|---|---|
+| `inventory` | the layer is listed in exactly one of `LASSO_A` / `LASSO_B` |
+| `env-include` | `<script src="../../../config/env.js"></script>` is the **first** script on the page, before any `shared/` include, with **no `?v=`**; the page never sets `FL_API_BASE`, `FL_AGENT_BASE` or `FL_SUPABASE` itself |
+| `hosts` | no production host is written into the page (`foundationlayerhq.com`, `fly.dev`, `supabase.co`, `echmanagement.services`): config/env.js knows them |
+| `escaper` | the HTML escaper `esc()` escapes all five characters `& < > " '`; every server or typed value goes through it |
+| `inline-handler` | no value is concatenated into an `onclick=` (or any `on…=`) attribute: put the value in a `data-` attribute (escaped) and use one delegated listener. A fixed `onclick="flOpen('calendar')"` with no data is fine |
+| `messaging` | `postMessage(…, location.origin)`, never `'*'`; every `message` listener starts with `if (!e \|\| e.origin !== location.origin \|\| e.source !== window.parent) return;`; a view-config target must pass `/^[\w-]+$/` before it goes into a selector |
+| `copy` | plain words on screen: no `TD-123`, `KEEP-GATED`, "stub", `L0/L1/L2`, `tenant_id`, `JWT`, "endpoint", `FL_…` setting names or `W6-08`-style item numbers |
+| `frozen` | the no-access wording stays exactly "You don't have access to any companies yet." and "Ask the owner of this account to give you access." |
+| `controls` | every `<input>`, `<select>` and `<textarea>` has a `<label for>`, a wrapping `<label>`, `aria-label` or `aria-labelledby` (a placeholder is not a label); a `position:fixed` panel gets `role="dialog"`, `aria-modal="true"` and closes on Escape |
+| `storage` | read and write browser copies through `FLState` (`FLState.local`, `FLState.save`); a raw `localStorage.getItem/setItem` only in the no-FLState fallback, marked `TD-264` on its line |
+
+Two more habits the rules cannot see: a refused read (403) says "This is not shared with you. Ask the
+owner of this account for access." and never shows the empty state; and a failed save keeps the tested
+"(error NNN)" ending on its message.

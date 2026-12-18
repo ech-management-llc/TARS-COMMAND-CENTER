@@ -170,6 +170,58 @@
     var st = document.createElement('style'); st.id='fls-css'; st.textContent=css; document.head.appendChild(st);
   }
 
+  /* W6-09: the setup card is a real dialog. Tile pages do not load the board's shared/fl-dialog.js, so this is a small
+     in-file copy of the same contract: role=dialog, aria-modal and aria-labelledby (the card's heading, #fls-title);
+     the opener's focus kept and given back; focus on the first control (after a repaint: the control just used);
+     Tab wraps inside; every other child of <body> is inert while it is open, and only the nodes set here are lifted. */
+  var dlg = { open:false, ret:null, covered:[], last:null, fallback:null };   // fallback: where focus goes when the opener was redrawn
+  function dlgFocusables(root){
+    var all=root.querySelectorAll('button, a, input, select, textarea, [tabindex]'), out=[];
+    for(var i=0;i<all.length;i++){
+      var n=all[i], ok=!n.disabled && !(n.tagName==='INPUT' && String(n.type).toLowerCase()==='hidden') &&
+        !(n.tagName==='A' && !n.hasAttribute('href')) && n.getAttribute('tabindex')!=='-1';
+      for(var p=n; ok && p && p!==root; p=p.parentNode){ if(p.nodeType!==1) break; if(p.hasAttribute('hidden') || (p.style && p.style.display==='none')) ok=false; }
+      if(ok) out.push(n);
+    }
+    return out;
+  }
+  // The tester's "Report an issue" button and card (#fl-report-btn, #fl-report-modal, mounted by fl-auth.js when a tile
+  // page is the top window) and anything marked data-fl-dialog-keep are never made inert, the same as fl-dialog.js:
+  // Tab also reaches the button while it shows, and while the report card is open it owns Tab and Escape.
+  function dlgKept(n){ return !!n && n.nodeType===1 && (n.id==='fl-report-btn' || n.id==='fl-report-modal' || n.hasAttribute('data-fl-dialog-keep')); }
+  function dlgReportOpen(){ var m=document.getElementById('fl-report-modal'); return !!(m && m.classList && m.classList.contains('open')); }
+  function dlgKeptShowing(){
+    var out=[], kids=document.body.children;
+    for(var i=0;i<kids.length;i++){ var n=kids[i];
+      if(!dlgKept(n) || (n.id==='fl-report-modal' && !dlgReportOpen())) continue;
+      if(n.hasAttribute('hidden') || n.hasAttribute('inert') || (n.style && n.style.display==='none')) continue;
+      out.push(n); }
+    return out;
+  }
+  function dlgTabList(){ var list=dlgFocusables(document.getElementById('fls-card')); if(!list.length) return list; dlgKeptShowing().forEach(function(k){ list=list.concat(k.id==='fl-report-btn' ? [k] : dlgFocusables(k)); }); return list; }
+  function dlgInside(a){ if(!a) return false; if(modalEl.contains(a)) return true; var ks=dlgKeptShowing(); for(var i=0;i<ks.length;i++) if(ks[i]===a || ks[i].contains(a)) return true; return false; }
+  function dlgOpen(){
+    var card=document.getElementById('fls-card');
+    modalEl.setAttribute('role','dialog'); modalEl.setAttribute('aria-modal','true'); modalEl.setAttribute('aria-labelledby','fls-title');
+    var again=dlg.open;
+    if(!again){
+      dlg.open=true; dlg.ret=document.activeElement; dlg.covered=[];
+      var kids=document.body.children;
+      for(var i=0;i<kids.length;i++){ var n=kids[i]; if(n===modalEl || n.tagName==='SCRIPT' || n.hasAttribute('inert') || dlgKept(n)) continue; n.setAttribute('inert',''); dlg.covered.push(n); }
+    }
+    var t=null;
+    if(again && dlg.last){ card.querySelectorAll('[data-fls]').forEach(function(el){ if(!t && el.getAttribute('data-fls')===dlg.last) t=el; }); }
+    if(!t) t=dlgFocusables(card)[0] || null;
+    if(t && t.focus){ try{ t.focus(); }catch(e){} }
+  }
+  function dlgClose(){
+    if(!dlg.open) return;
+    dlg.open=false; dlg.last=null;
+    dlg.covered.forEach(function(n){ n.removeAttribute('inert'); }); dlg.covered=[];
+    var r=dlg.ret; dlg.ret=null;
+    if(!(r && r.focus && document.contains(r)) && dlg.fallback){ try{ r=dlg.fallback(); }catch(e){ r=null; } }
+    if(r && r.focus && document.contains(r)){ try{ r.focus(); }catch(e){} }
+  }
   function ensureModal(){
     if(modalEl) return modalEl;
     injectCss();
@@ -178,11 +230,32 @@
     modalEl.innerHTML = '<div class="fls-card" id="fls-card"></div>';
     document.body.appendChild(modalEl);
     modalEl.addEventListener('click', function(e){ if(e.target===modalEl) closeModal(); });
-    document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeModal(); });
+    // the control just used, so a repaint (mode switch, owner change) gives focus back to it
+    var remember=function(e){ var b=e.target && e.target.closest ? e.target.closest('[data-fls]') : null; if(b) dlg.last=b.getAttribute('data-fls'); };
+    modalEl.addEventListener('click', remember, true); modalEl.addEventListener('change', remember, true);   // capture: before the control's own handler repaints
+    // V2-1: fl-auth.js's own Escape listener (added at page load, so it runs before this one) has already shut the
+    // report card by the time the listener below runs. Whether the card was open is therefore read on the way
+    // down (capture phase, before any bubble listener), so one Escape closes only the dialog on top.
+    var reportAtKey=false;
+    document.addEventListener('keydown', function(){ reportAtKey=dlgReportOpen(); }, true);
+    document.addEventListener('keydown', function(e){
+      if(dlg.open && (reportAtKey || dlgReportOpen())) return;   // the report card is open over the setup card: it owns both keys
+      if(e.key==='Escape'){ closeModal(); return; }
+      if(e.key!=='Tab' || !dlg.open) return;
+      var list=dlgTabList(); if(!list.length) return;
+      var a=document.activeElement, first=list[0], last=list[list.length-1], inside=dlgInside(a);
+      var at=inside ? list.indexOf(a) : -1;   // with a kept control showing, step through the joined list (it is not in DOM order)
+      if(at>=0 && dlgKeptShowing().length){ e.preventDefault(); list[(at+(e.shiftKey ? list.length-1 : 1))%list.length].focus(); return; }
+      if(e.shiftKey){ if(!inside || a===first){ e.preventDefault(); last.focus(); } }
+      else if(!inside || a===last){ e.preventDefault(); first.focus(); }
+    });
     return modalEl;
   }
-  function setCard(html){ ensureModal(); document.getElementById('fls-card').innerHTML = html; modalEl.classList.add('on'); }
-  function closeModal(){ if(modalEl) modalEl.classList.remove('on'); cardOwner = null; }
+  // (the dialog part never stands in the way of the card: a page without a full DOM still gets the card as before)
+  function setCard(html){ ensureModal();
+    try{ var fa=document.activeElement; if(dlg.open && fa && modalEl.contains(fa) && fa.getAttribute('data-fls')) dlg.last=fa.getAttribute('data-fls'); }catch(e){}
+    document.getElementById('fls-card').innerHTML = html; modalEl.classList.add('on'); try{ dlgOpen(); }catch(e){} }
+  function closeModal(){ if(modalEl) modalEl.classList.remove('on'); cardOwner = null; try{ dlgClose(); }catch(e){} }
 
   /* ── one mounted instance per tile ── */
   function mount(opts){
@@ -329,31 +402,32 @@
     }
     function setupBody(){
       var e=emp(), guided=(MODE==='guided'&&EMP), eff=effective(OWNER), hasParams=params().length>0;
-      var head='<button class="fls-x" data-fls="close">×</button>';
-      if(guided){ head+='<h3><span class="fls-emp"><span class="fls-av">'+esc(e.avatar)+'</span> '+(hasParams?('Set up with '+esc(e.name)):('Meet '+esc(e.name)))+'</span></h3><div class="small muted" style="margin-bottom:8px">'+esc(e.intro||'')+'</div>'; }
-      else { head+='<h3>⚙️ Manual settings — '+esc(title())+'</h3><div class="small muted" style="margin-bottom:8px">Set each parameter for this owner. '+(EMP?'':'(The guided setup needs the AI employee add-on.)')+'</div>'; }
+      var head='<button class="fls-x" data-fls="close" aria-label="Close">×</button>';
+      if(guided){ head+='<h3 id="fls-title"><span class="fls-emp"><span class="fls-av" aria-hidden="true">'+esc(e.avatar)+'</span> '+(hasParams?('Set up with '+esc(e.name)):('Meet '+esc(e.name)))+'</span></h3><div class="small muted" style="margin-bottom:8px">'+esc(e.intro||'')+'</div>'; }
+      else { head+='<h3 id="fls-title"><span aria-hidden="true">⚙️</span> Manual settings — '+esc(title())+'</h3><div class="small muted" style="margin-bottom:8px">Set each parameter for this owner. '+(EMP?'':'(The guided setup needs the AI employee add-on.)')+'</div>'; }
       // owner picker — who these settings apply to
-      var osel='<div class="fls-q"><label>These settings apply to</label><select class="fls-in" data-fls="owner">'+ownerOptions()+'</select><div class="small muted" style="margin-top:4px">Each owner can have different rules — this is '+esc(OWNER)+'.</div></div>';
+      var osel='<div class="fls-q"><label for="fls-owner">These settings apply to</label><select class="fls-in" id="fls-owner" data-fls="owner">'+ownerOptions()+'</select><div class="small muted" style="margin-top:4px">Each owner can have different rules — this is '+esc(OWNER)+'.</div></div>';
       // mode toggle (only when the employee is available)
       var toggle = EMP ? '<div style="margin-top:10px"><span class="fls-seg"><button class="'+(guided?'on':'')+'" data-fls="mode-guided">Ask '+esc(e.name)+'</button><button class="'+(!guided?'on':'')+'" data-fls="mode-manual">Manual</button></span></div>' : '';
       if(!hasParams){
         return head+toggle+'<div class="fls-note">Nothing to tune on this tile yet — '+esc(e.name)+' is ready. As this tile gains options, they’ll show up here for '+esc(OWNER)+'.</div>'+
-          '<button class="fls-act" data-fls="close"><span class="ico">👍</span> Got it</button>';
+          '<button class="fls-act" data-fls="close"><span class="ico" aria-hidden="true">👍</span> Got it</button>';
       }
       var fields=params().map(function(p){
         var prompt=guided?esc(p.q||p.label):esc(p.label);
         var unit=p.unit?(' <span class="muted">('+esc(p.unit)+')</span>'):(p.type==='money'?' <span class="muted">($)</span>':'');
-        return '<div class="fls-q"><label>'+prompt+unit+'</label><input class="fls-in" id="fls_set_'+esc(p.key)+'" type="number" value="'+esc(eff[p.key])+'"'+(p.min!=null?' min="'+p.min+'"':'')+(p.max!=null?' max="'+p.max+'"':'')+'></div>';
+        return '<div class="fls-q"><label for="fls_set_'+esc(p.key)+'">'+prompt+unit+'</label><input class="fls-in" id="fls_set_'+esc(p.key)+'" type="number" value="'+esc(eff[p.key])+'"'+(p.min!=null?' min="'+p.min+'"':'')+(p.max!=null?' max="'+p.max+'"':'')+'></div>';
       }).join('');
       var note=guided
         ? '<div class="fls-note">'+esc(e.name)+' writes your answers to this tile’s settings for '+esc(OWNER)+'. Change them anytime. '+(srvAuthed()?'(Saved to your account — follows you across browsers.)':'(Saved on this device; sign in to save to your account.)')+'</div>'
         : '<div class="fls-note">Manual settings save to this tile for '+esc(OWNER)+'. '+(EMP?'Prefer questions? Switch to “Ask '+esc(e.name)+'.”':'The AI employee add-on can do this for you with a few questions.')+'</div>';
-      var actions='<button class="fls-act" data-fls="save"><span class="ico">✅</span> Save settings</button>'+
-        '<button class="fls-act" data-fls="defaults"><span class="ico">↩️</span> Use the defaults</button>';
+      var actions='<button class="fls-act" data-fls="save"><span class="ico" aria-hidden="true">✅</span> Save settings</button>'+
+        '<button class="fls-act" data-fls="defaults"><span class="ico" aria-hidden="true">↩️</span> Use the defaults</button>';
       return head+toggle+osel+fields+actions+note;
     }
 
-    function showSetup(){ setCard(setupBody()); cardOwner=ctrl; wireSetup(); }
+    // (Save and defaults redraw the bar before the card closes, so focus goes back to the bar's own button, found again)
+    function showSetup(){ dlg.fallback=function(){ return hostEl ? hostEl.querySelector('[data-fls]') : null; }; setCard(setupBody()); cardOwner=ctrl; wireSetup(); }
     function openSetup(mode){ if(mode) MODE=mode; if(!EMP) MODE='manual'; showSetup(); }
     function wireSetup(){
       var card=document.getElementById('fls-card'); if(!card) return;
@@ -375,9 +449,9 @@
       lsWrite(OWNER, {by:(MODE==='guided'&&EMP)?'guided':'manual', values:vals, at:new Date().toISOString()});
       dropLegacy(OWNER);
       pushToServer();
-      closeModal(); renderSetbar(); onChange(effective(OWNER));
+      renderSetbar(); closeModal(); onChange(effective(OWNER));
     }
-    function useDefaults(){ lsDrop(OWNER); dropLegacy(OWNER); pushToServer(); closeModal(); renderSetbar(); onChange(effective(OWNER)); }
+    function useDefaults(){ lsDrop(OWNER); dropLegacy(OWNER); pushToServer(); renderSetbar(); closeModal(); onChange(effective(OWNER)); }
 
     var ctrl = {
       get:     function(){ return effective(OWNER); },

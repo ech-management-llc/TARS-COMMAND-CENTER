@@ -4,7 +4,8 @@
 
    1. RB-1: the view-config listener on the five wave 2b pages (taxes, deal-finder, watchlist, system,
       capital-rules) takes a message only from the board's own origin — the same rule as app.js isOwnOrigin:
-      an empty origin, the opaque 'null' origin and any other site are all refused. The listener itself is
+      an empty origin, the opaque 'null' origin and any other site are all refused — and only from the
+      board window itself (e.source === window.parent, W6-08). The listener itself is
       lifted out of each page and run, not grepped. Deal Finder never builds a selector out of the target.
    2. RP-01: the capital-rules freshness line reads only the scoped dashboard's own keys (bank_sync,
       portfolio_facts): no dead fallback to a legacy key that names a bank. Checked structurally, so no
@@ -30,14 +31,19 @@ const OWN = 'https://board.example.test';
   ok(!!m, tile + ': the message listener is found');
   if (!m) return;
   const applied = [];
-  const ctx = vm.createContext({ location: { origin: OWN }, applyViewCfg: (ops) => applied.push(ops) });
+  const PARENT = { name: 'board' };
+  const ctx = vm.createContext({ window: { parent: PARENT }, location: { origin: OWN }, applyViewCfg: (ops) => applied.push(ops) });
   const listener = vm.runInContext('(' + m[1] + ')', ctx);
   const ops = [{ type: 'remove', target: 'x' }];
-  listener({ origin: OWN, data: { type: 'tcc:viewcfg', ops } });
+  listener({ origin: OWN, source: PARENT, data: { type: 'tcc:viewcfg', ops } });
   eq(applied.length, 1, tile + ': a message from the board\'s own origin is applied');
   ['', 'null', 'https://evil.example', undefined].forEach(function (origin) {
-    listener({ origin, data: { type: 'tcc:viewcfg', ops } });
+    listener({ origin, source: PARENT, data: { type: 'tcc:viewcfg', ops } });
     eq(applied.length, 1, tile + ': a message from origin ' + JSON.stringify(origin) + ' is refused');
+  });
+  [undefined, null, { name: 'another frame' }].forEach(function (source) {
+    listener({ origin: OWN, source, data: { type: 'tcc:viewcfg', ops } });
+    eq(applied.length, 1, tile + ': a same-origin message not sent by the board window (' + JSON.stringify(source) + ') is refused');
   });
   let threw = false;
   try { listener(null); } catch (e) { threw = true; }

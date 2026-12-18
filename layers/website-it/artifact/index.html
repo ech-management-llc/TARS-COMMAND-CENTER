@@ -116,9 +116,10 @@
   </div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
 <script>
 /* Website & IT — listings on /api/listings (W2-29). Everything the page shows comes from the API or from what
    the person typed; nothing is made up. Marking a listing Published changes the record in FL; it is shown outside FL
@@ -739,7 +740,7 @@
 
   // ── wiring ──
   function flOpen(id) {
-    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, '*'); } catch (e) {}
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tcc:open-layer', layer: id }, location.origin); } catch (e) {}
   }
   function onClick(ev) {
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
@@ -803,7 +804,7 @@
   window.FLWebsiteIt.ready = boot();
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>FLSettings.mount({tileId:'website-it'});</script>
 </body>
 </html>

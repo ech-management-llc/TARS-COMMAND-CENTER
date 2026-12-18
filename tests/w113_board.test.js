@@ -219,6 +219,8 @@ function btnFor(pb, id) { return buttons(pb).filter(b => b.getAttribute('data-re
     document.getElementById('go').listeners.click();
     await settle();
     eq(calls.length, 1, 'one call to set the password (to the fake, no network)');
+    ok(calls.length === 1 && calls[0].url.indexOf('https://staging-not-configured.invalid/') === 0,
+      'without config/env.js the page fails closed: the call goes to the address that never resolves, not production');
     const html = document.getElementById('msg').innerHTML;
     ok(html.indexOf('<img') < 0, 'the server text is not injected as markup');
     ok(html.indexOf('&lt;img src=x onerror=alert(1)&gt; weak &quot;pw&quot; &amp; &#39;more&#39;') >= 0,

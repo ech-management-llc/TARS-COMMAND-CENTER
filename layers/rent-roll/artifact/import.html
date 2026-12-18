@@ -39,13 +39,13 @@
     <div class="card">
       <div class="section-label">1. CHOOSE THE FILE</div>
       <div class="ri-grid">
-        <div class="ri-field full"><span class="ri-lab">Rent export (.csv) *</span><input class="ri-in" id="ri-file" type="file" accept=".csv,text/csv"></div>
-        <div class="ri-field"><span class="ri-lab">What the file is</span><select class="ri-in" id="ri-profile">
+        <div class="ri-field full"><span class="ri-lab">Rent export (.csv) *</span><input aria-label="Rent export (.csv)" class="ri-in" id="ri-file" type="file" accept=".csv,text/csv"></div>
+        <div class="ri-field"><span class="ri-lab">What the file is</span><select aria-label="What the file is" class="ri-in" id="ri-profile">
           <option value="">Work it out from the columns</option>
           <option value="roster">A rent roll (one row per door)</option>
           <option value="payments">Payments (one row per payment)</option>
         </select></div>
-        <div class="ri-field"><span class="ri-lab">Start date to use when a row has none</span><input class="ri-in" id="ri-start" type="date"></div>
+        <div class="ri-field"><span class="ri-lab">Start date to use when a row has none</span><input aria-label="Start date to use when a row has none" class="ri-in" id="ri-start" type="date"></div>
         <div class="ri-field full"><label class="ri-lab"><input type="checkbox" id="ri-paid"> Also record the "rent paid" column as a payment dated today (once per renter each month: importing the file again this month records nothing more)</label></div>
       </div>
       <button type="button" class="ri-btn" id="ri-preview">Preview</button>
@@ -71,9 +71,10 @@
   <div class="wire-note" style="text-align:center;margin-top:14px"><a class="xref" href="index.html">Back to the Rent Roll</a></div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-rent-import.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-rent-import.js?v=20261218a"></script>
 <script>
   var R = window.FLRentImport;
   var TEXT = null, PREVIEW = null, AS_OF = null, BUSY = false;

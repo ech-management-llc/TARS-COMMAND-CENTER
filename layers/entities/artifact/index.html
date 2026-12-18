@@ -59,7 +59,7 @@
 
     <div class="card" data-view-section="detail" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <div id="ent-head"><div style="font-size:16px;font-weight:800">…</div></div>
-      <select id="ent-picker"></select>
+      <select aria-label="Company" id="ent-picker"></select>
     </div>
     <div class="card" data-view-section="detail-rows">
       <div class="section-label">COMPANY DETAIL</div>
@@ -88,17 +88,17 @@
       <div class="section-label">ADD A COMPANY</div>
       <div class="ent-grid">
         <div class="ent-field"><span class="ent-lab">Short code</span>
-          <input class="ent-in" id="ent-code" placeholder="e.g. MYCO — required"></div>
+          <input aria-label="Short code" class="ent-in" id="ent-code" placeholder="e.g. MYCO — required"></div>
         <div class="ent-field"><span class="ent-lab">Legal name</span>
-          <input class="ent-in" id="ent-name" placeholder="e.g. MY COMPANY LLC — required"></div>
+          <input aria-label="Legal name" class="ent-in" id="ent-name" placeholder="e.g. MY COMPANY LLC — required"></div>
         <div class="ent-field"><span class="ent-lab">Type</span>
-          <select class="ent-in" id="ent-legal"><option value="LLC">LLC</option><option value="Inc">Inc</option></select></div>
+          <select aria-label="Type" class="ent-in" id="ent-legal"><option value="LLC">LLC</option><option value="Inc">Inc</option></select></div>
         <div class="ent-field"><span class="ent-lab">Primary bank</span>
-          <input class="ent-in" id="ent-bank" placeholder="e.g. the bank this company uses"></div>
+          <input aria-label="Primary bank" class="ent-in" id="ent-bank" placeholder="e.g. the bank this company uses"></div>
         <div class="ent-field"><span class="ent-lab">Parent company (optional)</span>
-          <select class="ent-in" id="ent-parent"><option value="">— top-level (no parent) —</option></select></div>
+          <select aria-label="Parent company (optional)" class="ent-in" id="ent-parent"><option value="">— top-level (no parent) —</option></select></div>
         <div class="ent-field"><span class="ent-lab">Ownership % held by parent</span>
-          <input class="ent-in" id="ent-own" inputmode="decimal" autocomplete="off" placeholder="pick a parent first" disabled>
+          <input aria-label="Ownership % held by parent" class="ent-in" id="ent-own" inputmode="decimal" autocomplete="off" placeholder="pick a parent first" disabled>
           <div class="ent-hint">Blank = <b>not established</b> (never assumed 100). Above 0, at most 100, two decimals. Only 100.00 consolidates into the parent&rsquo;s rollup.</div></div>
       </div>
       <div class="ent-hint" style="margin-top:8px">The code must be unique. A new company is saved to your account; people see it only if they’ve been given access to it.</div>
@@ -110,11 +110,12 @@
   <div class="wire-note" style="text-align:center;margin-top:14px">Source: your account’s company records, read live — you see only the companies you’ve been given access to. Ownership % and parent are saved straight back to the record (no parent = top-level; a company rolls up into its parent only when wholly owned, at exactly 100.00%). Primary bank shows what is on each company's record, or “—” when none is recorded. Filing details are typed in by you and saved to the company's record; nothing is fetched from the Secretary of State or the Comptroller.</div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-access.js?v=20261212d"></script>
-<script src="../../../shared/fl-state.js?v=20261212d"></script>
-<script src="../../../shared/fl-scope-select.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-access.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-scope-select.js?v=20261218a"></script>
 <script>
   var ENTS = [], current = 0, viewOps = [], SELE = null, scope = null;
   var NO_CREATE = false, ACCESS = null;   // the empty state: no create offer / the access fact (shared/fl-access.js)
@@ -140,8 +141,16 @@
   // dash(): honest UNKNOWN — a missing/blank value renders as "—" and is NEVER fabricated.
   function dash(v){ return (v==null || v==='') ? '—' : esc(v); }
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
-  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},'*'); }catch(e){} }
-  function xref(label,id){ return '<button class="xref" type="button" onclick="flOpen(\''+id+'\')" title="Open '+esc(label)+'">'+esc(label)+'</button>'; }
+  function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
+  // The tile id rides in data-open (escaped) and one delegated listener opens it: no value goes into an inline handler.
+  function xref(label,id){ return '<button class="xref" type="button" data-open="'+esc(id)+'" title="Open '+esc(label)+'">'+esc(label)+'</button>'; }
+  (function(){
+    var root = document.querySelector('.art-wrap');
+    if(root) root.addEventListener('click', function(ev){
+      var el = ev.target && ev.target.closest ? ev.target.closest('[data-open]') : null;
+      if(el && root.contains(el)) flOpen(el.getAttribute('data-open'));
+    });
+  })();
 
   // Map a real /api/entities row to the tile's view model. Real columns are populated;
   // everything the entities table doesn't carry stays null -> renders as "—" (UNKNOWN), never faked.
@@ -389,6 +398,7 @@
     document.querySelectorAll('[data-view-section]').forEach(function(el){ el.style.display=''; });
     document.querySelectorAll('[data-view-row]').forEach(function(el){ el.style.display=''; });
     viewOps.forEach(function(op){
+      if(!op || !/^[\w-]+$/.test(String(op.target))) return;   // only a plain section name goes into a selector
       var sel = op.target_type==='section' ? '[data-view-section="'+op.target+'"]' : '[data-view-row="'+op.target+'"]';
       document.querySelectorAll(sel).forEach(function(el){ el.style.display = (op.type==='remove')?'none':''; });
     });
@@ -399,7 +409,7 @@
   // No create offer stands through every re-render (this function re-shows every section first).
   // A load error holds the form hidden too (TD-242 a: this used to come back on the next re-render).
   function holdCreate(){ if(NO_CREATE || CREATE_PENDING || LOAD_ERROR){ var add=document.getElementById('ent-add'); if(add) add.style.display='none'; } }
-  window.addEventListener('message', function(e){ var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
+  window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
 
   // (Re)build every surface from the current ENTS array. Called after load, create, and delete.
   function boot(){
@@ -505,7 +515,7 @@
           document.getElementById('ent-code').placeholder='e.g. NEWCO — required';
           document.getElementById('ent-name').placeholder='e.g. NEWCO LLC — required';
           boot(); loadRegistry();
-          try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:newop-created'},'*'); }catch(e){}
+          try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:newop-created'}, location.origin); }catch(e){}
         });
         return;
       }
@@ -1057,7 +1067,7 @@
     add.querySelector('.section-label').textContent = 'CREATE YOUR FIRST COMPANY';
     document.getElementById('ent-code').placeholder = 'e.g. MYCO — short code (auto-suggested from the name)';
     document.getElementById('ent-name').placeholder = 'e.g. MY COMPANY LLC — required';
-    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }
 
   // ── THE EMPTY STATE: no company to list ────────────────────────────
@@ -1080,12 +1090,12 @@
   function showEmptyList(){
     NO_CREATE = false; ENTS = []; boot();
     var add = document.getElementById('ent-add'); if(add) add.style.display = '';   // offered: shown (it starts hidden)
-    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }
   // An empty list with no create offer: the add form stays hidden.
   function showNoCreate(){
     NO_CREATE = true; ENTS = []; boot(); holdCreate();
-    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+    try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }
   // What the screen says when it lists no company — which of two different things "none" means. "None exist" means set
   // it up; "you were not given any" means ask whoever runs the account. Only what the access fact supports is said.
@@ -1154,7 +1164,7 @@
           if(role === 'member') NO_CREATE = true;
           CREATE_PENDING = false;
           boot(); renderRemoved();
-          try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},'*'); }catch(err){}
+          try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
         });
         return;
       }
@@ -1199,7 +1209,7 @@
 
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212d"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>try{ FLSettings.mount({tileId:'entities'}); }catch(e){}</script>
 </body>
 </html>

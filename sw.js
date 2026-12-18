@@ -16,7 +16,7 @@
 // 'shared/fl-api.js?v=20261128a' when there is no network. Each path keeps ONE cached copy: a newer
 // response replaces every older ?v= variant of the same path.
 
-const CACHE_NAME = 'tcc-tilehome-live-20261212d';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
+const CACHE_NAME = 'tcc-tilehome-live-20261218a';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
 
 const ASSETS = [
   './',
@@ -31,6 +31,7 @@ const ASSETS = [
   // registry
   './config/tenant.json',
   './config/layers.json',
+  './config/env.js',          // W6-01: picks production/staging/local; every page loads it first
   // committed data snapshots (present today)
   './data/REVENTURE_LATEST.json',
   './data/CENSUS_VACANCY_LATEST.json',
@@ -62,6 +63,7 @@ const ASSETS = [
   './shared/fl-calendar-logic.js',
   './shared/fl-coach-companion.js',
   './shared/fl-deals-list.js',
+  './shared/fl-dialog.js',
   './shared/fl-home-market.js',
   './shared/fl-labels.js',
   './shared/fl-lender-packet.js',
@@ -101,6 +103,34 @@ const ASSETS = [
   './layers/rent-roll/artifact/import.html',          // W5-12: the rent-export import page
   './layers/deal-finder/artifact/index.html',
   './layers/payroll/artifact/index.html',            // W5-14: Payroll & Checks
+  // W6-INT item 7: every other drill-in config/layers.json opens (tests/w6_int_registry.test.js keeps this complete)
+  './layers/accounts-banking/artifact/index.html',
+  './layers/business-plan/artifact/index.html',
+  './layers/calendar/artifact/index.html',
+  './layers/compliance/artifact/index.html',
+  './layers/connections/artifact/index.html',
+  './layers/entities/artifact/index.html',
+  './layers/feedback/artifact/index.html',
+  './layers/goals-growth/artifact/index.html',
+  './layers/insurance/artifact/index.html',
+  './layers/learn-coach/artifact/index.html',
+  './layers/legal/artifact/index.html',
+  './layers/loans-lenders/artifact/index.html',
+  './layers/market-info/artifact/index.html',
+  './layers/personal-information/artifact/index.html',
+  './layers/portfolio-facts/artifact/index.html',
+  './layers/property-file/artifact/index.html',
+  './layers/recurring/artifact/index.html',
+  './layers/reserves-capex/artifact/index.html',
+  './layers/resources/artifact/index.html',
+  './layers/sell-exit/artifact/index.html',
+  './layers/sign/artifact/index.html',
+  './layers/system-requirements/artifact/index.html',
+  './layers/taxes/artifact/index.html',
+  './layers/tenant-screening/artifact/index.html',
+  './layers/vendors-professionals/artifact/index.html',
+  './layers/watchlist/artifact/index.html',
+  './layers/market-catalog/artifact/index.html',     // opened by app.js (Information Tiles), not the registry
   // the page scripts those drill-ins load from their own folder (a page is no use offline without them)
   './layers/document-navigator/artifact/navigator.js',
   './layers/maintenance/artifact/wo-logic.js',
@@ -111,7 +141,10 @@ const ASSETS = [
   './layers/deal-finder/artifact/candidates.js',      // W5-13: the listing candidates card
   './layers/payroll/artifact/payroll-api.js',         // W5-14
   './layers/payroll/artifact/payroll-print.js',
-  './layers/payroll/artifact/payroll.js'
+  './layers/payroll/artifact/payroll.js',
+  './layers/learn-coach/artifact/roadmap.js',         // W6-INT item 7
+  './layers/recurring/artifact/recurring-logic.js',
+  './layers/recurring/artifact/recurring-occurrences.js'
 ];
 
 const ANY_VERSION = { ignoreSearch: true };

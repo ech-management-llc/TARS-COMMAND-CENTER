@@ -33,9 +33,10 @@
   <div class="card" data-view-section="rows"><div id="sys-rows"></div></div>
 </div>
 
-<script src="../../../shared/fl-auth.js?v=20261212d"></script>
-<script src="../../../shared/fl-api.js?v=20261212d"></script>
-<script src="../../../shared/fl-api-overview.js?v=20261212d"></script>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-overview.js?v=20261218a"></script>
 <script>
 /* SYSTEM SCREEN (W2-01). One read, GET /api/connections/status (W1-11): the database, the assistant service, bank
    links and bank activity, Google, Text-TARS, documents, team, the board's email sender and the feature switches,
@@ -96,7 +97,7 @@
     });
   }
   window.addEventListener('message', function(e){
-    if(!e || e.origin !== location.origin) return;
+    if(!e || e.origin !== location.origin || e.source !== window.parent) return;
     var d = (e && e.data) || {}; if(d.type==='tcc:viewcfg') applyViewCfg(d.ops);
   });
   try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
