@@ -11,13 +11,20 @@
    predates the routes (404) or could not answer (503) gets one plain line and no controls. A switched-off sign-in
    (403 access_switched_off: closing switches off the owner too) gets one plain line saying so and no controls.
 
-   The account's name (W6-INT review RC-1): GET /api/tenant/status carries it as `name`, shown as text in the Close
-   block, and the Close button stays disabled until the typed text matches it exactly. A server that does not send
+   The account's name (W6-INT review RC-1): GET /api/tenant/status carries it as `name`, put on the page through
+   textContent only (never through innerHTML, even escaped), and the Close button stays disabled until the typed text matches it exactly. A server that does not send
    the name yet falls back to "anything other than spaces"; either way the server compares the text exactly and a
    mismatch is answered 422 with nothing changed. `closable: false` (the protected account the server never closes)
    shows one plain line and no close control.
 
    Download and Close share one busy marker: while one runs, the other says to wait instead of doing nothing.
+
+   After Close (review RC-2, re-check NEW-1): the server keeps GET /api/tenant/status readable for the owner of a
+   closing account, so coming back shows the closing view with its hold date. Every other route, the download
+   included, stays switched off for a closing account, so after Close and on the closing and closed views the
+   Download control is taken away and the page says downloading is no longer available (ask support). It never
+   promises a download the server will refuse. A refused download or close for a switched-off sign-in gets the
+   switched-off words (ask support).
 
    Every string that came from a server goes through esc() (all five characters) before it reaches innerHTML;
    messages are written with textContent. No inline handlers: every listener is added here. */
@@ -52,6 +59,7 @@
     'done here today. Downloading your data still works.';
 
   var CANNOT_CLOSE = 'This account cannot be closed from here. Ask support if you need to close it.';
+  var NO_DOWNLOAD = 'Downloading is no longer available for this account. If you need its data, ask support.';
   var SWITCHED_OFF = 'Your sign-in to this account has been switched off, so your data choices are not available. ' +
     'If the account is closing, ask support: they can reopen it during its hold period.';
 
@@ -98,13 +106,14 @@
         'the records can be deleted for good.</p>' +
         '<p>Closing does not cancel your subscription, release your phone numbers or disconnect Google or your ' +
         'bank. After closing you will see how to do each of those.</p>' +
-        '<p id="acct-close-first"><strong>Download your data first.</strong> Once the account is closed you can no ' +
-        'longer sign in, so you can no longer download it.</p>' +
+        '<p id="acct-close-first"><strong>Download your data first,</strong> while everything still works. Once ' +
+        'the account is closed, every sign-in in it is switched off and downloading is no longer available here; ' +
+        'during the hold you can come back to this page to see the date, and support can help with the data.</p>' +
         '<p id="acct-close-fresh">Closing needs a sign-in from the last two minutes. If you signed in earlier, sign ' +
         'out, sign back in, then come straight back here.</p>' +
         (want
           ? '<label for="acct-close-name">To confirm, type the account’s name exactly as written here: ' +
-            '<strong id="acct-close-want">' + esc(want) + '</strong></label>'
+            '<strong id="acct-close-want"></strong></label>'
           : '<label for="acct-close-name">To confirm, type the account’s name exactly as it is written</label>') +
         '<input id="acct-close-name" type="text" autocomplete="off" spellcheck="false" maxlength="300" ' +
           'aria-describedby="acct-close-msg">' +
@@ -125,6 +134,7 @@
         '<p>Every sign-in in it has been switched off.' +
         (when ? ' Its records are kept until <strong id="acct-purge-after">' + esc(when) + '</strong>.' : '') +
         ' To reopen it, ask support' + (when ? ' before then' : '') + '.</p>' +
+        '<p id="acct-no-download">' + esc(NO_DOWNLOAD) + '</p>' +
       '</div>';
   }
 
@@ -134,11 +144,16 @@
     state.tenantId = d.tenant_id || null;
     state.closeName = typeof d.name === 'string' && d.name !== '' ? d.name : null;
     var st = String(d.status || 'active');
-    var html = downloadBlock();
-    if (st === 'active') html += closeBlock(d);
-    else if (st === 'closing') html += closingBlock(d.purge_after);
-    else html += '<div id="acct-closed"><h3>This account is closed</h3><p>Ask support if you have questions.</p></div>';
+    // Download only while the account is active: the server switches it off for a closing or closed account.
+    var html;
+    if (st === 'active') html = downloadBlock() + closeBlock(d);
+    else if (st === 'closing') html = closingBlock(d.purge_after);
+    else html = '<div id="acct-closed"><h3>This account is closed</h3><p id="acct-no-download">' + esc(NO_DOWNLOAD) +
+      '</p></div>';
     b.innerHTML = html;
+    // the name goes in as text only (cross-repo contract): never through innerHTML
+    var want = $('acct-close-want');
+    if (want) want.textContent = state.closeName || '';
     show();
     wireExport();
     if (st === 'active' && d.closure_enabled === true && d.closable !== false) wireClose();
@@ -219,10 +234,10 @@
   function renderClosed(data) {
     var box = $('acct-close');
     if (!box) return;
-    // Closing switched this sign-in off too, so Download would only be refused now (review RC-2).
+    // Download goes: the server switches it off for a closing account (re-check NEW-1), so the page must not offer it.
+    state.syncClose = null;
     var ex = $('acct-export');
     if (ex && ex.parentNode) ex.parentNode.removeChild(ex);
-    state.syncClose = null;
     var when = fmtDate(data.purge_after);
     var steps = Array.isArray(data.not_done) ? data.not_done : [];
     box.innerHTML =
@@ -230,7 +245,7 @@
       '<p>Every sign-in in this account is now switched off, including yours.' +
       (when ? ' Your records are kept until <strong id="acct-purge-after">' + esc(when) + '</strong>.' : '') +
       ' To reopen the account, ask support' + (when ? ' before then' : '') + '.</p>' +
-      '<p>You can no longer download the account’s data from here.</p>' +
+      '<p id="acct-no-download">' + esc(NO_DOWNLOAD) + '</p>' +
       (steps.length ? '<p>Still to do, because closing does not do these:</p><ul id="acct-not-done">' +
         steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' : '');
     focusEl($('acct-closed-h'));

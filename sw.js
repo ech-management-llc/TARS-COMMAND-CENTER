@@ -16,7 +16,7 @@
 // 'shared/fl-api.js?v=20261128a' when there is no network. Each path keeps ONE cached copy: a newer
 // response replaces every older ?v= variant of the same path.
 
-const CACHE_NAME = 'tcc-tilehome-live-20261212f';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
+const CACHE_NAME = 'tcc-tilehome-live-20261218a';   // W1-13: routing rewrite + shared/*.js precache — was 20261128a
 
 const ASSETS = [
   './',
@@ -130,6 +130,7 @@ const ASSETS = [
   './layers/tenant-screening/artifact/index.html',
   './layers/vendors-professionals/artifact/index.html',
   './layers/watchlist/artifact/index.html',
+  './layers/market-catalog/artifact/index.html',     // opened by app.js (Information Tiles), not the registry
   // the page scripts those drill-ins load from their own folder (a page is no use offline without them)
   './layers/document-navigator/artifact/navigator.js',
   './layers/maintenance/artifact/wo-logic.js',

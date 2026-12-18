@@ -3,7 +3,8 @@
    from its own folder, so a tile opened offline for the first time still has its page.
    Plain node, no dependencies, no network:   node tests/w6_int_registry.test.js   (exit code 1 on failure)
 
-   1. Every config/layers.json drilldown (query and hash stripped) is in sw.js ASSETS, and the page exists on disk.
+   1. Every config/layers.json drilldown (query and hash stripped), and every drill-in page app.js opens by a
+      literal openDrillURL('./layers/...') (review RX-2: market-catalog), is in sw.js ASSETS and exists on disk.
    2. Every same-folder local <script src> of those pages is in ASSETS too.
    3. Every ASSETS entry under layers/ is a registry drill-in or one of those scripts (no stale entries), and the
       list has no duplicates.
@@ -36,6 +37,14 @@ const pages = new Set();
 CFG.layers.forEach((l) => {
   if (l && typeof l.drilldown === 'string' && l.drilldown) pages.add(P.normalize(l.drilldown.split(/[?#]/)[0]));
 });
+
+// drill-ins app.js opens directly, outside the registry (review RX-2)
+{
+  const appSrc = read('app.js');
+  const reOpen = /openDrillURL\('\.\/(layers\/[\w-]+\/artifact\/[\w-]+\.html)/g; let mo;
+  while ((mo = reOpen.exec(appSrc))) pages.add(P.normalize(mo[1]));
+}
+ok(pages.has('layers/market-catalog/artifact/index.html'), 'the app.js-opened market-catalog page is counted');
 
 section('1. every registry drill-in is precached');
 ok(pages.size >= 40, 'the registry lists its drill-ins (' + pages.size + ')');

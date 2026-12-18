@@ -21,8 +21,9 @@
      5  the page source: env.js first, fl-api.js before account-data.js, no inline handlers, a five-character
         escaper, no /api/me, no localStorage, the frozen no-access wording untouched in app.js
      6  W6-INT review fixes: the account's name shown as text and an exact match before Close (RC-1/RX-1);
-        download-first wording, no Download after closing, switched-off words and a line for a switched-off owner
-        (RC-2); the two-minute sign-in named (RB-1); Sign out everywhere hides the section (RB-2); Download and Close
+        download-first wording; after closing and on the closing and closed views no Download control and a
+        plain "no longer available, ask support" line (the server keeps status readable for a closing owner but
+        export stays switched off, re-check NEW-1); switched-off words and a line for a switched-off owner (RC-2); the two-minute sign-in named (RB-1); Sign out everywhere hides the section (RB-2); Download and Close
         say "wait" instead of failing silently (RB-3); closable false shows no close control (RB-4); the real
         redaction marker (RP-2)
 
@@ -251,7 +252,7 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
     ok(w.doc.activeElement === w.$('acct-closed-h'), 'the focus moves to the result heading');
     ok(!w.$('acct-close-go'), 'no close control after closing');
 
-    // download from the page (a fresh page: after closing, Download is gone, see section 6 RC-2)
+    // download from the page (a fresh page)
     const wd = makeWorld({ 'GET /api/tenant/status': STATUS_ACTIVE, 'GET /api/tenant/export': { status: 200 } }, { page: true });
     await settle();
     wd.$('acct-export-go').click(); await settle();
@@ -294,6 +295,14 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
     await settle();
     ok(/is closing/.test(closing.$('acct-data-body').textContent) && /January 12, 2027/.test(closing.$('acct-data-body').textContent), 'closing: says so with the hold date');
     ok(!closing.$('acct-close-go'), 'closing: no close control');
+    // RC-2 / NEW-1: the closing view (status stays readable for a closing owner) offers no Download, since the
+    // server keeps export switched off for a closing account, and says so instead of promising one
+    ok(!closing.$('acct-export-go') && !closing.$('acct-export'), 'NEW-1 closing: no Download control');
+    ok(/no longer available/.test(closing.$('acct-closing').textContent) && /ask support/.test(closing.$('acct-closing').textContent)
+       && !/still download/.test(closing.$('acct-data-body').textContent), 'NEW-1 closing: says downloading is no longer available');
+    const closedSt = makeWorld({ 'GET /api/tenant/status': { status: 200, body: Object.assign({}, STATUS_ACTIVE.body, { status: 'closed' }) } }, { page: true });
+    await settle();
+    ok(!closedSt.$('acct-export-go') && /no longer available/.test(closedSt.$('acct-closed').textContent), 'NEW-1 closed: no Download, says so');
     const hostileDate = makeWorld({ 'GET /api/tenant/status': { status: 200, body: Object.assign({}, STATUS_ACTIVE.body,
       { status: 'closing', purge_after: HOSTILE }) } }, { page: true });
     await settle();
@@ -328,6 +337,12 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
     const w = makeWorld({ 'GET /api/tenant/status': named(), 'POST /api/tenant/close': closeOk, 'GET /api/tenant/export': { status: 200 } }, { page: true });
     await settle();
     ok(w.$('acct-close-want') && w.$('acct-close-want').textContent === NAME, 'RC-1: the account\u2019s exact name is shown');
+    // the cross-repo contract: the name is put on the page through textContent only, never through innerHTML
+    ok(DATA_SRC.indexOf('esc(want)') < 0 && /\$\('acct-close-want'\)[\s\S]{0,80}\.textContent = state\.closeName/.test(DATA_SRC),
+       'RC-1: the name goes in through textContent, not innerHTML');
+    const amp = makeWorld({ 'GET /api/tenant/status': named({ name: 'Rivergate &amp; Co' }) }, { page: true });
+    await settle();
+    eq(amp.$('acct-close-want').textContent, 'Rivergate &amp; Co', 'RC-1: a name that looks like an entity is shown exactly as stored');
     ok(w.doc.querySelectorAll('#acct-close i').length === 0, 'RC-1: the name is shown as text, never as markup');
     const go = w.$('acct-close-go'), name = w.$('acct-close-name');
     for (const wrong of ['rivergate & co <i>x</i>', ' ' + NAME, NAME + ' ', 'Rivergate']) {
@@ -338,7 +353,8 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
     ok(!go.disabled, 'RC-1: the exact name enables Close');
     // RB-1 and RC-2: what the owner is told before closing
     const closeText = w.$('acct-close').textContent;
-    ok(/Download your data first/.test(closeText) && /no longer sign in/.test(closeText), 'RC-2: says to download first, before closing');
+    ok(/Download your data first/.test(closeText) && /switched off/.test(closeText) && /no longer available/.test(closeText)
+       && !/download again/.test(closeText), 'RC-2 / NEW-1: says to download first, and that downloading ends at closing');
     ok(/two minutes/.test(closeText), 'RB-1: says closing needs a sign-in in the last two minutes');
     // RP-2: the redaction marker is quoted as the file writes it
     ok(w.$('acct-export').textContent.indexOf('[redacted: secret]') >= 0 && w.$('acct-export').textContent.indexOf('REDACTED') < 0,
@@ -346,8 +362,12 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
     go.click(); await settle();
     w.$('acct-close-yes').click(); await settle();
     eq(w.calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body)), [{ confirm: NAME }], 'RC-1: Yes sends the exact name');
-    // RC-2: after closing, Download is gone (the owner is switched off and could not use it)
-    ok(!w.$('acct-export-go') && !w.$('acct-export'), 'RC-2: no Download control after closing');
+    // RC-2 / NEW-1: after closing, the server keeps export switched off for the closing account (only status stays
+    // readable), so Download is taken away and the page says so instead of promising it
+    ok(!w.$('acct-export-go') && !w.$('acct-export'), 'NEW-1: no Download control after closing');
+    ok(/no longer available/.test(w.$('acct-close').textContent) && /ask support/.test(w.$('acct-close').textContent)
+       && !/still download/.test(w.$('acct-data-body').textContent), 'NEW-1: the closed view says downloading is no longer available');
+    ok(!w.calls.some((c) => c.path === '/api/tenant/export'), 'NEW-1: nothing asks for the export after closing');
 
     // RB-4: an account the server will never close shows one plain line and no close control
     const ech = makeWorld({ 'GET /api/tenant/status': named({ closable: false }) }, { page: true });

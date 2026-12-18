@@ -180,11 +180,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261212f"></script>
-<script src="../../../shared/fl-api.js?v=20261212f"></script>
-<script src="../../../shared/fl-state.js?v=20261212f"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261212f"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261212f"></script>
+<script src="../../../shared/fl-auth.js?v=20261218a"></script>
+<script src="../../../shared/fl-api.js?v=20261218a"></script>
+<script src="../../../shared/fl-state.js?v=20261218a"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261218a"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261218a"></script>
 <script src="candidates.js"></script>
 <script>
   var BUYBOX_KEY='fl_buybox_v1', PIPE_KEY='fl_deal_pipeline_v1';
@@ -405,7 +405,7 @@
   window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261212f"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261218a"></script>
 <script>FLSettings.mount({tileId:'deal-finder'});</script>
 </body>
 </html>
