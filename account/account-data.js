@@ -19,12 +19,12 @@
 
    Download and Close share one busy marker: while one runs, the other says to wait instead of doing nothing.
 
-   After Close (review RC-2, re-check NEW-1): the server keeps GET /api/tenant/status readable for the owner of a
-   closing account, so coming back shows the closing view with its hold date. Every other route, the download
-   included, stays switched off for a closing account, so after Close and on the closing and closed views the
-   Download control is taken away and the page says downloading is no longer available (ask support). It never
-   promises a download the server will refuse. A refused download or close for a switched-off sign-in gets the
-   switched-off words (ask support).
+   After Close (review RC-2, owner ruling 2026-12-18): the server keeps GET /api/tenant/status and
+   GET /api/tenant/export open for the owner of a closing account, so the owner can still download their data
+   until the hold date. After Close the Download control stays, with a line saying it works until the hold date,
+   and coming back shows the closing view with Download above the closing words. A closed account (past its hold)
+   gets no Download and a line saying downloading is no longer available (ask support). A refused download or
+   close for a switched-off sign-in gets the switched-off words (ask support).
 
    Every string that came from a server goes through esc() (all five characters) before it reaches innerHTML;
    messages are written with textContent. No inline handlers: every listener is added here. */
@@ -79,8 +79,17 @@
     show();
   }
 
-  function downloadBlock() {
+  // The line shown with Download while the account is closing: it works until the hold date, and not after.
+  function untilText(purgeAfter) {
+    var when = fmtDate(purgeAfter);
+    return when ? 'You can still download your data until ' + when + '. After that date downloading is no longer available.'
+      : 'You can still download your data while the account is closing.';
+  }
+
+  // closing: true for a closing account, which adds the line saying Download works until the hold date.
+  function downloadBlock(closing, purgeAfter) {
     return '<div id="acct-export">' +
+        (closing ? '<p id="acct-download-until">' + esc(untilText(purgeAfter)) + '</p>' : '') +
         '<p>Download a zip file of every record in this account. Saved passwords, keys and other locked secrets ' +
         'are never unlocked: the file says [redacted: secret] in their place. Your stored documents come as links that work for a short time.</p>' +
         '<p>You can download once an hour.</p>' +
@@ -106,9 +115,10 @@
         'the records can be deleted for good.</p>' +
         '<p>Closing does not cancel your subscription, release your phone numbers or disconnect Google or your ' +
         'bank. After closing you will see how to do each of those.</p>' +
-        '<p id="acct-close-first"><strong>Download your data first,</strong> while everything still works. Once ' +
-        'the account is closed, every sign-in in it is switched off and downloading is no longer available here; ' +
-        'during the hold you can come back to this page to see the date, and support can help with the data.</p>' +
+        '<p id="acct-close-first"><strong>Download your data first</strong> if you can. Closing switches off every ' +
+        'sign-in in the account, but as its owner you can still download your data from this page while the ' +
+        'account is closing, until the end of the ' + esc(hold) + ' hold. After that date downloading is no longer ' +
+        'available here and support can help with the data.</p>' +
         '<p id="acct-close-fresh">Closing needs a sign-in from the last two minutes. If you signed in earlier, sign ' +
         'out, sign back in, then come straight back here.</p>' +
         (want
@@ -131,10 +141,9 @@
     var when = fmtDate(purgeAfter);
     return '<div id="acct-closing">' +
         '<h3>This account is closing</h3>' +
-        '<p>Every sign-in in it has been switched off.' +
+        '<p>Every sign-in in it has been switched off; you, as its owner, can still download its data here.' +
         (when ? ' Its records are kept until <strong id="acct-purge-after">' + esc(when) + '</strong>.' : '') +
         ' To reopen it, ask support' + (when ? ' before then' : '') + '.</p>' +
-        '<p id="acct-no-download">' + esc(NO_DOWNLOAD) + '</p>' +
       '</div>';
   }
 
@@ -144,10 +153,10 @@
     state.tenantId = d.tenant_id || null;
     state.closeName = typeof d.name === 'string' && d.name !== '' ? d.name : null;
     var st = String(d.status || 'active');
-    // Download only while the account is active: the server switches it off for a closing or closed account.
+    // Download while the account is active or closing (owner ruling 2026-12-18); not once it is closed.
     var html;
-    if (st === 'active') html = downloadBlock() + closeBlock(d);
-    else if (st === 'closing') html = closingBlock(d.purge_after);
+    if (st === 'active') html = downloadBlock(false) + closeBlock(d);
+    else if (st === 'closing') html = downloadBlock(true, d.purge_after) + closingBlock(d.purge_after);
     else html = '<div id="acct-closed"><h3>This account is closed</h3><p id="acct-no-download">' + esc(NO_DOWNLOAD) +
       '</p></div>';
     b.innerHTML = html;
@@ -234,18 +243,24 @@
   function renderClosed(data) {
     var box = $('acct-close');
     if (!box) return;
-    // Download goes: the server switches it off for a closing account (re-check NEW-1), so the page must not offer it.
+    // Download stays: the server keeps it open for the owner of a closing account until the hold date (owner ruling
+    // 2026-12-18). The Close controls are gone, so a later download has no close button to re-enable.
     state.syncClose = null;
-    var ex = $('acct-export');
-    if (ex && ex.parentNode) ex.parentNode.removeChild(ex);
+    var ex = $('acct-export'), go = $('acct-export-go');
+    if (ex && go && !$('acct-download-until')) {
+      var p = document.createElement('p');
+      p.id = 'acct-download-until';
+      p.textContent = untilText(data.purge_after);
+      ex.insertBefore(p, ex.firstChild);
+    }
     var when = fmtDate(data.purge_after);
     var steps = Array.isArray(data.not_done) ? data.not_done : [];
     box.innerHTML =
       '<h3 id="acct-closed-h" tabindex="-1">The account is closing</h3>' +
-      '<p>Every sign-in in this account is now switched off, including yours.' +
+      '<p>Every sign-in in this account is now switched off, including yours, except that you can still ' +
+      'download your data with the button above.' +
       (when ? ' Your records are kept until <strong id="acct-purge-after">' + esc(when) + '</strong>.' : '') +
       ' To reopen the account, ask support' + (when ? ' before then' : '') + '.</p>' +
-      '<p id="acct-no-download">' + esc(NO_DOWNLOAD) + '</p>' +
       (steps.length ? '<p>Still to do, because closing does not do these:</p><ul id="acct-not-done">' +
         steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' : '');
     focusEl($('acct-closed-h'));
