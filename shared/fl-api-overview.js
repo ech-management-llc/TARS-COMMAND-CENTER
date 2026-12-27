@@ -148,7 +148,7 @@
   }
 
   function openBtn(id, label) {
-    return '<button type="button" class="xref" data-open="' + esc(id) + '" title="' + esc(label) + '">' + esc(label) + ' ↗</button>';
+    return '<button type="button" class="xref" data-open="' + esc(id) + '" title="' + esc(label) + '">' + esc(label) + '</button>';
   }
 
   // ── WATCHLIST ─────────────────────────────────────────────────────────────────────────────

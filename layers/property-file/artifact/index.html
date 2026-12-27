@@ -104,11 +104,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261218b"></script>
-<script src="../../../shared/fl-api.js?v=20261218b"></script>
-<script src="../../../shared/fl-api-portfolio.js?v=20261218b"></script>
-<script src="../../../shared/fl-linked-docs.js?v=20261218b"></script>
-<script src="../../../shared/fl-state.js?v=20261218b"></script>
+<script src="../../../shared/fl-auth.js?v=20261227a"></script>
+<script src="../../../shared/fl-api.js?v=20261227a"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261227a"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20261227a"></script>
+<script src="../../../shared/fl-state.js?v=20261227a"></script>
 <script>
   var PROPS = [], ENTITIES = [], FACTS = [];
   var EDIT_ID = null, EDIT_BUSY = false;   // TD-252: the id (as a string) of the property open in the form, null while adding; true from Save pressed until the answer
@@ -490,7 +490,7 @@
   }
 
   function section(label, tileId, tileLabel, body){
-    return '<div class="card"><div class="pf-sechead"><div class="section-label">'+esc(label)+'</div>'+(tileId?xref(tileLabel+' ↗',tileId):'')+'</div>'+body+'</div>';
+    return '<div class="card"><div class="pf-sechead"><div class="section-label">'+esc(label)+'</div>'+(tileId?xref(tileLabel,tileId):'')+'</div>'+body+'</div>';
   }
   function emptyLine(t){ return '<div class="small muted" style="padding:4px 2px">'+esc(t)+'</div>'; }
   function table(head, rows){ return '<table><thead><tr>'+head.map(function(h){ return '<th>'+esc(h)+'</th>'; }).join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'; }
@@ -760,7 +760,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261218b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261227a"></script>
 <script>try{ FLSettings.mount({tileId:'property-file'}); }catch(e){}</script>
 </body>
 </html>

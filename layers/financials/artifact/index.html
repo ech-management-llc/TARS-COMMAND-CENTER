@@ -36,7 +36,6 @@
   .rep td.amt,.rep th.amt{text-align:right;white-space:nowrap}
   .rep tr.tot td{font-weight:800;border-top:1px solid var(--line)}
   .rep .rnote{font-size:11px;color:var(--dim);line-height:1.45;margin-top:2px}
-  .filt .btn.on{border-color:var(--green);color:var(--green)}
   .trow{display:grid;grid-template-columns:86px 1fr 1fr;gap:8px;align-items:center;font-size:12px;padding:4px 0;border-top:1px solid var(--line)}
   .bar{height:8px;border-radius:4px;background:var(--surf2);overflow:hidden}
   .bar i{display:block;height:100%;background:var(--green)}
@@ -129,11 +128,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261218b"></script>
-<script src="../../../shared/fl-api.js?v=20261218b"></script>
-<script src="../../../shared/fl-state.js?v=20261218b"></script>
-<script src="../../../shared/fl-scope-select.js?v=20261218b"></script>
-<script src="../../../shared/fl-api-financials.js?v=20261218b"></script>
+<script src="../../../shared/fl-auth.js?v=20261227a"></script>
+<script src="../../../shared/fl-api.js?v=20261227a"></script>
+<script src="../../../shared/fl-state.js?v=20261227a"></script>
+<script src="../../../shared/fl-scope-select.js?v=20261227a"></script>
+<script src="../../../shared/fl-api-financials.js?v=20261227a"></script>
 <script>
   // FINANCIALS_TILE (W2-18). Reads the AUTHED, per-principal /api/dashboard/scoped. When the person
   // narrows the company selection, the SERVER recalculates (?entity_codes=): rules, headline, reports
@@ -150,7 +149,7 @@
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id},window.location.origin); }catch(e){} }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-  function money(n){ if(n==null||isNaN(n)) return '—'; n=Number(n); var a=Math.abs(n); if(a>=1e6) return '$'+(n/1e6).toFixed(2)+'M'; if(a>=1e3) return '$'+(n/1e3).toFixed(1)+'K'; return '$'+n.toLocaleString('en-US'); }
+  function money(n){ if(n==null||isNaN(n)) return '—'; n=Number(n); var a=Math.abs(n), s=(n<0?'-':'')+'$'; if(a>=1e6) return s+(a/1e6).toFixed(2)+'M'; if(a>=1e3) return s+(a/1e3).toFixed(1)+'K'; return s+a.toLocaleString('en-US'); }
   function ts(iso){ if(!iso) return '—'; var d=new Date(iso); if(isNaN(d.getTime())) return iso; return d.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true}); }
   function ruleColor(s){ return s==='RED'?'rr':s==='YELLOW'?'ry':s==='GREEN'?'rg':''; }
   function fmtLtv(v){ return v==null?'—':(Math.round(v*1000)/10)+'%'; }
@@ -218,13 +217,14 @@
     var lab=$('hmscope'), cards;
     if(!VIEW){
       lab.textContent=VIEW_ERR&&VIEW_ERR.loading?'loading…':'';
-      cards=[['Revenue YTD',null],['NOI YTD',null],['Cash',null],['Debt',null]];
+      cards=[['Revenue YTD',null],['NOI YTD',null],['Cash',null],['Bank-linked debt',null]];
     } else {
       var hm=VIEW.headline_metrics||{};
       lab.textContent=isAll()?'all companies':('selected: '+SEL.length+' of '+allCodes().length+' (recalculated by the server)');
-      cards=[['Revenue YTD',hm.total_revenue_ytd],['NOI YTD',hm.total_noi_ytd],['Cash',hm.cash_position],['Debt',hm.total_debt]];
+      cards=[['Revenue YTD',hm.total_revenue_ytd],['NOI YTD',hm.total_noi_ytd],['Cash',hm.cash_position],['Bank-linked debt',hm.total_debt,1]];
     }
-    $('headline').innerHTML=cards.map(function(m){ return '<div class="t"><div class="v">'+esc(money(m[1]))+'</div><div class="k">'+m[0]+'</div></div>'; }).join('');
+    $('headline').innerHTML=cards.map(function(m){ return '<div class="t"'+(m[2]?' title="'+DEBT_TITLE+'"':'')+'><div class="v">'+esc(m[2]?zeroDash(m[1]):money(m[1]))+'</div><div class="k">'+m[0]+'</div></div>'; }).join('')+
+      (VIEW?'<div class="small dim" id="debtnote" style="grid-column:1/-1">'+DEBT_TITLE+'</div>':'');
   }
 
   function ruleTd(rule, kind){
@@ -243,10 +243,10 @@
         '<td><span class="ck">'+(on?'✓':'')+'</span>'+esc(e.name||c)+'</td>'+
         '<td>'+(linked?esc(money(e.cash)):'—')+'</td>'+
         '<td class="muted">'+esc(money(e.noi_ytd))+'</td>'+
-        '<td class="muted">'+esc(money(e.debt))+'</td>'+
+        '<td class="muted" title="'+DEBT_TITLE+'">'+esc(zeroDash(e.debt))+'</td>'+
         ruleTd(e.ltv,'ltv')+ruleTd(e.per_door,'per_door')+'</tr>';
     }).join('');
-    $('entities').innerHTML='<thead><tr><th>COMPANY</th><th>CASH</th><th>NOI YTD</th><th>DEBT</th><th>LTV</th><th>PER DOOR</th></tr></thead><tbody>'+rows+'</tbody>';
+    $('entities').innerHTML='<thead><tr><th>COMPANY</th><th>CASH</th><th>NOI YTD</th><th>BANK-LINKED DEBT</th><th>LTV</th><th>PER DOOR</th></tr></thead><tbody>'+rows+'</tbody>';
   }
 
   function renderScopeNote(){
@@ -307,7 +307,7 @@
     else if(!isFinite(n)) cell='<b>—</b>'+held+' <span class="pill">excluded from '+poss(P.name)+' rollup</span>';   // unparseable: show less, FL's reason below says why
     else if(n!==100) cell='<b>'+esc(pct)+'%</b>'+held+' <span class="pill ry">partner stake · excluded from '+poss(P.name)+' rollup</span>';
     else cell='<b>'+esc(pct)+'%</b>'+held+' <span class="pill">excluded from '+poss(P.name)+' rollup</span>';   // 100 yet unconsolidated = the chain to THIS parent is not wholly owned; FL says so below
-    return cell+'<div class="rreason">'+esc(u.reason||'')+'</div>';
+    return cell+'<div class="rreason">'+esc(/\(NULL\)/.test(u.reason||'') ? 'The ownership percent is not recorded yet, so it is left out. Set it on Entities.' : (u.reason||''))+'</div>';
   }
   // a company in scope that appears in NO FL entry: the Entities tile's own ownership cell for that row
   function othersCell(code){
@@ -325,6 +325,8 @@
   }
   // FL computes each entry over THIS caller's granted codes (a member sees a truncated rollup) — the payload's own
   // `scope` says so; carried on every card so a truncated figure never reads as THE parent's rollup
+  // FL's debt figure is linked card and loan ACCOUNTS only (reports._total_debt), never the mortgages typed in
+  var DEBT_TITLE='Bank-linked debt is cards and loans linked at the bank. Mortgages you enter are counted in LTV and on the balance sheet.';
   var ZERO_TITLE='— = the Foundation Layer reports exactly 0 here; 0 is also what it reports when no accounts are linked yet';
   function isZero(v){ return typeof v==='number' ? v===0 : (typeof v==='string' && /^\s*[-+]?0+(\.0+)?\s*$/.test(v)); }   // a REPORTED zero only — never null, garbage or a non-number
   function zeroDash(v){ return (v==null || isZero(v)) ? '—' : money(v); }
@@ -339,7 +341,7 @@
         '<div class="rdoors">'+doorsTxt(f.doors)+'</div></div>'+
       // Revenue/NOI are ledger sums (the regime pill says when the ledger is empty); Cash/Debt sum LINKED accounts, where FL's
       // exact 0 also means "no accounts linked" — so ONLY null / 0 read "—" (a signed figure, incl. negative, is shown)
-      '<div class="hm">'+[['Revenue YTD',money(f.revenue_ytd),''],['NOI YTD',money(f.noi_ytd),''],['Cash',zeroDash(f.cash),isZero(f.cash)?ZERO_TITLE:''],['Debt',zeroDash(f.debt),isZero(f.debt)?ZERO_TITLE:'']].map(function(m){ return '<div class="t"'+(m[2]?' title="'+m[2]+'"':'')+'><div class="v">'+m[1]+'</div><div class="k">'+m[0]+'</div></div>'; }).join('')+'</div>'+
+      '<div class="hm">'+[['Revenue YTD',money(f.revenue_ytd),''],['NOI YTD',money(f.noi_ytd),''],['Cash',zeroDash(f.cash),isZero(f.cash)?ZERO_TITLE:''],['Bank-linked debt',zeroDash(f.debt),isZero(f.debt)?ZERO_TITLE:'']].map(function(m){ return '<div class="t"'+(m[2]?' title="'+m[2]+'"':'')+'><div class="v">'+m[1]+'</div><div class="k">'+m[0]+'</div></div>'; }).join('')+'</div>'+
       kids.map(function(c){ return '<div class="rmem"><span>'+esc(nameOf(c))+'</span> '+ownCellConsolidated(c,P)+'</div>'; }).join('')+
       U.map(function(u){ return '<div class="rmem"><span>'+esc(u.name||nameOf(u.code))+'</span> '+ownCellUnconsolidated(u,P)+'</div>'; }).join('')+
       (entry.reconciles_to_standalone_sum===false ? '<div class="livewire" style="margin:8px 0 0">This roll-up does not add up to the companies&rsquo; own totals.</div>' : '')+
