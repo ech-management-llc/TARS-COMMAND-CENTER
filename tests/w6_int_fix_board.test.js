@@ -36,13 +36,10 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 const PROD_SUPA = 'https://vnsbmzbnvszgsibttkot.supabase.co';
 const FAKE_STAGING_URL = 'https://made-up-staging-ref.supabase.co';
 const FAKE_STAGING_ANON = 'sb_publishable_made_up_staging_key';
-const STAGING_BLANK = "staging: {\n      supabaseUrl: '',\n      anon: '',";
-const FILLED = (function () {
-  const i = ENV_SRC.indexOf(STAGING_BLANK);
-  if (i < 0) return null;
-  return ENV_SRC.slice(0, i) + "staging: {\n      supabaseUrl: '" + FAKE_STAGING_URL + "',\n      anon: '" + FAKE_STAGING_ANON + "'," +
-    ENV_SRC.slice(i + STAGING_BLANK.length);
-})();
+const STAGING_VALUES = /staging: \{\r?\n      supabaseUrl: '[^']*',\r?\n      anon: '[^']*',/;
+const FILLED = STAGING_VALUES.test(ENV_SRC)
+  ? ENV_SRC.replace(STAGING_VALUES, "staging: {\n      supabaseUrl: '" + FAKE_STAGING_URL + "',\n      anon: '" + FAKE_STAGING_ANON + "',")
+  : null;
 
 function inlineScript(html, marker) {
   const found = inlineScriptBodies(html).find((b) => b.indexOf(marker) >= 0);
