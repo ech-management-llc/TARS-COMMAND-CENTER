@@ -49,10 +49,10 @@
       apiBase: 'https://api.foundationlayerhq.com',
       agentBase: 'https://fl-agent.fly.dev'
     },
-    // The owner creates the staging project; its URL and publishable key go here on the owner's word.
+    // A separate project with fictitious data only and sign-up off. The publishable key is public by design.
     staging: {
-      supabaseUrl: '',
-      anon: '',
+      supabaseUrl: 'https://fgvgxgcuiaqvhqyipifc.supabase.co',
+      anon: 'sb_publishable_HjAL9DSWB_KB4Rw8gt71UQ_U3chBoyA',
       apiBase: 'https://foundation-layer-staging.fly.dev',
       agentBase: 'https://fl-agent-staging.fly.dev'
     },

@@ -95,10 +95,10 @@ function rowText(doc, name) {
   {
     const ENV_SRC = fs.readFileSync(path.join(ROOT, 'config', 'env.js'), 'utf8');
     const API_SRC = fs.readFileSync(path.join(ROOT, 'shared', 'fl-api.js'), 'utf8');
-    const BLANK = "staging: {\n      supabaseUrl: '',\n      anon: '',";
-    const FILLED = ENV_SRC.indexOf(BLANK) >= 0
-      ? ENV_SRC.replace(BLANK, "staging: {\n      supabaseUrl: 'https://made-up-staging-ref.supabase.co',\n      anon: 'sb_publishable_made_up_staging_key',")
-      : null;
+    const STAGING_VALUES = /staging: \{\r?\n      supabaseUrl: '[^']*',\r?\n      anon: '[^']*',/;
+    const withStaging = (url, anon) => (STAGING_VALUES.test(ENV_SRC)
+      ? ENV_SRC.replace(STAGING_VALUES, "staging: {\n      supabaseUrl: '" + url + "',\n      anon: '" + anon + "',") : null);
+    const FILLED = withStaging('https://made-up-staging-ref.supabase.co', 'sb_publishable_made_up_staging_key');
     ok(FILLED !== null, 'the staging placeholders are where the owner fills them');
     function store() { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), key: (i) => Array.from(m.keys())[i] || null, get length() { return m.size; } }; }
     function boot(src) {
@@ -134,8 +134,8 @@ function rowText(doc, name) {
       const devRow = rowText(dev.doc, 'Domain and web addresses') || '';
       ok(dev.errors.length === 0 && /can't check this from here/.test(devRow) && !/this page loaded from/.test(devRow), 'System Requirements ' + q + ' on localhost:3000 does not call a developer machine a working domain: ' + devRow);
     }
-    const blank = boot(ENV_SRC);
-    ok(new URL(blank.flApi.base).hostname.endsWith('.invalid') && !prodHost(blank.flApi.base), 'staging not set up yet: flApi points at an address that cannot resolve, never production (' + blank.flApi.base + ')');
+    const blank = boot(withStaging('', '') || '');
+    ok(new URL(blank.flApi.base).hostname.endsWith('.invalid') && !prodHost(blank.flApi.base), 'a staging copy that is not set up: flApi points at an address that cannot resolve, never production (' + blank.flApi.base + ')');
   }
 
   section('3. iframe messaging: own origin only');

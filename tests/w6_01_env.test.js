@@ -10,7 +10,7 @@
      1  production hosts: exactly the production table; ?env=staging is ignored; boardHost is the board's host
      2  drift: the production values equal index.html's inline config and the fallbacks in shared/fl-auth.js and
         shared/fl-api.js
-     3  developer hosts: no param is production; ?env=staging while not set up fails closed (.invalid, a warning, no
+     3  developer hosts: no param is production; ?env=staging on a copy that is not set up fails closed (.invalid, a warning, no
         production value anywhere); a filled staging table gives the staging values; boardHost is location.host
      4  the choice is kept for the tab; ?env=production clears it; an unknown name is production plus a warning
      5  any other host is production, whatever it asks for
@@ -46,16 +46,20 @@ const PROD_HOSTNAMES = ['vnsbmzbnvszgsibttkot.supabase.co', 'api.foundationlayer
 const INVALID = 'https://staging-not-configured.invalid';
 const TOKEN_KEYS = ['fl_auth_token', 'fl_auth_refresh', 'fl_auth_exp', 'fl_auth_email', 'fl_auth_ended'];
 
-// The staging table with made-up values, for the "owner has set it up" case.
+// Staging is set up (the owner's word, 2026-12-27). Its table with made-up values, and with none (a copy that is
+// not set up must still fail closed), are made from the real file.
+const STAGING_URL = 'https://fgvgxgcuiaqvhqyipifc.supabase.co';
 const FAKE_STAGING_URL = 'https://made-up-staging-ref.supabase.co';
 const FAKE_STAGING_ANON = 'sb_publishable_made_up_staging_key';
-const STAGING_BLANK = "staging: {\n      supabaseUrl: '',\n      anon: '',";
-function filledSource() {
-  const i = SRC.indexOf(STAGING_BLANK);
-  if (i < 0) return null;
-  return SRC.slice(0, i) + "staging: {\n      supabaseUrl: '" + FAKE_STAGING_URL + "',\n      anon: '" + FAKE_STAGING_ANON + "'," +
-    SRC.slice(i + STAGING_BLANK.length);
+const STAGING_VALUES = /staging: \{\n      supabaseUrl: '([^']*)',\n      anon: '([^']*)',/;
+const STAGING_REAL = STAGING_VALUES.exec(SRC.split('\r\n').join('\n')) || ['', '', ''];
+function stagingSource(url, anon) {
+  const src = SRC.split('\r\n').join('\n');
+  if (!STAGING_VALUES.test(src)) return null;
+  return src.replace(STAGING_VALUES, "staging: {\n      supabaseUrl: '" + url + "',\n      anon: '" + anon + "',");
 }
+const BLANK = stagingSource('', '');
+function filledSource() { return stagingSource(FAKE_STAGING_URL, FAKE_STAGING_ANON); }
 
 /* A fake Storage. Like the real one its methods live on a prototype (env.js guards them there on developer
    hosts); each call makes a fresh class, as each browser tab has its own Storage.prototype. view(s) is a second
@@ -155,13 +159,13 @@ section('3. developer hosts');
   ok(r.doc.getElementById('fl-env-banner') === null, 'no notice');
 
   ['localhost', '127.0.0.1', '[::1]', 'board.localhost'].forEach(function (h) {
-    const s = load({ hostname: h, port: 3000, search: '?env=staging' });
+    const s = load({ hostname: h, port: 3000, search: '?env=staging', src: BLANK });
     eq(s.env.name, 'staging', h + ': ?env=staging is honoured');
     eq(s.env.configured, false, h + ': the staging copy is not set up yet');
     eq(s.env.boardHost, h + ':3000', h + ': boardHost is location.host off production');
   });
 
-  const s = load({ hostname: 'localhost', port: 3000, search: '?env=staging' });
+  const s = load({ hostname: 'localhost', port: 3000, search: '?env=staging', src: BLANK });
   eq([s.win.FL_SUPABASE.url, s.win.FL_API_BASE, s.win.FL_AGENT_BASE, s.env.apiBase, s.env.agentBase, s.env.supabaseUrl],
     [INVALID, INVALID, INVALID, INVALID, INVALID, INVALID], 'not set up: every address is the unroutable .invalid host');
   ok([s.win.FL_SUPABASE.url, s.win.FL_API_BASE, s.win.FL_AGENT_BASE].every((u) => hostOf(u).endsWith('.invalid')),
@@ -172,8 +176,14 @@ section('3. developer hosts');
   eq(s.warnings.length, 1, 'one console warning');
   ok(s.warnings[0] && s.warnings[0].indexOf('not set up') >= 0, 'the warning says the copy is not set up');
 
-  const l = load({ hostname: 'localhost', port: 3000, search: '?env=local' });
+  const l = load({ hostname: 'localhost', port: 3000, search: '?env=local', src: BLANK });
   eq([l.env.name, l.env.configured, l.win.FL_API_BASE], ['local', false, INVALID], 'local while staging is not set up also fails closed');
+
+  eq(STAGING_REAL[1], STAGING_URL, 'the real file: staging is its own project, not production');
+  ok(STAGING_REAL[2].indexOf('sb_publishable_') === 0 && STAGING_REAL[2] !== PROD.anon, 'the real file: staging has its own publishable key, never a secret one');
+  const real = load({ hostname: 'localhost', port: 3000, search: '?env=staging' });
+  eq([real.env.configured, real.win.FL_SUPABASE.url, real.win.FL_SUPABASE.anon], [true, STAGING_URL, STAGING_REAL[2]], 'the real file: staging is set up');
+  ok(flValues(real.win).every((v) => PROD_HOSTNAMES.indexOf(hostOf(v)) < 0 && v !== PROD.anon), 'the real file: staging holds no production address or key');
 
   const FILLED = filledSource();
   ok(FILLED !== null, 'the staging placeholders are where the owner fills them');
@@ -268,7 +278,7 @@ function signedIn(extra) {
 
 section('7. the notice');
 {
-  const s = load({ hostname: 'localhost', search: '?env=staging' });
+  const s = load({ hostname: 'localhost', search: '?env=staging', src: BLANK });
   const b = s.doc.getElementById('fl-env-banner');
   ok(b !== null, 'staging shows #fl-env-banner');
   if (b) {
@@ -302,7 +312,7 @@ ok(SRC.indexOf('=>') < 0 && SRC.indexOf('let ') < 0 && SRC.indexOf('const ') < 0
 {
   // every quoted https address in the file is one of the known copies
   const allowed = ['vnsbmzbnvszgsibttkot.supabase.co', 'api.foundationlayerhq.com', 'fl-agent.fly.dev',
-    'foundation-layer-staging.fly.dev', 'fl-agent-staging.fly.dev', 'staging-not-configured.invalid'];
+    hostOf(STAGING_URL), 'foundation-layer-staging.fly.dev', 'fl-agent-staging.fly.dev', 'staging-not-configured.invalid'];
   const found = [];
   let i = SRC.indexOf("'https://");
   while (i >= 0) {
