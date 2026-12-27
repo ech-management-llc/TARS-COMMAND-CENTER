@@ -18,6 +18,7 @@
   .btn-mini.danger:hover { background: #fca5a5; color: #1a1a2e; }
 
   .path { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 auto;padding:12px 16px 0;max-width:1400px;font-size:12px }
+  #ds-setbar { max-width:1400px;margin:12px auto 0;padding:0 16px }
   .path-btn { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3b82f6;background:transparent;border:1px solid #cbd5e0;border-radius:999px;padding:3px 10px;cursor:pointer }
   .wrap { max-width:1400px;margin:0 auto;padding:12px 16px 0 }
 
@@ -311,12 +312,12 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261227a"></script>
-<script src="../../../shared/fl-state.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261227a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261227b"></script>
+<script src="../../../shared/fl-state.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261227b"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261227b"></script>
 <script>
 const FIELDS = ['title','entity','type','units','year-built','asking','purchase','market-value','closing','rehab','reserves','down','loan','rents','vacancy','opex','debt','liq-current','liq-out','notes'];
 const STORAGE_KEY = 'ech-deal-screener-v1';
@@ -460,15 +461,17 @@ function compute() {
   const debt = num('debt');
   const units = Math.max(num('units') || 1, 1);
 
+  // A blank box is not a zero: a figure that needs it stays a dash until it is typed (0 typed is a real zero).
+  const loanKnown = fieldVal('loan') !== null, noiKnown = rents > 0 && fieldVal('opex') !== null, cfKnown = noiKnown && fieldVal('debt') !== null;
   const egi = (rents * 12) * (1 - vacancyPct);
   const noi = egi - (opex * 12);
   const ads = debt * 12;
   const cashFlow = noi - ads;
   // LTV = loan-to-VALUE (market value / ARV), not purchase price. Falls back to purchase only until a value is entered.
   const value = num('market-value');
-  const ltv = value > 0 ? loan / value : (purchase > 0 ? loan / purchase : null);
-  const dscr = ads > 0 ? noi / ads : null;
-  const perDoor = units > 0 ? cashFlow / units / 12 : null;
+  const ltv = !loanKnown ? null : value > 0 ? loan / value : (purchase > 0 ? loan / purchase : null);
+  const dscr = (noiKnown && ads > 0) ? noi / ads : null;
+  const perDoor = cfKnown ? cashFlow / units / 12 : null;
 
   const liqCurrent = num('liq-current');
   const liqOut = num('liq-out');
@@ -480,9 +483,9 @@ function compute() {
   document.getElementById('c-tpc').textContent = fmtMoney(tpc);
   document.getElementById('c-ltv').textContent = ltv === null ? '—' : fmtPct(ltv);
   document.getElementById('c-egi').textContent = fmtMoney(egi);
-  document.getElementById('c-noi').textContent = fmtMoney(noi);
+  document.getElementById('c-noi').textContent = noiKnown ? fmtMoney(noi) : '—';
   document.getElementById('c-ads').textContent = fmtMoney(ads);
-  document.getElementById('c-cf').textContent = fmtMoney(cashFlow);
+  document.getElementById('c-cf').textContent = cfKnown ? fmtMoney(cashFlow) : '—';
   document.getElementById('c-dscr').textContent = fmtMult(dscr);
   document.getElementById('c-pd').textContent = perDoor === null ? '—' : fmtMoney(perDoor);
   document.getElementById('c-liq').textContent = (liqCurrent === 0) ? '—' : fmtMoney(liqAfter);
@@ -523,7 +526,7 @@ function compute() {
   const pdVal = document.getElementById('gate-pd');
   const pdStatus = document.getElementById('gate-pd-status');
   if (perDoor === null) {
-    pdEl.className = 'gate gray'; pdVal.textContent = '—'; pdStatus.textContent = 'awaiting input';
+    pdEl.className = 'gate gray'; pdVal.textContent = '—'; pdStatus.textContent = rents > 0 ? 'needs costs and loan payment' : 'awaiting input';
     gates.push({ name: 'PerDoor', state: 'gray' });
   } else {
     pdVal.textContent = fmtMoney(perDoor) + '/mo';
@@ -579,6 +582,8 @@ function compute() {
   const yellows = gates.filter(g => g.state === 'yellow').map(g => g.name);
   const greens = gates.filter(g => g.state === 'green').map(g => g.name);
   const grays = gates.filter(g => g.state === 'gray').length;
+  // a rule nobody can check yet is never a pass (no loan payment at all, typed as 0, has no DSCR to check)
+  const missing = gates.filter(g => g.state === 'gray' && g.name !== 'Headroom' && !(g.name === 'DSCR' && fieldVal('debt') === 0)).map(g => g.name);
 
   const verdictEl = document.getElementById('verdict');
   const verdictHeadline = document.getElementById('verdict-headline');
@@ -597,6 +602,10 @@ function compute() {
     verdictEl.className = 'verdict yellow';
     verdictHeadline.textContent = '⚠ CAUTION';
     verdictReasons.textContent = `Below target on: ${yellows.join(', ')}. Re-trade or restructure required before approval.`;
+  } else if (missing.length) {
+    verdictEl.className = 'verdict gray';
+    verdictHeadline.textContent = 'Not enough numbers yet';
+    verdictReasons.textContent = `Still needed to check: ${missing.join(', ')}. Fill in the blank boxes (type 0 where it really is zero).`;
   } else {
     verdictEl.className = 'verdict green';
     verdictHeadline.textContent = '✓ PROCEED';
@@ -715,7 +724,8 @@ function exportMarkdown() {
   const purchase = num('purchase');
   const loan = num('loan');
   const value = num('market-value');
-  const ltv = value > 0 ? loan / value : (purchase > 0 ? loan / purchase : null);
+  const loanKnown = fieldVal('loan') !== null, noiKnown = num('rents') > 0 && fieldVal('opex') !== null, cfKnown = noiKnown && fieldVal('debt') !== null;   // as compute()
+  const ltv = !loanKnown ? null : value > 0 ? loan / value : (purchase > 0 ? loan / purchase : null);
   const rents = num('rents');
   const opex = num('opex');
   const debt = num('debt');
@@ -724,7 +734,7 @@ function exportMarkdown() {
   const noi = egi - (opex * 12);
   const ads = debt * 12;
   const cashFlow = noi - ads;
-  const dscr = ads > 0 ? noi / ads : null;
+  const dscr = (noiKnown && ads > 0) ? noi / ads : null;
   const units = Math.max(num('units') || 1, 1);
   const perDoor = cashFlow / units / 12;
   const liqAfter = num('liq-current') - num('liq-out');
@@ -768,7 +778,7 @@ function exportMarkdown() {
 | **NOI** | **${fmtMoney(noi)}** |
 | Annual Debt Service | (${fmtMoney(ads)}) |
 | **Net Cash Flow** | **${fmtMoney(cashFlow)}** |
-| Per-door / month | ${fmtMoney(perDoor)} |
+| Per-door / month | ${cfKnown ? fmtMoney(perDoor) : '—'} |
 | **DSCR** | **${dscr===null?'—':fmtMult(dscr)}** |
 
 ## Liquidity
@@ -913,18 +923,20 @@ function syncDecision(){
 }
 // A save still waiting for the deal on screen goes now instead of being dropped when another deal is opened here.
 // Answers the body sent, or null.
-function flushSync(){
+function flushSync(closing){
   if(!_decT) return null;
   clearTimeout(_decT); _decT=null;
   if(!(DEAL_ID && DEAL && !BUSY && OPEN_STAGES.indexOf(DEAL.stage) >= 0 && signedIn() && window.flDeals && flDeals.updateX)) return null;
-  return sendSync();
+  return sendSync(closing);
 }
+// Leaving the page (Back, another tile, closing the tab) sends a waiting save too.
+if (window.addEventListener) window.addEventListener('pagehide', function () { flushSync(true); });
 // Send syncBody() for the deal on screen, unless it is what was sent last. Answers the body sent, or null.
-function sendSync(){
+function sendSync(closing){
   var body=syncBody(), key=JSON.stringify(body), id=DEAL_ID, prev=LAST_SENT;
   if(key===LAST_SENT) return null;
   LAST_SENT=key;
-  flDeals.updateX(id, body).then(function(r){
+  flDeals.updateX(id, body, closing===true ? {keepalive:true} : undefined).then(function(r){
     if(id!==DEAL_ID){
       // another deal was opened meanwhile: speak up only if the save for the earlier one did not land
       if(r && r.ok){ if(DEALS_CARD) DEALS_CARD.reload(); }

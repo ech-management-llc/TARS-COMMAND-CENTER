@@ -71,7 +71,7 @@ function makeWorld(routes, opts) {
     FL_API_BASE: BASE,
     localStorage: ls.api,
     FormData: function () {},
-    addEventListener() {},
+addEventListener(t, fn) { if (t === 'pagehide') (win.onHide = win.onHide || []).push(fn); },
     fetch: async (url, init) => {
       const u = new URL(url);
       const method = (init && init.method) || 'GET';
@@ -887,6 +887,20 @@ async function main() {
   }
 
   // ── 6. The pages themselves ───────────────────────────────────────
+  {
+    // a blank box is not a zero: nothing is scored, and nothing is a pass, on a number nobody typed
+    const w = await openPage(DECIDER, 'function analysisFromFields', { '/api/entities': { status: 200, body: [] } }, {});
+    const put = (id, v) => type(w.$(id), v), gates = () => ['ltv', 'dscr', 'pd'].map(g => w.$('gate-' + g).textContent);
+    put('purchase', '150000'); put('rents', '1500'); put('liq-current', '900000');
+    eq(gates(), ['—', '—', '—'], 'a price and a rent alone give no loan-to-value, coverage or per-door figure');
+    eq([w.$('c-noi').textContent, w.$('c-cf').textContent], ['—', '—'], 'nor an income after costs');
+    eq(w.$('verdict-headline').textContent, 'Not enough numbers yet', 'and the preview does not say PROCEED');
+    ok(/LTV, DSCR, PerDoor/.test(w.$('verdict-reasons').textContent), 'it names what is missing: ' + w.$('verdict-reasons').textContent);
+    put('loan', '0'); put('debt', '0'); put('opex', '400');
+    eq([w.$('gate-ltv').textContent, w.$('gc-pd').className], ['0.0%', 'gate green'], 'a typed 0 is a real zero (a cash purchase)');
+    ok(/PROCEED/.test(w.$('verdict-headline').textContent), 'which can pass with no loan payment to cover: ' + w.$('verdict-headline').textContent);
+  }
+
   section('6. The pages');
   for (const [name, page] of [['Deal Finder', FINDER], ['Deal Decider', DECIDER]]) {
     const srcs = (page.match(/<script src="[^"]+"/g) || []).map(s => s.replace(/^<script src="\.\.\/\.\.\/\.\.\/shared\//, '').replace(/\?v=.*$/, ''));

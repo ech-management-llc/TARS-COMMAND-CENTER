@@ -411,7 +411,7 @@
         "source": "portfolio"
       },
       "status_rules": "snapshot",
-      "drilldown": "./layers/deal-analyzer/artifact/index.html",
+      "drilldown": "./layers/property-file/artifact/index.html",
       "source_tag": "DEALCHECK",
       "employee": {
         "name": "Scout",
@@ -1223,7 +1223,7 @@
       "id": "sensitive-documents",
       "title": "Sensitive Documents",
       "icon": "🔒",
-      "desc": "EINs · tax forms · IDs — principal-only, step-up to open",
+      "desc": "EINs · tax forms · IDs — cleared people only · password to open",
       "group": "admin",
       "tier": "L2",
       "enabled": true,

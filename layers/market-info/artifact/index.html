@@ -64,9 +64,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-market.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-market.js?v=20261227b"></script>
 <script>
 /* Market Indicator drill-in (W2-04). ?m=<metric> picks the indicator, ?c=<county key> is the county
    picked on the Market screen. Two kinds of figure, each with its own date:
@@ -102,7 +102,7 @@
   // hand-entered copy of the Reventure cap rate), so a newer API point takes the headline.
   var METRICS = {
     treasury_10y: {
-      title:'📈 10-Year Treasury', src:'FRED', srccls:'b-gray', kind:'national', series:'FRED:DGS10',
+      title:'📈 Government Loan Rate (10-year Treasury)', src:'FRED', srccls:'b-gray', kind:'national', series:'FRED:DGS10',
       what:'The interest rate the U.S. government pays to borrow money for 10 years. It’s the baseline “risk-free” rate that almost everything else in finance is priced off of.',
       why:'Mortgage rates track the 10-Year closely — when it climbs, your borrowing gets more expensive and buyers can afford less house. It’s also the floor your deal has to beat: if a property’s cap rate is barely above the 10-Year, you’re taking on landlord risk for almost no extra reward.'
     },
@@ -112,13 +112,13 @@
       why:'It sets your monthly payment and what buyers (including your future exit buyer) can afford. Higher rates cool prices and demand — slower to sell, but better odds of buying right. Lower rates lift prices and open the door to refinancing into cheaper debt.'
     },
     cap_rate: {
-      title:'％ Cap Rate (market)', src:'REV', srccls:'b-green', kind:'county', snap:'rev', field:'cap_rate', unit:'%', cadence:'manual',
+      title:'％ Rental Yield (cap rate)', src:'REV', srccls:'b-green', kind:'county', snap:'rev', field:'cap_rate', unit:'%', cadence:'manual',
       series:'REV:cap_rate', sameMeasure:true, trendNote:'Typed in by the platform owner from a market report, with its period.',
       what:'The county’s blended capitalization rate — annual net operating income ÷ price. A quick read on what local rentals yield before any loan.',
       why:'It’s the market’s price tag on income. Buying at a cap rate above the local average means you’re paying less per dollar of income (a relative deal); selling below it earns a premium. When market caps rise, values fall — and vice versa.'
     },
     vacancy_all: {
-      title:'🏚️ Total Vacancy', src:'REV', srccls:'b-green', kind:'county', snap:'rev', field:'vacancy_rate', unit:'%', cadence:'manual',
+      title:'🏚️ Empty Homes, All Types', src:'REV', srccls:'b-green', kind:'county', snap:'rev', field:'vacancy_rate', unit:'%', cadence:'manual',
       series:'ACS:total_vacancy', trendNote:'Drawn from Census figures for the same measure. The by-county chart below is the Reventure snapshot.',
       what:'The share of ALL housing sitting empty — including seasonal and vacation homes (a big factor in lake and resort areas).',
       why:'Lenders watch it, and a high number can signal soft demand. But where there are many vacation homes, a lot of “vacant” is vacation stock, not your rental competition — so read it alongside Rental Vacancy and the gap before you worry.'
@@ -130,7 +130,7 @@
       why:'Low rental vacancy means pricing power and fast lease-ups — you can hold or raise rent. High means longer vacancies and pressure to cut. This is the number to underwrite your deals against, not total vacancy.'
     },
     census_rev_gap: {
-      title:'📐 Census vs Reventure Gap', src:'CEN', srccls:'b-green', kind:'county', snap:'gap', unit:'pp',
+      title:'📐 Vacation / Seasonal Homes', src:'CEN', srccls:'b-green', kind:'county', snap:'gap', unit:'pp',
       series:'ACS:seasonal_share', trendNote:'The Census also counts this directly: the share of all homes kept for seasonal or vacation use. That figure is drawn here.',
       what:'Total vacancy (Reventure) minus rental vacancy (Census), in percentage points — roughly the seasonal and vacation homes that sit empty but are not part of the rental pool.',
       why:'It’s why a scary “total vacancy” headline isn’t your reality. The gap is mostly empty vacation homes, not empty rentals — so you can discount the total-vacancy fear and price to the rental number.'

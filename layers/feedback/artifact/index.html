@@ -11,7 +11,7 @@
   .fb-sev.bug{background:#fff7ed;color:#c2410c;border:1px solid #fed7aa}
   .fb-sev.confusing{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
   .fb-sev.idea{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
-  .fb-body{font-weight:600;color:#0f172a;white-space:pre-wrap;max-width:340px}
+  .fb-body{font-weight:600;color:var(--txt);white-space:pre-wrap;max-width:340px}
   .fb-meta{font-size:11.5px;color:var(--dim,#8a8a93)}
   .fb-more{font-size:11.5px;color:var(--mut,#475569);margin-top:4px;line-height:1.45}
   .fb-statussel{background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:3px 6px;font-size:11.5px;font-family:inherit;color:#0f172a;width:auto}
@@ -22,7 +22,7 @@
   .fb-tab[aria-pressed="true"]{background:#eef2ff;border-color:#6366f1;color:#3730a3}
   .fb-act{background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer}
   .fb-act:disabled{opacity:.6;cursor:default}
-  .fb-link{background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:#4f46e5;cursor:pointer;text-decoration:underline}
+  .fb-link{background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:#7aa7ff;cursor:pointer;text-decoration:underline}
   .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
 </style>
 </head>
@@ -66,9 +66,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-feedback.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-feedback.js?v=20261227b"></script>
 <script>
   /* W2-38 feedback screen: list + filters + summary from /api/feedback; status and punch tasks for the Foundation Layer team only. */
   var ROWS = [], TRIAGER = false, VIEW = 'all', OPEN = {};
@@ -304,7 +304,7 @@
 
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261227a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261227b"></script>
 <script>try{ FLSettings.mount({tileId:'feedback'}); }catch(e){}</script>
 </body>
 </html>

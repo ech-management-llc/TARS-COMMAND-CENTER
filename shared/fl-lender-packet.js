@@ -66,6 +66,11 @@
     if (!ltv || ltv.status === 'UNKNOWN' || num(ltv.value) === null) return 'not known yet';
     return pct(ltv.value) + ' (' + (BAND_WORDS[ltv.status] || String(ltv.status || '').toLowerCase()) + ')';
   }
+  function ltvFigure(ltv) { return ltvBandWords(ltv) ? pct(ltv.value) : 'not known yet'; }   // the figure alone, its band in small print
+  function ltvBandWords(ltv) {
+    if (!ltv || ltv.status === 'UNKNOWN' || num(ltv.value) === null) return '';
+    return BAND_WORDS[ltv.status] || String(ltv.status || '').toLowerCase();
+  }
   function list(names) {
     names = (names || []).filter(function (n) { return n !== null && n !== undefined && n !== ''; }).map(String);
     if (!names.length) return '';
@@ -144,7 +149,7 @@
       '<div class="ruleg">' +
       '<div class="rule"><div class="rn">VALUE</div><div class="rv" data-total="value">' + esc(money(t.asset_value)) + '</div></div>' +
       '<div class="rule"><div class="rn">LOAN BALANCE</div><div class="rv" data-total="loans">' + esc(money(t.loan_balance)) + '</div></div>' +
-      '<div class="rule"><div class="rn">LOAN-TO-VALUE</div><div class="rv" data-total="ltv">' + esc(ltvWords(t.ltv)) + '</div></div>' +
+      '<div class="rule"><div class="rn">LOAN-TO-VALUE</div><div class="rv" data-total="ltv">' + esc(ltvFigure(t.ltv)) + '</div><div class="rt">' + esc(ltvBandWords(t.ltv)) + '</div></div>' +
       '</div>' +
       '<div class="small" data-totals-line>' + esc(totalsSentence(t)) + '</div>' +
       '<table class="lp-table" style="margin-top:10px"><tr><th>COMPANY</th><th>DOORS</th><th>VALUE</th><th>LOAN BALANCE</th><th>LOAN-TO-VALUE</th><th>AS OF</th></tr>' + rows + '</table>' +

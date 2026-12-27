@@ -324,13 +324,19 @@
     return Object.keys(d || {}).filter(function (k) { return !known[k] && d[k] != null && d[k] !== ''; });
   }
 
+  // a money box (its label says "($") reads as money on the card: 183000 is $183,000. Anything not a number is left as it is.
+  function dollars(f, val) {
+    if (f.type !== 'number' || !/\(\$/.test(f.label || '') || !/^-?\d+(\.\d+)?$/.test(String(val))) return '';
+    var p = String(val).replace('-', '').split('.');
+    return (+val < 0 ? '-$' : '$') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p[1] ? '.' + (p[1] + '0').slice(0, Math.max(2, p[1].length)) : '');
+  }
   function detailRow(f, val) {
     if (val == null || val === '') return '';
     if (f.type === 'yes') {
       return '<div class="rec-dl"><span>' + esc(f.label) + '</span><b>' +
         esc(val === true ? (f.yes || 'Yes') : shownValue(f.key, val) + ' (not counted: not recorded with this box)') + '</b></div>';
     }
-    return '<div class="rec-dl"><span>' + esc(f.label) + '</span><b>' + esc(shownValue(f.key, val)) + esc(f.suffix || '') + '</b></div>';
+    return '<div class="rec-dl"><span>' + esc(f.label) + '</span><b>' + esc(dollars(f, val) || shownValue(f.key, val)) + esc(f.suffix || '') + '</b></div>';
   }
 
   function propertyWords(st, id) {

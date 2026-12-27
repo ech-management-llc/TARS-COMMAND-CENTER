@@ -18,8 +18,8 @@
   .pf-in:disabled { background: #f1f5f9; color: #94a3b8; }
   .pf-in.pf-notes { min-height: 54px; resize: vertical; }
   .pf-hint { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
-  .pf-debtfree { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #334155; margin-top: 6px; cursor: pointer; }
-  .pf-ltv { font-size: 13px; margin-top: 12px; padding: 8px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
+  .pf-debtfree { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--txt); margin-top: 6px; cursor: pointer; }
+  .pf-ltv { font-size: 13px; margin-top: 12px; padding: 8px 10px; color: #0f172a; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
   .ltv-g { color: #16a34a; font-weight: 800; } .ltv-y { color: #d97706; font-weight: 800; } .ltv-r { color: #dc2626; font-weight: 800; }
   .pf-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
   .pf-save { background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 9px 18px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit; }
@@ -29,7 +29,7 @@
   .pf-stale { font-size: 12px; margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
   .pf-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
   .ok { color: #16a34a; font-weight: 700; } .err { color: #dc2626; font-weight: 700; }
-  .pf-legend b { color: #0f172a; }
+  .pf-legend b { color: var(--txt); }
   .pf-legend .k { display:inline-block; font-weight:800; padding:1px 6px; border-radius:4px; font-size:11px; }
   .k-unknown { background:#f1f5f9; color:#475569; } .k-zero { background:#dcfce7; color:#166534; }
 </style>
@@ -78,9 +78,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-state.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-state.js?v=20261227b"></script>
 <script>
 /* PORTFOLIO_FACTS_TILE — W2-19. Every call is status-carrying (flApi.callX) so the screen says what
    the server said: a refusal, a value it would not take, a missing database update. The pure rules
@@ -202,10 +202,10 @@
       '<div class="pf-grid">'+
         '<div class="pf-field"><span class="pf-lab">Doors / units</span>'+
           '<input class="pf-in" inputmode="numeric" data-f="door" value="'+esc(doors)+'" placeholder="blank = unknown">'+
-          '<span class="pf-hint">per-door denominator</span></div>'+
+          '<span class="pf-hint">used for cash flow per door</span></div>'+
         '<div class="pf-field"><span class="pf-lab">Market value ($)</span>'+
           '<input class="pf-in" inputmode="numeric" data-f="value" value="'+esc(asset)+'" placeholder="blank = unknown">'+
-          '<span class="pf-hint">LTV denominator</span></div>'+
+          '<span class="pf-hint">used for loan-to-value</span></div>'+
         '<div class="pf-field full"><span class="pf-lab">Loan balance — what is still owed ($)</span>'+
           '<input class="pf-in" inputmode="numeric" data-f="loan" value="'+esc(loanVal)+'" placeholder="'+(debtFree?'$0 (debt-free)':'blank = unknown')+'"'+(debtFree?' disabled':'')+'>'+
           '<label class="pf-debtfree"><input type="checkbox" data-f="debtfree"'+(debtFree?' checked':'')+'> Debt-free (loan = $0 — a real zero, not unknown)</label></div>'+
@@ -219,7 +219,7 @@
       '<div class="pf-stale" data-f="stale" style="display:none"></div>'+
       '<div class="pf-ltv" data-f="ltv"></div>'+
       '<div class="pf-row">'+
-        '<button type="button" class="pf-save" data-f="save">Save '+esc(e.code)+'</button>'+
+        '<button type="button" class="pf-save" data-f="save">Save</button>'+
         '<button type="button" class="pf-del" data-f="del"'+(saved?'':' style="display:none"')+'>Remove facts</button>'+
       '</div>'+
       '<div class="pf-msg" data-f="msg"></div>'+
@@ -363,7 +363,7 @@
   });
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261227a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261227b"></script>
 <script>try{ FLSettings.mount({tileId:'portfolio-facts'}); }catch(e){}</script>
 </body>
 </html>

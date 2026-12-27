@@ -949,14 +949,14 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-state.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261227a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-portfolio.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-reno.js?v=20261227a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-state.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-deals.js?v=20261227b"></script>
+<script src="../../../shared/fl-deals-list.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-portfolio.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-reno.js?v=20261227b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20261227b"></script>
 <script>
   // ── globals called from inline handlers ──
   function setMode(mode) {
@@ -1440,7 +1440,7 @@
       return body;
     }
     function bodyKey(body){ var a={}, k; for(k in body.analysis){ if(k!=='at' && k!=='deal_id') a[k]=body.analysis[k]; } return JSON.stringify([a, body.verdict, body.stage||'']); }
-    var _syncT=null;
+    var _syncT=null, _syncNow=null;   // the waiting save, and the way to send it at once
     function syncAnalysis(rec){
       var api=dealsApi();
       if(!api || !signedIn() || !DEAL_ID || !DEAL || !DIRTY || closedDeal()) return;
@@ -1448,12 +1448,13 @@
       if(key===LAST_SENT) return;
       if(_syncT) clearTimeout(_syncT);
       var id=DEAL_ID;
-      _syncT=setTimeout(function(){
-        _syncT=null;
+      _syncNow=function(closing){
+        if(_syncT){ clearTimeout(_syncT); _syncT=null; }
+        _syncNow=null;
         if(id!==DEAL_ID) return;
         LAST_SENT=key;
         setSaveMsg('Saving your numbers to the deal…', '');
-        api.updateX(id, body).then(function(r){
+        api.updateX(id, body, closing===true ? {keepalive:true} : undefined).then(function(r){
           if(id!==DEAL_ID) return;
           if(r && r.ok && r.data && r.data.id){
             DEAL=r.data;
@@ -1464,8 +1465,11 @@
           LAST_SENT='';
           setSaveMsg('Your latest numbers were not saved to the deal. '+flDeals.message(r, 'save'), 'err');
         });
-      }, 1200);
+      };
+      _syncT=setTimeout(_syncNow, 1200);
     }
+    // Leaving the page (Back, the Decider, closing the tab) sends a change that is still waiting; it is never dropped.
+    if(window.addEventListener) window.addEventListener('pagehide', function(){ if(_syncNow) _syncNow(true); });
     function setUrlDeal(id){
       try{
         if(!(window.history && history.replaceState && window.location)) return;
@@ -1490,6 +1494,7 @@
     }
     function detachDeal(){
       if(_syncT){ clearTimeout(_syncT); _syncT=null; }
+      _syncNow=null;
       DEAL=null; DEAL_ID=null; RECORD=null; RECORD_ERR=''; LAST_SENT=''; RSEQ++;
       setUrlDeal(null);
       renderSave();

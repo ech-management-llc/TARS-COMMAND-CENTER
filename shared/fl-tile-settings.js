@@ -309,11 +309,14 @@
     }
 
     var ENT_OWNERS=[];                             // the account's companies (GET /api/entities), names only
+    var TILE_LEAD={ 'portfolio-facts':'Margo', 'business-plan':'Quinn', 'employees':'Quinn', 'feedback':'Quinn', 'resources':'Quinn', 'system-requirements':'Quinn' };
     function tileCfg(){ return (SETCFG && SETCFG.tiles && SETCFG.tiles[tileId]) || {params:[]}; }
     function params(){ return tileCfg().params || []; }
     function emp(){
       var e=tileCfg().employee || opts.employee;     // the settings file first; a tile it does not list yet may pass one
-      return (e && e.name) ? e : {name:'your employee', avatar:'•', intro:''};
+      if(e && e.name) return e;
+      var n=TILE_LEAD[tileId] || 'TARS';                // same lead as the tile's Ask button (config/layers.json)
+      return {name:n, avatar:n.charAt(0), intro:''};
     }
     function title(){ return opts.title || tileCfg().title || tileId; }
     function lsKey(owner){ return 'tcc_tile_settings::'+tileId+'::'+owner; }

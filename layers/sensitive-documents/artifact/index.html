@@ -39,10 +39,10 @@
 <body>
 <div class="art-wrap">
   <div class="art-head">🔒 Sensitive Documents</div>
-  <div class="sd-lock">🔒 Cleared principals only · confirm your password to open</div>
+  <div class="sd-lock">🔒 Cleared people only · confirm your password to open</div>
   <div class="sd-intro">
     Your most sensitive paperwork: EIN letters, tax returns and forms (1099 / W-2 / W-4 / I-9 /
-    K-1), Social Security or TIN pages, and owner ID. Only cleared principals can see these, and
+    K-1), Social Security or TIN pages, and owner ID. Only people you have cleared can see these, and
     opening one asks for your password again first. On other screens (a vendor, a company, a
     person) they show only as a <b>locked reference</b>, never as readable content; open them here.
   </div>
@@ -78,17 +78,17 @@
   <div id="sd-list"></div>
   <div id="sd-trail-note" class="sd-note"></div>
   <div class="sd-note">
-    Uploads go straight into Foundation Layer’s private, principal-only store. A team member
+    Uploads go straight into Foundation Layer’s private store, for cleared people only. A team member
     without financial clearance cannot see these at all. To open a document you confirm your
     password; after that, documents open without asking again for about five minutes.
   </div>
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-state.js?v=20261227a"></script>
-<script src="../../../shared/fl-linked-docs.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-state.js?v=20261227b"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20261227b"></script>
 <script src="sensitive.js"></script>
 <script>
   window.flSensitiveDocs && window.flSensitiveDocs.start(document);
