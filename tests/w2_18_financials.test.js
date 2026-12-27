@@ -126,6 +126,15 @@ function payload(opts) {
     eq(pnl.rows.map(r => r.label), ['Rent income', 'Total revenue', 'Repairs and maintenance', 'Net operating income'], 'P&L lines carry plain category names');
     eq(pnl.rows.map(r => r.amountText), ['$2,200.00', '$2,200.00', '$300.00', '$1,900.00'], 'P&L amounts');
     ok(pnl.empty === false && pnl.heading === 'Profit and loss — year to date, through the week of 2027-03-05', 'P&L heading names the real span (year to date)');
+    const mixed = F.report({ week_of: '2027-03-05', report_summaries: { pnl: { rows: [{ label: 'Total Revenue', amount: 9 },
+      { label: 'CAPEX_BUILDING', amount: 1 }, { label: 'DEBT_INTEREST', amount: 5 }, { label: 'OPEX_UTILITIES', amount: 2 },
+      { label: 'Net Operating Income', amount: 7 }] } } }, 'pnl');
+    eq(mixed.rows.map(r => r.label), ['Total revenue', 'Utilities', 'Net operating income',
+      'Building improvements (capitalized) (not part of net operating income)', 'Mortgage interest (not part of net operating income)'],
+      'loan payments and improvements sit under net operating income, which does not count them');
+    const tile = fs.readFileSync(path.join(__dirname, '..', 'layers/financials/artifact/index.html'), 'utf8');
+    ok(!/\.filt \.btn\.on\{[^}]*color:var\(--green\)/.test(tile), 'the chosen button is never green words on green');
+    ok(!/\['Debt'/.test(tile) && /Mortgages you enter are counted/.test(tile), 'the bank-linked debt figure says it leaves out entered mortgages');
     const pnlE = F.report(empty, 'pnl');
     ok(pnlE.empty === true && /No categorized income or expenses/.test(pnlE.emptyText), 'an empty P&L is said in words, not a $0 table');
     ok(F.report(empty, 'cash_flow').empty === true && F.report(full, 'cash_flow').empty === false, 'cash flow empty only when every line is zero');

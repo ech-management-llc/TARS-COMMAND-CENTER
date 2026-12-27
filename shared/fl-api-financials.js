@@ -133,6 +133,8 @@
     balance_sheet: { name: 'Balance sheet', span: 'asof' },
   };
   var PNL_TOTALS = ['Total Revenue', 'Net Operating Income'];
+  // Not in net operating income (API reports._aggregate), so they are shown under it, not above it.
+  var BELOW_NOI = /^(DEBT|CAPEX)_/;
 
   // One report, ready for the screen and the downloads:
   //   {key, name, heading, rows:[{label, amount, amountText, status, note, section, total}],
@@ -156,9 +158,11 @@
     out.available = true;
     var rows = sec.rows.filter(function (r) { return r && typeof r === 'object'; });
     if (key === 'pnl') {
+      var below = function (r) { return BELOW_NOI.test(String(r.label || '')); };
+      rows = rows.filter(function (r) { return !below(r); }).concat(rows.filter(below));
       out.rows = rows.map(function (r) {
         var total = PNL_TOTALS.indexOf(r.label) >= 0;
-        return { label: total ? (r.label === 'Total Revenue' ? 'Total revenue' : 'Net operating income') : categoryName(r.label),
+        return { label: total ? (r.label === 'Total Revenue' ? 'Total revenue' : 'Net operating income') : categoryName(r.label) + (below(r) ? ' (not part of net operating income)' : ''),
           amount: num(r.amount), amountText: money(r.amount), status: null, note: null, section: null, total: total };
       });
       out.empty = !out.rows.some(function (r) { return !r.total; });
