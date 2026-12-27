@@ -128,11 +128,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261227a"></script>
-<script src="../../../shared/fl-api.js?v=20261227a"></script>
-<script src="../../../shared/fl-state.js?v=20261227a"></script>
-<script src="../../../shared/fl-scope-select.js?v=20261227a"></script>
-<script src="../../../shared/fl-api-financials.js?v=20261227a"></script>
+<script src="../../../shared/fl-auth.js?v=20261227b"></script>
+<script src="../../../shared/fl-api.js?v=20261227b"></script>
+<script src="../../../shared/fl-state.js?v=20261227b"></script>
+<script src="../../../shared/fl-scope-select.js?v=20261227b"></script>
+<script src="../../../shared/fl-api-financials.js?v=20261227b"></script>
 <script>
   // FINANCIALS_TILE (W2-18). Reads the AUTHED, per-principal /api/dashboard/scoped. When the person
   // narrows the company selection, the SERVER recalculates (?entity_codes=): rules, headline, reports
@@ -397,7 +397,7 @@
     var entNote=(!ENTX.pending && !ENTX.ok && (nCards||others.length))
       ? ' · your company list '+(ENTX.status?'could not be read (error '+esc(String(ENTX.status))+')':'did not load')+' — ownership shares and parent company names are not shown'+(nCards?'; the roll-up above is Foundation Layer&rsquo;s':'')
       : '';
-    note.innerHTML='Wholly-owned roll-ups'+(R.length ? (basis ? ' · '+esc(basis) : '') : ' · Only a company owned 100% rolls into its parent&rsquo;s roll-up.')+entNote;
+    note.innerHTML='Wholly-owned roll-ups'+(R.length ? (basis ? ' · A company counts here only when it is owned exactly 100% all the way up to this parent. The others are listed with the reason. Money moved between the companies is left out.' : '') : ' · Only a company owned 100% rolls into its parent&rsquo;s roll-up.')+entNote;
   }
 
   // ── reports ──────────────────────────────────────────────────────────────────────────────

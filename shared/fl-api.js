@@ -60,7 +60,7 @@
   // caller can branch on flApi.authed()/authExpired(). Callers that must tell "forbidden (e.g. a no-grant
   // new operator, 403)" apart from "API down" use this via callX (first proving-run find #1 — a
   // 403 must NOT read as read-only/unreachable); everything else keeps the simpler call().
-  async function authedCallX(base, method, path, body) {
+  async function authedCallX(base, method, path, body, opts) {   // opts.keepalive: finish even if the page is closing
     var t = token();
     if (!t) return { ok: false, status: 0, data: null };   // not signed in -> caller fallback
     if (window.flAuth && flAuth.needsRefresh && flAuth.needsRefresh()) {
@@ -73,6 +73,7 @@
         method: method,
         headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined,
+        keepalive: !!(opts && opts.keepalive),
       });
     }
     try {
@@ -100,7 +101,7 @@
   }
 
   function call(method, path, body) { return authedCall(BASE, method, path, body); }
-  function callX(method, path, body) { return authedCallX(BASE, method, path, body); }
+  function callX(method, path, body, opts) { return authedCallX(BASE, method, path, body, opts); }
 
   // Multipart sibling of authedCallX for file uploads: same token/refresh seam, but the body is
   // a FormData and NO Content-Type header is set (the browser writes the multipart boundary).
@@ -759,4 +760,35 @@
       return call('PATCH', '/api/feedback/' + encodeURIComponent(id), { status: status });
     },
   };
+})();
+
+/* Company codes on the screen. The server stores a new company's code with a short account mark in front
+   ("t1a2b3c4d_RG1") so two accounts can use the same code. The mark means nothing to a person, so every page shows the
+   code without it. Only the words on the page change: values, data attributes and what is sent keep the full code. */
+(function () {
+  'use strict';
+  var MARK = /\bt[0-9a-f]{8}_(?=[A-Za-z0-9])/g;
+  function bare(s) { return String(s == null ? '' : s).replace(MARK, ''); }
+  window.flCodes = { bare: bare };
+  if (typeof MutationObserver !== 'function' || !document.documentElement || typeof document.createTreeWalker !== 'function') return;
+  function fix(n) {
+    var p = n.parentNode, tag = p && p.nodeName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') return;
+    if (tag === 'OPTION' && !p.hasAttribute('value')) return;   // its words ARE its value
+    var t = n.nodeValue, b = bare(t);
+    if (b !== t) n.nodeValue = b;
+  }
+  function sweep(node) {
+    if (node.nodeType === 3) { fix(node); return; }
+    if (node.nodeType !== 1) return;
+    var w = document.createTreeWalker(node, 4), n;             // 4 = text nodes only
+    while ((n = w.nextNode())) fix(n);
+  }
+  new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      if (m.type === 'characterData') fix(m.target);
+      else Array.prototype.forEach.call(m.addedNodes, sweep);
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  sweep(document.documentElement);
 })();

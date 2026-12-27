@@ -52,6 +52,7 @@ tr:last-child td{border-bottom:0}
 .b-gray{background:var(--surf2); color:var(--dim); border:1px solid var(--line)}
 
 input,select{background:var(--surf2); border:1px solid var(--line); color:var(--txt); border-radius:8px; padding:8px 10px; font:inherit; font-size:13px; width:100%}
+input[type=checkbox],input[type=radio]{width:auto;flex:none;padding:0}
 label{font-size:11px; color:var(--mut); font-weight:600; display:block; margin-bottom:4px}
 .fgrid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
 .btn{background:var(--surf2); border:1px solid var(--line); color:var(--mut); font-size:12px; font-weight:600; padding:8px 12px; border-radius:20px; cursor:pointer}
@@ -83,6 +84,8 @@ label{font-size:11px; color:var(--mut); font-weight:600; display:block; margin-b
    Renders as a quiet link; inert when the artifact is viewed standalone. */
 .xref{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:var(--blue);background:transparent;border:1px solid var(--line);border-radius:999px;padding:2px 9px;cursor:pointer;text-decoration:none;white-space:nowrap}
 .xref:hover{border-color:var(--blue);background:rgba(59,130,246,.08)}
+td .xref{white-space:normal;text-align:left;border-radius:10px}
+a{color:#7aa7ff}
 .xref::after{content:'↗';font-size:10px;opacity:.8}
 
 .muted{color:var(--mut)} .dim{color:var(--dim)} .small{font-size:11px}
@@ -137,4 +140,6 @@ label{font-size:11px; color:var(--mut); font-weight:600; display:block; margin-b
 .cov h5{font-size:11px;letter-spacing:.4px;color:var(--mut);margin-bottom:4px}
 .cov .cb{font-size:14px;font-weight:800}
 
-@media(max-width:560px){ .ruleg{grid-template-columns:1fr 1fr} .fgrid{grid-template-columns:1fr} .folderg{grid-template-columns:1fr 1fr} }
+/* a table wider than its card scrolls inside the card, never off the side of the page */
+@media screen{ .card:has(table){overflow-x:auto} }
+@media(max-width:560px){ .xref{white-space:normal} .ruleg{grid-template-columns:1fr 1fr} .fgrid{grid-template-columns:1fr} .folderg{grid-template-columns:1fr 1fr} }

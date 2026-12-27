@@ -30,11 +30,11 @@
   var NO_ANSWER = { ok: false, status: 0, data: null };
   var PATH = '/api/deals';
 
-  function x(method, path, body) {
+  function x(method, path, body, opts) {
     var api = window.flApi;
     if (!api || typeof api.callX !== 'function') return Promise.resolve(NO_ANSWER);
     try {
-      return Promise.resolve(api.callX(method, path, body)).then(function (r) {
+      return Promise.resolve(opts ? api.callX(method, path, body, opts) : api.callX(method, path, body)).then(function (r) {
         return r || NO_ANSWER;
       }, function () { return NO_ANSWER; });
     } catch (e) {
@@ -317,7 +317,7 @@
   D.createX = function (deal) { return x('POST', PATH, deal || {}); };
   D.getX = function (id) { return x('GET', one(id)); };
   D.listX = function (stage) { return x('GET', PATH + (stage ? '?stage=' + encodeURIComponent(stage) : '')); };
-  D.updateX = function (id, patch) { return x('PATCH', one(id), patch || {}); };
+  D.updateX = function (id, patch, opts) { return x('PATCH', one(id), patch || {}, opts); };   // opts.keepalive: the page is closing
   D.underwrite = function (id) { return x('GET', one(id) + '/underwrite'); };
   D.promote = function (id) { return x('POST', one(id) + '/promote'); };
   D.events = function (id, limit) {

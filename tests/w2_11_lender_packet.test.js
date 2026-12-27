@@ -170,7 +170,8 @@ const PROPERTY = {
     ok(!!out.querySelector('[data-view="company"]'), 'the company view draws first');
     eq(pg.calls.filter((c) => /lender-packet/.test(c[1])).map((c) => c[1]), ['/api/lender-packet'], 'it reads the whole-account packet');
     eq(text(out.querySelector('[data-total="value"]')), '$400,000', 'total value from the server totals');
-    eq(text(out.querySelector('[data-total="ltv"]')), '50% (at or under the standard target)', 'total loan-to-value in words');
+    eq(text(out.querySelector('[data-total="ltv"]')), '50%', 'the total loan-to-value is the figure alone');
+    ok(/at or under the standard target/.test(text(out)), 'with its band in small print');
     ok(/Left out because a figure is missing: RIVERGATE2/.test(text(out.querySelector('[data-totals-line]'))), 'the totals line names the left-out company');
     ok(/not recorded/.test(text(out)) && !/\$0\b/.test(text(out)), 'missing company figures say not recorded, never $0');
     ok(/Rivergate Bank/.test(text(out)) && /\$150,000/.test(text(out)), 'the loans are listed with lender and balance');

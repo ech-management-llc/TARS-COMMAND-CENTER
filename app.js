@@ -1525,8 +1525,7 @@ function renderChrome(){
   $('ai-summary').style.display = 'none';
 
   // footer
-  $('foot').innerHTML = 'Foundation Layer · Command Center · tenant: '+esc(STATE.tenant.name||'')+
-    (STATE.tenant.reference_install?' (reference install)':'')+'<br>layers render from the registry · honest display always';
+  $('foot').innerHTML = 'Foundation Layer · Command Center<br>a figure we do not know shows a dash, never a guess';
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -3384,6 +3383,7 @@ function openLayer(id, opts){
     return openEmployeesManager();
   }
   if (id === 'market-info-catalog' || id === 'market-catalog') return openDrillURL('./layers/market-catalog/artifact/index.html','Information Tiles','➕');
+  if (id === 'portfolio' && layerById('property-file')) id = 'property-file';   // the Portfolio figures open the properties they count
   const l = layerById(id); if (!l) return;
   if (l.kind === 'add') return openAddLayer();
   if (l.status_rules === 'soon') return openSoon(l);

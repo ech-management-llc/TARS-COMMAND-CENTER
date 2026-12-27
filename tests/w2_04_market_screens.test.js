@@ -138,7 +138,7 @@ const info = (opts) => boot(INFO, opts);
   let t = await info({ search: '?m=treasury_10y', routes: { [SERIES_DGS10]: { status: 200, body: DGS10 } } });
   eq(t.calls, [SERIES_DGS10], 'one call: the 10-year series, five years, no place');
   eq(t.fetched, [], 'no snapshot file is read for a national rate');
-  eq(t.text('mi-head'), '📈 10-Year Treasury', 'the title');
+  eq(t.text('mi-head'), '📈 Government Loan Rate (10-year Treasury)', 'the title');
   eq(t.text('mi-val'), '4.1%', 'the big number is the NEWEST stored point');
   eq(t.text('mi-sub'), '10-year Treasury yield', 'the series label comes from the API');
   ok(/^As of Nov 30, 2026/.test(t.text('mi-asof')), 'the as-of date is the newest point\'s date: ' + t.text('mi-asof'));
@@ -369,7 +369,7 @@ const info = (opts) => boot(INFO, opts);
 
   for (const m of ['nope', 'toString', '__proto__']) {
     t = await info({ search: '?m=' + m, files: both });
-    eq(t.text('mi-head'), '％ Cap Rate (market)', 'an unknown metric (' + m + ') falls back to the cap rate');
+    eq(t.text('mi-head'), '％ Rental Yield (cap rate)', 'an unknown metric (' + m + ') falls back to the cap rate');
   }
 
   // ── 3. market-catalog ─────────────────────────────────────────────────────────────────────

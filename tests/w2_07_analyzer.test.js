@@ -74,14 +74,14 @@ function makeWorld(routes, opts) {
     FL_API_BASE: BASE,
     localStorage: ls.api,
     FormData: function () {},
-    addEventListener() {},
+addEventListener(t, fn) { if (t === 'pagehide') (win.onHide = win.onHide || []).push(fn); },
     fetch: async (url, init) => {
       let u;
       try { u = new URL(url); } catch (e) { calls.push({ method: 'GET', path: String(url) }); throw new TypeError('not served here'); }
       const method = (init && init.method) || 'GET';
       const p = u.pathname + u.search;
       const body = init && init.body ? JSON.parse(init.body) : undefined;
-      calls.push({ method, path: p, body });
+      calls.push({ method, path: p, body, keepalive: !!(init && init.keepalive) });
       if (opts.hold && opts.hold[method + ' ' + p]) await opts.hold[method + ' ' + p];
       const h = routes[method + ' ' + p] || (method === 'GET' ? routes[p] : undefined);
       if (!h) return { ok: false, status: 404, json: async () => ({ detail: 'Not Found' }) };
@@ -195,6 +195,12 @@ async function main() {
     eq([p.analysis.rentMonthly, p.analysis.analyzer_inputs && p.analysis.analyzer_inputs.rent, 'stage' in p], [1600, 1600, false],
       'with the new rent, and the stage left alone (it is already Analyzing)');
     eq(callsTo(w, /\/underwrite$/).length, 2, 'and the server verdict is read again');
+    type(w.box('price'), '111000');                                  // and the page is left at once
+    w.win.onHide.forEach(fn => fn()); await settle();
+    eq([srv.patches.length, (srv.patches[1] || { analysis: {} }).analysis.price], [2, 111000], 'a price typed just before leaving the page is still saved');
+    ok(callsTo(w, /^PATCH /).pop().keepalive, 'by a call that outlives the page');
+    await wait(40); w.win.onHide.forEach(fn => fn()); await settle();
+    eq(srv.patches.length, 2, 'once');
   }
   {
     // C-3: reopening the tile after Save this deal works on the same deal; it never offers to save it twice
