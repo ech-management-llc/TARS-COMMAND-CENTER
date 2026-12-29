@@ -367,9 +367,10 @@ function quinnRow(over) {
     t.AP.mount(host, {}); await settle();
     ok((text(host).match(/This one needs more from you/g) || []).length === 2, 'needs-input cards say they need more');
     ok(host.querySelector('[data-apact="approve"]') === null, 'and offer no Approve');
-    eq(Array.from(host.querySelectorAll('[data-apopen]')).map((b) => b.textContent), ['Open Rent Roll', 'Open Document Navigator'], 'each offers its tile');
-    host.querySelectorAll('[data-apopen]')[1].click();
-    eq(t.posts.pop(), { msg: { type: 'tcc:open-layer', layer: 'document-navigator' }, origin: 'https://board.test' }, 'Open posts tcc:open-layer to the board origin');
+    eq(Array.from(host.querySelectorAll('[data-apopen]')).map((b) => b.textContent), ['Open Rent Roll'], 'each offers its tile; a document link is finished on its own card');
+    ok(host.querySelector('[data-aplinkrec]') !== null && host.querySelector('[data-apact="linkto"]') !== null, 'with a record picker and Confirm');
+    host.querySelectorAll('[data-apopen]')[0].click();
+    eq(t.posts.pop(), { msg: { type: 'tcc:open-layer', layer: 'rent-roll' }, origin: 'https://board.test' }, 'Open posts tcc:open-layer to the board origin');
     s.ai = [aiRow({ status: 'needs_input', tool: 'propose_vendor_note' })];
     t = makeWin({ respond: s.respond });
     host = t.doc.getElementById('host');
@@ -577,7 +578,7 @@ function quinnRow(over) {
     await settle();
     eq(mh.querySelectorAll('[data-qcard]').length, 1, 'only the admin record is drawn as a Quinn card');
     ok(!/roof was replaced/.test(text(mh)) && !/create a <b>undefined<\/b>|create a undefined/.test(text(mh)), 'the memory note is not drawn as an admin card');
-    ok(/2 other drafts wait on the Employees screen\./.test(text(mh)), 'the tile says where the other drafts are: ' + text(mh).slice(-120));
+    ok(/1 other draft waits on the Employees screen\./.test(text(mh)), 'the tile says where the other draft is (the document link is finished here): ' + text(mh).slice(-120));
     mh.querySelector('[data-qelsewhere] [data-qopen]').click();
     eq(posts.map((x) => x.msg), [{ type: 'tcc:open-layer', layer: 'employees' }], 'and opens the Employees screen');
   }
