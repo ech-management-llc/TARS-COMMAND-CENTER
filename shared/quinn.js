@@ -143,7 +143,7 @@
     Object.keys(details).forEach(function (k) {
       var flag = problems[k] ? ' <span style="color:#f87171;font-weight:700" title="' + esc(problems[k]) + '">✖ ' + esc(problems[k]) + '</span>'
         : (low[k] ? ' <span style="color:#fbbf24;font-weight:700" title="low confidence — verify">⚠ verify</span>' : '');
-      fieldRows += '<span class="small dim">' + esc(k) + flag + '</span>' +
+      fieldRows += '<span class="small dim">' + esc(k.replace(/_/g, ' ')) + flag + '</span>' +
         '<input data-qfield="' + esc(k) + '" id="' + cid + '_f_' + esc(k) + '" value="' + esc(details[k] == null ? '' : details[k]) + '" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">';
     });
     fieldRows += '</div>';
