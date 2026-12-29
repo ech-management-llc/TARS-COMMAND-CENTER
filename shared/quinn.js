@@ -143,7 +143,7 @@
     Object.keys(details).forEach(function (k) {
       var flag = problems[k] ? ' <span style="color:#f87171;font-weight:700" title="' + esc(problems[k]) + '">✖ ' + esc(problems[k]) + '</span>'
         : (low[k] ? ' <span style="color:#fbbf24;font-weight:700" title="low confidence — verify">⚠ verify</span>' : '');
-      fieldRows += '<span class="small dim">' + esc(k) + flag + '</span>' +
+      fieldRows += '<span class="small dim">' + esc(k.replace(/_/g, ' ')) + flag + '</span>' +
         '<input data-qfield="' + esc(k) + '" id="' + cid + '_f_' + esc(k) + '" value="' + esc(details[k] == null ? '' : details[k]) + '" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">';
     });
     fieldRows += '</div>';
@@ -174,9 +174,97 @@
     buttons += ' <button data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:#f87171;font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>';
 
     return '<div class="qcard" id="' + cid + '" data-qcard="' + esc(d.id) + '" style="border:1px solid var(--line,#2a2d3a);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:var(--surf,#12141c)">' +
-      target + fieldRows + acks + reasoning + srcline +
+      target + fieldRows + filingLine(d) + acks + reasoning + srcline +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">' + buttons +
       ' <span class="small" data-qmsg="' + esc(d.id) + '"></span></div></div>';
+  }
+
+  // ── where the FILE goes when a draft is approved ─────────────────────────────────────
+  // proposed_diff.file_as names the document type the server will store the file under. The folders and their plain
+  // names are Document Navigator's own (window.FLDocNav, layers/document-navigator/artifact/navigator.js, over GET
+  // /api/documents/vocabulary); this file keeps no second list. A draft without the field (an older server) draws no line.
+  var SLUG_RE = /^[a-z0-9_-]{1,40}$/;
+  var vocab = null, vocabAsk = null;
+  function docNav() { var n = window.FLDocNav; return (n && typeof n.normalizeVocab === 'function' && typeof n.kindChoices === 'function') ? n : null; }
+  function voc() { var n = docNav(); return n ? (vocab || n.normalizeVocab(null)) : null; }
+  function diffOf(d) { var x = d && d.proposed_diff; return (x && typeof x === 'object' && !Array.isArray(x)) ? x : {}; }
+  function hasFileAs(d) { return Object.prototype.hasOwnProperty.call(diffOf(d), 'file_as'); }
+  function fileAsOf(d) { var k = diffOf(d).file_as; return (typeof k === 'string' && SLUG_RE.test(k)) ? k : ''; }
+  function protectedDraft(d) {
+    var conf = (d && d.confidence && typeof d.confidence === 'object') ? d.confidence : {};
+    var probs = (conf.problems && typeof conf.problems === 'object') ? conf.problems : {};
+    var det = (d && d.args && d.args.details) || {};
+    if (conf.source_sensitive || conf.sensitive_link_blocked || (typeof det === 'object' && det._redacted)) return true;
+    if (typeof probs.kind === 'string' && /^sensitive form/.test(probs.kind)) return true;
+    var v = voc();
+    return !!(v && fileAsOf(d) && docNav().isSensitive(v, fileAsOf(d)));
+  }
+  function filingSelect(orig, cur) {
+    var n = docNav(), v = voc();
+    if (!n) return '<b>' + esc(orig ? kindWords(orig) : 'where it is now') + '</b>';
+    var seen = {}, groups = n.kindChoices(v, 'general').map(function (g) {
+      return { label: g.label, options: g.options.filter(function (o) { return o.tier !== 'sensitive'; }) };
+    }).filter(function (g) { return g.options.length; });
+    groups.forEach(function (g) { g.options.forEach(function (o) { seen[o.kind] = 1; }); });
+    [orig, cur].forEach(function (k) {
+      if (!k || seen[k] || n.isSensitive(v, k)) return;
+      // a type the shared list does not offer by name (insurance_policy, say): shown in its own folder's group
+      var f = v.byId[n.folderForKind(v, k)] || {}, label = f.label || 'General';
+      var g = groups.filter(function (x) { return x.label === label; })[0];
+      if (!g) { g = { label: label, options: [] }; groups.unshift(g); }
+      g.options.unshift({ kind: k, label: kindWords(n.typeLabel(k)) }); seen[k] = 1;
+    });
+    return '<select data-qfile="1" data-qfile0="' + esc(orig) + '" aria-label="Folder the file goes in" style="max-width:100%;' + IN_STYLE + '">' +
+      (orig ? '' : '<option value="">— leave the file where it is —</option>') +
+      groups.map(function (g) {
+        return '<optgroup label="' + esc(g.label) + '">' + g.options.map(function (o) {
+          return '<option value="' + esc(o.kind) + '"' + (o.kind === cur ? ' selected' : '') + '>' + esc((g.label === o.label ? o.label : g.label + ': ' + o.label) + (o.tier === 'cost' ? ' (cost, owner only)' : '')) + '</option>';
+        }).join('') + '</optgroup>';
+      }).join('') + '</select>';
+  }
+  function filingLine(d) {
+    if (protectedDraft(d)) {
+      return '<div class="small" data-qfilenote="1" style="margin:6px 0">🔒 This is a protected file. It belongs in <b>Sensitive Documents</b>, so no other folder is offered.</div>';
+    }
+    if (!hasFileAs(d)) return '';
+    var k = fileAsOf(d);
+    return '<div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0"><span class="dim">File goes in</span> ' +
+      '<span data-qfilewrap="1">' + filingSelect(k, k) + '</span></div>';
+  }
+  // the folder the person changed to, or null when it was left as it was drawn
+  function chosenFile(cardEl) {
+    var s = cardEl && cardEl.querySelector('[data-qfile]');
+    var v = s ? s.value : '';
+    return (v && v !== (s.getAttribute('data-qfile0') || '')) ? v : null;
+  }
+  // Read the account's own folder names once, then redraw only the folder pickers inside host (a pick already made is
+  // kept). A failed read keeps Document Navigator's built-in copy and is asked again next time.
+  function loadFiling(host, rows) {
+    if (!(rows || []).some(function (d) { return hasFileAs(d); })) return;
+    if (!docNav() || vocab || !window.flApi || typeof flApi.callX !== 'function') return;
+    if (!vocabAsk) {
+      vocabAsk = Promise.resolve(flApi.callX('GET', '/api/documents/vocabulary')).then(function (r) {
+        if (r && r.ok) vocab = docNav().normalizeVocab(r.data); else vocabAsk = null;
+      }, function () { vocabAsk = null; });
+    }
+    vocabAsk.then(function () {
+      if (!vocab) return;
+      Array.prototype.forEach.call(host.querySelectorAll('[data-qfilewrap]'), function (w) {
+        var s = w.querySelector('[data-qfile]');
+        if (s) w.innerHTML = filingSelect(s.getAttribute('data-qfile0') || '', s.value);
+      });
+    });
+  }
+  // What happened to the file, from the approve answer -> {text, folder|null} or null (an older server says nothing).
+  function filedWords(d, data, chosen) {
+    if (!data || typeof data !== 'object' || !Object.prototype.hasOwnProperty.call(data, 'filed_document')) return null;
+    var f = data.filed_document;
+    if (f && typeof f === 'object') {
+      var v = voc(), hit = null;
+      if (v) hit = v.byId[f.folder] || v.folders.filter(function (x) { return x.label === f.folder; })[0] || (f.kind ? v.byId[docNav().folderForKind(v, f.kind)] : null);
+      return { text: 'File moved to ' + ((hit && hit.label) || kindWords(f.folder || f.kind) || 'its folder') + '.', folder: hit ? hit.id : null };
+    }
+    return (fileAsOf(d) || chosen) ? { text: 'It was saved, but the file itself stayed where it was.', folder: null } : null;
   }
 
   function collect(cardEl) {
@@ -192,7 +280,9 @@
     cardEl.querySelectorAll('[data-qack]').forEach(function (cb) {
       if (cb.checked) acks.push(cb.getAttribute('data-qack'));
     });
-    return { edits: edits, acks: acks };
+    var out = { edits: edits, acks: acks }, file = chosenFile(cardEl);
+    if (file) out.file_as = file;
+    return out;
   }
 
   // ── W4-06: the 'Confirm property / vendor' form for an intake lead draft ─────────────
@@ -309,7 +399,7 @@
     var note = '<div class="small dim">Nothing is saved until you confirm here and then approve it.' +
       (d.tool === 'propose_intake_payable' ? ' A bill from a document is always saved unpaid.' : '') + '</div>';
     return '<div class="qcard" id="' + cid + '" data-qintake="' + esc(d.id) + '" style="border:1px solid var(--line,#2a2d3a);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:var(--surf,#12141c)">' +
-      head + generalHtml + rows + dvHtml + reasoning + note +
+      head + generalHtml + rows + filingLine(d) + dvHtml + reasoning + note +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
       '<button type="button" data-qact="affirm" data-qid="' + esc(d.id) + '" style="background:#fbbf24;border:none;color:#1a1502;font-weight:800;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Confirm property / vendor</button>' +
       ' <button type="button" data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:#f87171;font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>' +
@@ -354,8 +444,13 @@
       }
       edits[k] = typed;
     });
-    return { edits: edits };
+    var out = { edits: edits }, file = chosenFile(cardEl);
+    if (file) out.file_as = file;
+    return out;
   }
+
+  // file_as goes along only when the person changed the folder
+  function withFile(body, got) { if (got && got.file_as) body.file_as = got.file_as; return body; }
 
   function statusText(r, fallback) {
     if (!r) return fallback;
@@ -398,17 +493,18 @@
       if (state.hired !== true) { host.innerHTML = '<div class="small dim">Checking Quinn…</div>'; return; }
 
       host.innerHTML =
-        '<div class="section-label">🤖 QUINN — DROP TO AUTO-FILE <span class="small dim" style="font-weight:400">(L1: Quinn proposes · you approve every write · audit-logged)</span></div>' +
+        '<div class="section-label">🤖 QUINN — DROP TO AUTO-FILE <span class="small dim" style="font-weight:400">(Quinn suggests · you approve · every step is logged)</span></div>' +
         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">' +
         '<span class="small dim">file as</span>' + kindSelect('q_kind', '', true) +
         '<span class="small dim">entity</span>' + entitySelect('q_ent', state.entities, '') +
         '</div>' +
         '<div id="q_drop" style="border:2px dashed var(--purpleln,#5b4b8a);border-radius:10px;padding:16px;text-align:center;cursor:pointer;background:rgba(139,127,240,.05)">' +
-        '<div style="font-weight:700;font-size:13px">Drop a document here (or click) — a COI, invoice, permit, tax statement, W-9, bank statement, loan doc or contact sheet</div>' +
-        '<div class="small dim" style="margin-top:3px">Quinn reads it and proposes the record (a COI becomes an insurance policy, an invoice an unpaid bill, a permit a compliance item). Unsure = it asks, never fills.</div>' +
+        '<div style="font-weight:700;font-size:13px">Drop a document here (or click): a closing paper, deed, loan, COI, invoice, permit, tax statement, W-9 or bank statement</div>' +
+        '<div class="small dim" style="margin-top:3px">Quinn reads PDFs, photos and plain text files, not Word or Excel. It suggests what to save and where it belongs, and asks you when it is not sure. <b>Nothing is filed until you approve it.</b></div>' +
+        '<div class="small dim" style="margin-top:3px">Once it is filed, you can ask TARS about it.</div>' +
         '<input type="file" id="q_file" style="display:none"></div>' +
         '<div class="small" id="q_dropmsg" style="min-height:15px;margin:6px 0"></div>' +
-        '<div id="q_queue"></div>' +
+        '<div id="q_queue"></div><div id="q_links"></div>' +
         '<div class="small dim" style="margin-top:4px"><button id="q_pause" style="background:none;border:none;color:var(--dim,#8a8a93);font-size:11px;cursor:pointer;text-decoration:underline">Pause Quinn (owner) — cancels open drafts</button></div>';
 
       var drop = host.querySelector('#q_drop'), file = host.querySelector('#q_file');
@@ -427,7 +523,23 @@
           if (r && r.ok) { state.hired = false; render(); }
         });
       });
+      state.linksBox = null;                    // the box was redrawn, so the link drafts are mounted again when needed
       renderQueue();
+      showLinks(false);
+    }
+
+    // A document that belongs on something you already have (a closing statement on its property) becomes a link draft.
+    // The approval inbox's own card is mounted here for those, so it can be finished without leaving the page. Without
+    // shared/fl-approvals.js on the page they are only counted, as before.
+    function linksHere() { return !!(window.flApprovals && typeof flApprovals.mount === 'function'); }
+    function showLinks(again) {
+      var el = host.querySelector('#q_links');
+      if (!el || !linksHere()) return;
+      if (state.linksBox) { if (again) state.linksBox.reload(); return; }
+      if (!state.links) return;
+      state.linksBox = flApprovals.mount(el, { tools: ['propose_document_link'], embedded: true, entities: state.entities,
+        onOpenFolder: opts.onOpenFolder,
+        onChange: function () { loadQueue(true); if (opts.onCommit) opts.onCommit(null); } });
     }
 
     function renderQueue() {
@@ -452,10 +564,11 @@
       }).join('');
       q.innerHTML = ((open.length || intakeOpen.length)
         ? open.map(function (d) { return card(d, state.entities); }).join('') + intakeHtml
-        : '<div class="small dim">No open proposals. Drop a document above.</div>') +
+        : (state.links && linksHere() ? '' : '<div class="small dim">No open proposals. Drop a document above.</div>')) +
         (n ? '<div class="small dim" data-qelsewhere="1" style="margin-top:6px">' + esc(n + (n === 1 ? ' other draft waits' : ' other drafts wait') +
           ' on the Employees screen.') + ' <button class="xref" type="button" data-qopen="employees">Open Employees</button></div>' : '');
       wireCards(q);
+      loadFiling(q, open.concat(intakeOpen));
       var eb = q.querySelector('[data-qelsewhere] [data-qopen]');
       if (eb) eb.addEventListener('click', function () { flOpen('employees'); });
       q.querySelectorAll('[data-qpointer] [data-qopen]').forEach(function (b) {
@@ -490,11 +603,16 @@
           btn.disabled = true;
           msgFor(id, '<span class="dim">working…</span>');
           if (act === 'approve') {
-            flQuinn.approve(id, { edits: got.edits, acks: got.acks }).then(function (r) {
+            flQuinn.approve(id, withFile({ edits: got.edits, acks: got.acks }, got)).then(function (r) {
               if (r && r.ok) {
+                var row = state.drafts.filter(function (x) { return String(x.id) === String(id); })[0];
+                var fw = filedWords(row, r.data, got.file_as);
                 var kind = (r.data && r.data.record && r.data.record.kind) || '';
                 cardEl.innerHTML = '<div class="small" style="color:var(--green,#34d399);font-weight:700">✓ Filed — record created and audit-logged. ' +
-                  (ownStr(KIND_TILE, kind) ? '<button class="xref" type="button" data-qopen="' + esc(KIND_TILE[kind]) + '">Open ' + esc(labelOf(kind)) + '</button>' : '') + '</div>';
+                  (ownStr(KIND_TILE, kind) ? '<button class="xref" type="button" data-qopen="' + esc(KIND_TILE[kind]) + '">Open ' + esc(labelOf(kind)) + '</button>' : '') +
+                  (fw ? '<div data-qfiled="1">' + esc(fw.text) + (fw.folder && typeof opts.onOpenFolder === 'function' ? ' <button class="xref" type="button" data-qfolder="' + esc(fw.folder) + '">Open the folder</button>' : '') + '</div>' : '') + '</div>';
+                var fb = cardEl.querySelector('[data-qfolder]');
+                if (fb) fb.addEventListener('click', function () { opts.onOpenFolder(fb.getAttribute('data-qfolder')); });
                 var ob = cardEl.querySelector('[data-qopen]');
                 if (ob) ob.addEventListener('click', function () { flOpen(ob.getAttribute('data-qopen')); });
                 if (opts.onCommit) opts.onCommit(r.data);
@@ -507,11 +625,11 @@
             });
           } else if (act === 'affirm') {
             var kindSel = cardEl.querySelector('[data-qkindsel]');
-            flQuinn.affirm(id, {
+            flQuinn.affirm(id, withFile({
               kind: kindSel ? kindSel.value : null,
               entity_code: got.edits.entity_code,
               edits: got.edits
-            }).then(function (r) {
+            }, got)).then(function (r) {
               if (r && r.ok) { loadQueue(); }
               else { btn.disabled = false; msgFor(id, '<span class="err">' + esc(statusText(r, 'confirm failed')) + '</span>'); }
             });
@@ -528,7 +646,8 @@
       if (act === 'reject' && !window.confirm('Reject this draft? Nothing is saved, and this cannot be undone.')) return;
       btn.disabled = true;
       msgFor(id, '<span class="dim">working…</span>');
-      var p = act === 'affirm' ? flQuinn.affirm(id, { edits: collectIntake(inEl, d).edits })
+      var got = act === 'affirm' ? collectIntake(inEl, d) : null;
+      var p = got ? flQuinn.affirm(id, withFile({ edits: got.edits }, got))
         : (act === 'reject' ? flQuinn.reject(id) : null);
       if (!p) { btn.disabled = false; return; }
       Promise.resolve(p).then(function (r) {
@@ -582,7 +701,7 @@
       });
     }
 
-    function loadQueue() {
+    function loadQueue(fromLinks) {
       flQuinn.pending().then(function (r) {
         // GET /api/ai/pending answers every employee's drafts (an owner sees the whole account's). This tile's card and
         // collect() fit admin records only, so other drafts (memory notes, document links) are left to the Employees
@@ -593,11 +712,14 @@
           state.drafts = rows.filter(function (d) { return d && d.tool === 'propose_admin_record'; });
           // W4-06: Quinn's lead drafts from a dropped document get the confirm form (or a one-line pointer)
           state.intake = rows.filter(function (d) { return waiting(d) && isIntake(d); });
+          state.links = rows.filter(function (d) { return waiting(d) && d.tool === 'propose_document_link'; }).length;
           state.elsewhere = rows.filter(function (d) {
+            if (linksHere() && d && d.tool === 'propose_document_link') return false;
             return waiting(d) && d.tool !== 'propose_admin_record' && !isIntake(d);
           }).length;
           if (state.intake.some(function (d) { return d.status === 'needs_input'; })) loadLists();
           renderQueue();
+          if (fromLinks !== true) showLinks(true);
         }
       });
     }
@@ -647,5 +769,5 @@
   // W4-06: intakeCard(d, {entities, properties, vendors}) -> the 'Confirm property / vendor' form for an intake lead
   // draft (every value escaped; '' for any other tool); collectIntake(cardEl, d) -> {edits} for its affirm.
   window.FLQuinn = { mount: mount, card: card, collect: collect, KIND_LABEL: kindLabelCopy,
-    intakeCard: intakeCard, collectIntake: collectIntake, refreshTargets: refreshTargets, INTAKE_TOOLS: Object.keys(INTAKE) };
+    intakeCard: intakeCard, collectIntake: collectIntake, filingLine: filingLine, chosenFile: chosenFile, loadFiling: loadFiling, filedWords: filedWords, protectedDraft: protectedDraft, refreshTargets: refreshTargets, INTAKE_TOOLS: Object.keys(INTAKE) };
 })();

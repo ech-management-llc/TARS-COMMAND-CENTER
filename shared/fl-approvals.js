@@ -11,6 +11,7 @@
      POST /api/ai/pending/{id}/approve         {edits, acks}   THE commit path, a person's click
      POST /api/ai/pending/{id}/reject          {}
      POST /api/ai/pending/{id}/affirm          {kind, entity_code, edits} | {target_type, target_id} | {edits} (W4-06)
+                                               (approve and affirm also take file_as, the folder type, when it was changed)
      GET  /api/properties, GET /api/admin-records?kind=vendor   the W4-06 confirm form's pick lists (only when needed)
      GET  /api/calendar/pending                appointment drafts (the Calendar tile's same rows)
      POST /api/calendar/pending/{id}/approve   no body
@@ -23,7 +24,9 @@
      normalize(ai, cal, emps)  -> [Item]   pure
      errorWords(res, verb)     -> string   pure
      approve(item, {edits, acks}) / reject(item) / affirm(item, body) -> Promise<{ok, status, msg, data}>
-     mount(host, {employee, onChange, onLoad, entities}) -> {reload, setFilter}
+     mount(host, {employee, onChange, onLoad, entities, tools, embedded, onOpenFolder}) -> {reload, setFilter}
+                                  tools: draw only these proposal tools; embedded: draw nothing when none waits (Quinn's
+                                  drop box); onOpenFolder(id): the page shows Document Navigator's folders itself
 
    Item (stable for W3-10 and wave 4): {source:'ai'|'calendar', id, status:'pending'|'needs_input',
      employee_key|null, employee_name, via_tars, tool|null, title, when|null, rationale|null,
@@ -338,7 +341,7 @@
       var notes = [];
       if (!a.ok) notes.push(readNote('ai', a));
       if (!c.ok) notes.push(readNote('calendar', c));
-      return { state: stateOf(a, c), items: items, counts: countItems(items), notes: notes,
+      return { state: stateOf(a, c), items: items, counts: countItems(items), notes: notes, aiNote: a.ok ? null : notes[0],
         employees: emps, employeesRes: e };
     });
   }
@@ -367,8 +370,12 @@
       });
     }
     var body = { edits: isObj(got.edits) ? got.edits : null, acks: strList(got.acks) };
+    if (typeof got.file_as === 'string' && got.file_as) body.file_as = got.file_as;   // only when the person changed the folder
     return callX('POST', '/api/ai/pending/' + pid(item.id) + '/approve', body).then(function (res) {
-      return finish(res, 'approve', function () { return 'Approved: ' + item.title + '. It is saved and logged.'; });
+      var fw = res && res.ok ? quinnFn('filedWords', item.raw, res.data, got.file_as) : null;
+      var out = finish(res, 'approve', function () { return 'Approved: ' + item.title + '. It is saved and logged.' + (fw ? ' ' + fw.text : ''); });
+      if (fw && fw.folder) out.folder = fw.folder;
+      return out;
     });
   }
   function reject(item) {
@@ -391,6 +398,51 @@
 
   // ── drawing ────────────────────────────────────────────────────────────────
   function quinnReady() { return !!(root.FLQuinn && typeof root.FLQuinn.card === 'function' && typeof root.FLQuinn.collect === 'function'); }
+  // Quinn's folder helpers (shared/quinn.js); absent on a page without it, and then no folder line is drawn
+  function quinnFn(name, a, b, c) {
+    var q = root.FLQuinn;
+    if (!q || typeof q[name] !== 'function') return null;
+    try { return q[name](a, b, c); } catch (e) { return null; }
+  }
+  function filing(item) { return item.source === 'ai' ? (quinnFn('filingLine', item.raw) || '') : ''; }
+
+  // ── a link draft Quinn could not place: the person picks the record ─────────
+  // [type, words, list read]. A company is linked by its code, everything else by its id.
+  var LINK_TYPES = [['property', 'Property', '/api/properties'], ['entity', 'Company', '/api/entities'], ['deal', 'Deal', '/api/deals'],
+    ['lease', 'Lease', '/api/leases'], ['work_order', 'Work order', '/api/work-orders'], ['admin_record', 'Vendor', '/api/admin-records?kind=vendor']];
+  function linkType(t) { return LINK_TYPES.filter(function (x) { return x[0] === t; })[0] || null; }
+  function linkRows(type, rows) {
+    return (Array.isArray(rows) ? rows : []).filter(isObj).map(function (r) {
+      if (type === 'entity') return { id: r.code, name: r.name || r.code };
+      if (type === 'admin_record') return { id: r.id, name: r.label || 'A record with no name' };
+      if (type === 'lease') return { id: r.id, name: 'Lease' + (r.starts_on ? ' from ' + r.starts_on : '') + (r.status ? ' (' + r.status + ')' : '') };
+      if (type === 'work_order') {
+        var det = isObj(r.details) ? r.details : {};
+        return { id: r.id, name: String(det.summary || det.issue || String(r.notes || '').split('\n')[0] || 'Work order').slice(0, 80) + (r.status ? ' (' + r.status + ')' : '') };
+      }
+      return { id: r.id, name: r.address || 'One with no address' };
+    }).filter(function (o) { return o.id != null && o.id !== ''; });
+  }
+  function linkRecordOptions(type, recs, cur) {
+    if (recs === undefined) return '<option value="">Loading your list…</option>';
+    if (recs === null) return '<option value="">Your list could not be read. Try again shortly.</option>';
+    var rows = linkRows(type, recs);
+    if (!rows.length) return '<option value="">None on file yet</option>';
+    return '<option value="">— pick one —</option>' + rows.map(function (o) {
+      return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(cur || '') ? ' selected' : '') + '>' + esc(o.name) + '</option>';
+    }).join('');
+  }
+  function linkForm(item, recs) {
+    var t = linkType(item.args.target_type) ? item.args.target_type : 'property';
+    var probs = isObj(item.raw.confidence) && isObj(item.raw.confidence.problems) ? item.raw.confidence.problems : {};
+    return (probs.content ? '<div class="small ap-warn">Quinn could not read this file, so check it yourself.</div>' : '') +
+      '<div class="small ap-warn">This one needs more from you. Pick what this file belongs to.</div>' +
+      '<div class="ap-btns" data-aplink="' + esc(item.id) + '">' +
+      '<select class="ap-in" data-aplinktype="1" aria-label="Kind of record">' + LINK_TYPES.map(function (x) {
+        return '<option value="' + esc(x[0]) + '"' + (x[0] === t ? ' selected' : '') + '>' + esc(x[1]) + '</option>';
+      }).join('') + '</select>' +
+      '<select class="ap-in" data-aplinkrec="1" style="max-width:100%" aria-label="Record">' + linkRecordOptions(t, recs[t], item.args.target_id) + '</select></div>';
+  }
   function editable(k, v, tool) {
     if (k.charAt(0) === '_' || /_id$/.test(k)) return false;
     if (k === 'entity_code' && own(ENTITY_FIXED, tool)) return false;
@@ -484,7 +536,7 @@
   }
   function tileName(t) { return TILE_NAME[t] || words(t); }
   function intakeReady() { return !!(root.FLQuinn && typeof root.FLQuinn.intakeCard === 'function' && typeof root.FLQuinn.collectIntake === 'function'); }
-  function cardBody(item, entities, lists) {
+  function cardBody(item, entities, lists, recs) {
     var id = item.id;
     if (item.source === 'calendar') {
       var p = item.args || {};
@@ -517,20 +569,29 @@
         ' in Quinn\'s drop box on Document Navigator before this can be approved.</div>' +
         '<div class="ap-btns">' + openBtn('document-navigator', 'Open Document Navigator') + btn('reject', id, 'Turn down') + '</div>';
     }
+    if (item.status === 'needs_input' && item.tool === TOOL_LINK && !quinnFn('protectedDraft', item.raw) &&
+        !(isObj(item.raw.confidence) && item.raw.confidence.source_sensitive)) {
+      return fieldList(item) + reasoning(item) + linkForm(item, recs || {}) + filing(item) +
+        '<div class="ap-btns">' + btn('linkto', id, 'Confirm') + btn('reject', id, 'Turn down') + '</div>';
+    }
     if (item.status === 'needs_input') {
-      return fieldList(item) + reasoning(item) +
+      // a protected file cannot go on a record everyone reads: the way on is the Sensitive Documents screen
+      if (item.tool === TOOL_LINK) return fieldList(item) + reasoning(item) + filing(item) +
+        '<div class="small ap-warn">This file is protected, so it cannot be put on a record other people can read.</div>' +
+        '<div class="ap-btns">' + openBtn('sensitive-documents', 'Open Sensitive Documents') + btn('reject', id, 'Turn down') + '</div>';
+      return fieldList(item) + reasoning(item) + filing(item) +
         '<div class="small ap-warn">This one needs more from you.</div>' +
         '<div class="ap-btns">' + (item.tile ? openBtn(item.tile, 'Open ' + tileName(item.tile)) : '') + btn('reject', id, 'Turn down') + '</div>';
     }
     var locked = item.sensitive_fields.length ? ' disabled' : '';
     var canEdit = item.tool !== TOOL_LINK && item.tool !== TOOL_FACT && !own(NO_EDIT, item.tool);
-    return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') +
+    return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') + filing(item) +
       '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
   }
-  function cardHtml(item, entities, lists) {
+  function cardHtml(item, entities, lists, recs) {
     var head = '<div class="ap-who small">' + esc(whoLine(item)) + (item.status === 'needs_input' ? ' <span class="ap-flag">needs your call</span>' : '') + '</div>' +
       '<div class="ap-title">' + esc(item.title) + '</div>';
-    return '<div class="ap-card" data-apcard="' + esc(item.source + ':' + item.id) + '">' + head + cardBody(item, entities, lists) + '</div>';
+    return '<div class="ap-card" data-apcard="' + esc(item.source + ':' + item.id) + '">' + head + cardBody(item, entities, lists, recs) + '</div>';
   }
 
   function inFrame() { try { return !!(root.parent && root.parent !== root); } catch (e) { return false; } }
@@ -543,7 +604,7 @@
   function mount(host, opts) {
     opts = opts || {};
     var state = { filter: NAMES[opts.employee] ? opts.employee : null, result: null, msg: '', msgCls: '', entities: opts.entities || [], dirty: false,
-      lists: null, listsAsked: false };
+      lists: null, listsAsked: false, recs: {}, folder: null };
     if (!host) return { reload: function () { return Promise.resolve(null); }, setFilter: function () {} };
     // Anything typed or ticked on a card marks the inbox as edited, so a late redraw never wipes it.
     function markDirty() { state.dirty = true; }
@@ -563,19 +624,24 @@
     function say(text, cls) {
       state.msg = text || ''; state.msgCls = cls || '';
       var m = host.querySelector('[data-apmsg]');
+      state.folder = null;
       if (m) { m.textContent = state.msg; m.className = 'ap-msg small ' + state.msgCls; }
     }
 
     function render() {
       var r = state.result;
-      var top = '<div class="ap-msg small ' + esc(state.msgCls) + '" data-apmsg="1" role="status" aria-live="polite">' + esc(state.msg) + '</div>';
+      var top = '<div class="ap-msg small ' + esc(state.msgCls) + '" data-apmsg="1" role="status" aria-live="polite">' + esc(state.msg) +
+        (state.folder ? ' <button type="button" class="ap-btn" data-apfolder="' + esc(state.folder) + '">Open the folder</button>' : '') + '</div>';
       if (!r) { host.innerHTML = top + '<div class="small muted">Loading what is waiting for your OK…</div>'; return; }
       if (r.state === 'signed_out') {
         host.innerHTML = top + '<div class="small">Sign in to see what is waiting for your OK.</div>';
         return;
       }
-      var notes = r.notes.map(function (n) { return '<div class="small err">' + esc(n) + '</div>'; }).join('');
+      var shownNotes = opts.embedded ? (r.aiNote ? [r.aiNote] : []) : r.notes;
+      var notes = shownNotes.map(function (n) { return '<div class="small err">' + esc(n) + '</div>'; }).join('');
       var items = state.filter ? r.items.filter(function (it) { return it.employee_key === state.filter; }) : r.items;
+      if (Array.isArray(opts.tools)) items = items.filter(function (it) { return it.source === 'ai' && opts.tools.indexOf(it.tool) >= 0; });
+      if (opts.embedded && !items.length) { state.dirty = false; host.innerHTML = (state.msg ? top : '') + notes; wire(); return; }
       var filt = state.filter
         ? '<div class="small ap-filter">' + esc('Showing only ' + NAMES[state.filter] + '’s proposals.') + ' <button type="button" class="ap-btn" data-apfilter="">Show everyone</button></div>'
         : '';
@@ -585,17 +651,20 @@
           body = '<div class="small muted">' + esc(state.filter ? 'Nothing from ' + NAMES[state.filter] + ' is waiting for your OK.' : 'Nothing is waiting for your OK.') + '</div>';
         } else body = '';
       } else {
-        body = items.map(function (it) { return cardHtml(it, state.entities, state.lists); }).join('');
+        body = items.map(function (it) { return cardHtml(it, state.entities, state.lists, state.recs); }).join('');
       }
       state.dirty = false;
       host.innerHTML = top + notes + filt + body +
-        '<div class="small dim ap-foot">Nothing here happens until a person approves it. Turned down means nothing is saved.</div>';
+        (opts.embedded ? '' : '<div class="small dim ap-foot">Nothing here happens until a person approves it. Turned down means nothing is saved.</div>');
       wire();
+      quinnFn('loadFiling', host, items.map(function (it) { return it.raw; }));
+      host.querySelectorAll('[data-aplinktype]').forEach(function (s) { loadRecs(s.value); });
     }
 
     function after(res, verb, b) {
       if (res.ok) {
         say(res.msg, 'ok');
+        state.folder = res.folder || null;
         return reload().then(function (r) {
           var counts = r ? r.counts : null;
           if (typeof opts.onChange === 'function') { try { opts.onChange(counts); } catch (e) {} }
@@ -632,6 +701,11 @@
       });
       return n ? edits : null;
     }
+    function withFile(body, cardEl) {
+      var f = quinnFn('chosenFile', cardEl);
+      if (f) body.file_as = f;
+      return body;
+    }
     function acksOf(cardEl) {
       var acks = [];
       cardEl.querySelectorAll('[data-apack]').forEach(function (cb) { if (cb.checked) acks.push(cb.getAttribute('data-apack')); });
@@ -647,7 +721,38 @@
       try { return root.confirm('Turn down "' + item.title + '"? Nothing is saved, and this cannot be undone.'); } catch (e) { return false; }
     }
 
+    // The record list for one kind of link, read once; a failed read is asked again when the kind is picked again.
+    // Only the pickers of that kind are redrawn, so a folder picked meanwhile stays picked.
+    function loadRecs(type) {
+      var t = linkType(type);
+      if (!t || Array.isArray(state.recs[type])) return;
+      if (state.recs[type] === undefined || state.recs[type] === null) {
+        callX('GET', t[2]).then(function (x) {
+          state.recs[type] = (x && x.ok && Array.isArray(x.data)) ? x.data : null;
+          host.querySelectorAll('[data-aplink]').forEach(function (w) {
+            var ts = w.querySelector('[data-aplinktype]'), rs = w.querySelector('[data-aplinkrec]');
+            var it = itemFor(w);
+            if (ts.value === type) rs.innerHTML = linkRecordOptions(type, state.recs[type], rs.value || (it && it.args.target_type === type ? it.args.target_id : ''));
+          });
+        });
+      }
+    }
+
     function wire() {
+      host.querySelectorAll('[data-aplinktype]').forEach(function (s) {
+        s.addEventListener('change', function () {
+          var rs = s.closest('[data-aplink]').querySelector('[data-aplinkrec]');
+          if (state.recs[s.value] === null) state.recs[s.value] = undefined;
+          rs.innerHTML = linkRecordOptions(s.value, state.recs[s.value], '');
+          loadRecs(s.value);
+        });
+      });
+      host.querySelectorAll('[data-apfolder]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (typeof opts.onOpenFolder === 'function') opts.onOpenFolder(b.getAttribute('data-apfolder'));
+          else post({ type: 'tcc:open-layer', layer: 'document-navigator' });
+        });
+      });
       host.querySelectorAll('[data-apfilter]').forEach(function (b) {
         b.addEventListener('click', function () { setFilter(b.getAttribute('data-apfilter') || null); });
       });
@@ -666,11 +771,19 @@
             if (box) { box.hidden = !box.hidden; b.textContent = box.hidden ? 'Edit' : 'Stop editing'; }
             return;
           }
+          if (act === 'linkto') {
+            var ts = cardEl.querySelector('[data-aplinktype]'), rs = cardEl.querySelector('[data-aplinkrec]');
+            if (!rs || !rs.value) { say('Pick what this file belongs to first.', 'err'); return; }
+            b.disabled = true;
+            say('Confirming…', 'muted');
+            affirm(item, withFile({ target_type: ts.value, target_id: rs.value }, cardEl)).then(function (res) { return after(res, act, b); });
+            return;
+          }
           if (act === 'reject' && !confirmReject(item)) return;
           b.disabled = true;
           say(act === 'approve' ? 'Approving…' : 'Turning it down…', 'muted');
           var p = act === 'approve'
-            ? approve(item, { edits: item.source === 'ai' ? genericEdits(cardEl, item) : null, acks: acksOf(cardEl) })
+            ? approve(item, withFile({ edits: item.source === 'ai' ? genericEdits(cardEl, item) : null, acks: acksOf(cardEl) }, cardEl))
             : reject(item);
           p.then(function (res) { return after(res, act, b); });
         });
@@ -691,7 +804,7 @@
               var got = {};
               try { got = root.FLQuinn.collectIntake(form, item.raw) || {}; } catch (e) { got = {}; }
               say('Confirming…', 'muted');
-              p = affirm(item, { edits: isObj(got.edits) ? got.edits : {} });
+              p = affirm(item, withFile({ edits: isObj(got.edits) ? got.edits : {} }, form));
             } else { say('Turning it down…', 'muted'); p = reject(item); }
             p.then(function (res) { return after(res, act, b); });
           });
@@ -716,7 +829,7 @@
             else if (act === 'affirm') {
               var ks = qcard.querySelector('[data-qkindsel]');
               say('Confirming…', 'muted');
-              p = affirm(item, { kind: ks ? ks.value : null, entity_code: got.edits.entity_code, edits: got.edits });
+              p = affirm(item, withFile({ kind: ks ? ks.value : null, entity_code: got.edits.entity_code, edits: got.edits }, qcard));
             } else { b.disabled = false; return; }
             p.then(function (res) { return after(res, act, b); });
           });
