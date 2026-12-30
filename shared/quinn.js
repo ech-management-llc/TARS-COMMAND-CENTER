@@ -463,6 +463,116 @@
     return fallback;
   }
 
+  // ── opening a zip in the browser, so a large one never has to pass through the server whole ──
+  // zipEntries(blob) reads only the zip's own table of contents; each paper is unpacked when its turn comes.
+  // Nothing inside runs. A locked, damaged or oversize entry is named, never skipped without a word.
+  var PAPER_MAX = 25 * 1024 * 1024, ZIP_MAX = 200 * 1024 * 1024, ENTRIES_MAX = 5000, ZIP_DEPTH = 3;
+  var TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+    tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp', heic: 'image/heic', txt: 'text/plain', csv: 'text/csv',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+  function isZip(f) { return /\.zip$/i.test(f.name || ''); }
+  function leaf(path) { return String(path).replace(/\\/g, '/').split('/').pop(); }
+  function litter(path) { return /(^|\/)(__MACOSX\/|\.|thumbs\.db$|desktop\.ini$|~\$)/i.test(String(path).replace(/\\/g, '/')); }
+  function view(blob) { return blob.arrayBuffer().then(function (b) { return new DataView(b); }); }
+
+  function zipEntries(blob) {
+    var from = Math.max(0, blob.size - 65557);
+    return view(blob.slice(from)).then(function (v) {
+      var i = v.byteLength - 22;
+      while (i >= 0 && v.getUint32(i, true) !== 0x06054b50) i--;
+      if (i < 0) throw new Error('this zip is damaged, or is not a zip');
+      var count = v.getUint16(i + 10, true), size = v.getUint32(i + 12, true), at = v.getUint32(i + 16, true);
+      if (count === 0xffff || size === 0xffffffff || at === 0xffffffff || count > ENTRIES_MAX) {
+        throw new Error('this zip is too big to open here, split it into smaller ones');
+      }
+      return view(blob.slice(at, at + size)).then(function (d) {
+        var out = [], p = 0;
+        for (var k = 0; k < count; k++) {
+          if (p + 46 > d.byteLength || d.getUint32(p, true) !== 0x02014b50) throw new Error('this zip is damaged');
+          var nl = d.getUint16(p + 28, true), xl = d.getUint16(p + 30, true), cl = d.getUint16(p + 32, true);
+          if (p + 46 + nl > d.byteLength) throw new Error('this zip is damaged');
+          var raw = new Uint8Array(d.buffer, d.byteOffset + p + 46, nl), name;
+          try { name = new TextDecoder('utf-8', { fatal: true }).decode(raw); } catch (e) { name = new TextDecoder('windows-1252').decode(raw); }
+          if (!/[\/\\]$/.test(name) && !litter(name)) {
+            out.push({ path: name, locked: !!(d.getUint16(p + 8, true) & 1), method: d.getUint16(p + 10, true),
+              packed: d.getUint32(p + 20, true), size: d.getUint32(p + 24, true), at: d.getUint32(p + 42, true) });
+          }
+          p += 46 + nl + xl + cl;
+        }
+        return out;
+      });
+    });
+  }
+
+  function unpack(blob, e, most) {
+    if (e.locked) return Promise.reject(new Error('it is locked with a password'));
+    if (e.size > most) return Promise.reject(new Error('it is over ' + Math.round(most / 1048576) + ' MB'));
+    if (e.method !== 0 && e.method !== 8) return Promise.reject(new Error('it is packed in a way this page cannot open'));
+    return view(blob.slice(e.at, e.at + 30)).then(function (h) {
+      if (h.byteLength < 30 || h.getUint32(0, true) !== 0x04034b50) throw new Error('this zip is damaged');
+      var start = e.at + 30 + h.getUint16(26, true) + h.getUint16(28, true), part = blob.slice(start, start + e.packed);
+      var type = TYPES[(/\.([a-z0-9]+)$/i.exec(e.path) || ['', ''])[1].toLowerCase()] || 'application/octet-stream';
+      if (e.method === 0) return new File([part], leaf(e.path), { type: type });
+      if (typeof DecompressionStream !== 'function') throw new Error('this browser cannot open zips, unzip it first');
+      var rd = part.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), got = [], sum = 0;
+      return (function next() {
+        return rd.read().then(function (x) {
+          if (x.done) {
+            if (sum !== e.size) throw new Error('it is damaged');
+            return new File(got, leaf(e.path), { type: type });
+          }
+          sum += x.value.length;                    // counted as it grows: the zip's own size claim is not trusted
+          if (sum > e.size || sum > most) { rd.cancel(); throw new Error('it is damaged'); }
+          got.push(x.value);
+          return next();
+        });
+      })();
+    });
+  }
+
+  // Files, folders and zips in, one job per paper out: {name, from, get() -> Promise<File>} or {name, from, bad: why}
+  function papers(list) {
+    var out = [];
+    function add(file, from, depth) {
+      if (!isZip(file)) { out.push({ name: file.name, from: from, get: function () { return Promise.resolve(file); } }); return Promise.resolve(); }
+      var here = (from ? from + ' / ' : '') + file.name;
+      if (depth >= ZIP_DEPTH) { out.push({ name: file.name, from: from, bad: 'too many zips inside zips, unzip it first' }); return Promise.resolve(); }
+      return Promise.resolve(file).then(zipEntries).then(function (es) {
+        if (!es.length) out.push({ name: file.name, from: from, bad: 'nothing is in this zip' });
+        return es.reduce(function (wait, e) {
+          return wait.then(function () {
+            if (/\.zip$/i.test(e.path)) {
+              return unpack(file, e, ZIP_MAX).then(function (z) { return add(z, here, depth + 1); }, function (x) { out.push({ name: leaf(e.path), from: here, bad: x.message }); });
+            }
+            out.push({ name: leaf(e.path), from: here, get: function () { return unpack(file, e, PAPER_MAX); } });
+          });
+        }, Promise.resolve());
+      }).catch(function (x) { out.push({ name: file.name, from: from, bad: x.message }); });
+    }
+    return list.reduce(function (wait, f) { return wait.then(function () { return add(f, '', 0); }); }, Promise.resolve()).then(function () { return out; });
+  }
+
+  // What was dropped, folders opened. The browser empties a drop as soon as the event ends, so entries are taken first.
+  function dropped(dt) {
+    var plain = Array.prototype.slice.call(dt.files || []);
+    var es = Array.prototype.slice.call(dt.items || []).map(function (i) { return i.webkitGetAsEntry ? i.webkitGetAsEntry() : null; }).filter(Boolean);
+    if (!es.some(function (e) { return e.isDirectory; })) return Promise.resolve(plain);
+    var out = [];
+    function walk(e) {
+      if (litter(e.fullPath || e.name)) return Promise.resolve();
+      if (e.isFile) return new Promise(function (go) { e.file(function (f) { out.push(f); go(); }, function () { out.push({ name: e.name, lost: true }); go(); }); });
+      var rd = e.createReader();
+      return (function more() {                     // a folder answers at most 100 names at a time
+        return new Promise(function (go) { rd.readEntries(go, function () { out.push({ name: e.name, lost: true }); go([]); }); }).then(function (got) {
+          if (!got.length) return;
+          return got.reduce(function (w, x) { return w.then(function () { return walk(x); }); }, Promise.resolve()).then(more);
+        });
+      })();
+    }
+    return es.reduce(function (w, e) { return w.then(function () { return walk(e); }); }, Promise.resolve()).then(function () { return out; });
+  }
+
   function mount(host, opts) {
     opts = opts || {};
     if (!window.flApi || !flApi.authed() || !window.flQuinn) { host.innerHTML = ''; return; }
@@ -499,10 +609,10 @@
         '<span class="small dim">entity</span>' + entitySelect('q_ent', state.entities, '') +
         '</div>' +
         '<div id="q_drop" style="border:2px dashed var(--purpleln,#5b4b8a);border-radius:10px;padding:16px;text-align:center;cursor:pointer;background:rgba(139,127,240,.05)">' +
-        '<div style="font-weight:700;font-size:13px">Drop a document here (or click): a closing paper, deed, loan, COI, invoice, permit, tax statement, W-9 or bank statement</div>' +
-        '<div class="small dim" style="margin-top:3px">Quinn reads PDFs, photos and plain text files, not Word or Excel. It suggests what to save and where it belongs, and asks you when it is not sure. <b>Nothing is filed until you approve it.</b></div>' +
+        '<div style="font-weight:700;font-size:13px">Drop your documents here, one or many, whole folders or zip files (or click): a closing paper, deed, loan, COI, invoice, permit, tax statement, W-9 or bank statement</div>' +
+        '<div class="small dim" style="margin-top:3px">Quinn reads PDFs, photos, scans, Word, Excel and plain text files. It suggests what to save and where it belongs, and asks you when it is not sure. <b>Nothing is filed until you approve it.</b></div>' +
         '<div class="small dim" style="margin-top:3px">Once it is filed, you can ask TARS about it.</div>' +
-        '<input type="file" id="q_file" style="display:none"></div>' +
+        '<input type="file" id="q_file" multiple style="display:none"></div>' +
         '<div class="small" id="q_dropmsg" style="min-height:15px;margin:6px 0"></div>' +
         '<div id="q_queue"></div><div id="q_links"></div>' +
         '<div class="small dim" style="margin-top:4px"><button id="q_pause" style="background:none;border:none;color:var(--dim,#8a8a93);font-size:11px;cursor:pointer;text-decoration:underline">Pause Quinn (owner) — cancels open drafts</button></div>';
@@ -512,11 +622,9 @@
       drop.addEventListener('dragover', function (e) { e.preventDefault(); });
       drop.addEventListener('drop', function (e) {
         e.preventDefault();
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-          intake(e.dataTransfer.files[0]);
-        }
+        if (e.dataTransfer) dropped(e.dataTransfer).then(intakeAll);
       });
-      file.addEventListener('change', function () { if (file.files.length) intake(file.files[0]); });
+      file.addEventListener('change', function () { if (file.files.length) intakeAll(file.files); file.value = ''; });
       host.querySelector('#q_pause').addEventListener('click', function () {
         if (!window.confirm('Pause Quinn? Open drafts are cancelled (nothing was ever saved without approval).')) return;
         flQuinn.hire('quinn', false).then(function (r) {
@@ -677,28 +785,99 @@
       });
     }
 
-    function intake(f) {
+    // One or many files. Two are read at a time; every file keeps its own line, so nothing dropped is ever lost
+    // without a word. A refusal for going too fast (429) waits and tries again before it is reported.
+    var READING = 2, WAITS = [15000, 45000], ASK_AT = 50, SHOWN = 60;
+    function left(box) { return box.busy + box.waiting.length; }
+    function intakeAll(list) {
+      list = Array.prototype.slice.call(list || []);
+      if (!list.length) return Promise.resolve();
       var dm = host.querySelector('#q_dropmsg');
-      dm.innerHTML = '<span class="dim">Uploading ' + esc(f.name) + '…</span>';
-      flDocuments.upload(f, { kind: 'quinn_intake', notes: 'via Quinn drop box' }).then(function (up) {
-        if (!up || !up.ok || !up.data || !up.data.id) {
-          dm.innerHTML = '<span class="err">upload failed' + (up && up.status ? ' (' + up.status + ')' : '') + ' — nothing was read or saved</span>';
+      var kind = host.querySelector('#q_kind').value || null, ent = host.querySelector('#q_ent').value || null;
+      if (dm && !(state.drop && left(state.drop))) dm.innerHTML = '<span class="dim">Opening what you dropped…</span>';
+      var lost = list.filter(function (f) { return f.lost; });
+      return papers(list.filter(function (f) { return !f.lost; })).then(function (all) {
+        lost.forEach(function (f) { all.push({ name: f.name, from: '', bad: 'this computer would not let the page read it' }); });
+        var n = all.filter(function (x) { return !x.bad; }).length;
+        if (n > ASK_AT && !window.confirm('Quinn will read ' + n + ' papers. Each one uses some of your AI credit. Go ahead?')) {
+          if (dm && !(state.drop && left(state.drop))) dm.innerHTML = '<span class="dim">Nothing was saved or read.</span>';
           return;
         }
-        dm.innerHTML = '<span class="dim">Quinn is reading ' + esc(f.name) + '… (nothing saves without your approval)</span>';
-        var kind = host.querySelector('#q_kind').value || null;
-        var ent = host.querySelector('#q_ent').value || null;
-        flQuinn.intake(up.data.id, kind, ent).then(function (r) {
-          if (r && r.ok) {
-            dm.innerHTML = r.data.status === 'needs_input'
-              ? '<span style="color:#fbbf24;font-weight:700">Quinn needs your call on this one — see the card below.</span>'
-              : '<span class="ok">Proposal ready — review and approve below.</span>';
-            loadQueue();
-          } else {
-            dm.innerHTML = '<span class="err">' + esc(statusText(r, 'Quinn could not read the document')) + '</span>';
-          }
+        var box = state.drop = state.drop || { lines: [], waiting: [], busy: 0 };
+        if (!left(box)) box.lines = [];                               // a finished batch makes room for the next
+        all.forEach(function (x) {
+          var line = { name: x.name, from: x.from, say: x.bad ? 'not saved (' + x.bad + ')' : 'waiting', tone: x.bad ? 'err' : 'wait' };
+          box.lines.push(line);
+          if (!x.bad) box.waiting.push({ get: x.get, from: x.from, line: line, kind: kind, ent: ent });
         });
+        drawDrop();
+        nextFile();
       });
+    }
+    function nextFile() {
+      var box = state.drop;
+      while (box.busy < READING && box.waiting.length) {
+        box.busy++;
+        intakeOne(box.waiting.shift()).then(done, done);
+      }
+      function done() {
+        box.busy--; box.since = (box.since || 0) + 1;
+        drawDrop();
+        if (!left(box) || box.since >= 10) { box.since = 0; loadQueue(); }   // not once per paper in a large drop
+        nextFile();
+      }
+    }
+    // leaving the page would drop what is still waiting, so the browser asks first
+    window.addEventListener('beforeunload', function (e) { if (state.drop && left(state.drop)) { e.preventDefault(); e.returnValue = ''; } });
+    function drawDrop() {
+      var dm = host.querySelector('#q_dropmsg'), box = state.drop;
+      if (!dm || !box) return;
+      var togo = left(box), n = box.lines.length, count = { ok: 0, warn: 0, err: 0 };
+      box.lines.forEach(function (l) { if (count[l.tone] !== undefined) count[l.tone]++; });
+      // a large drop shows what needs eyes: trouble first, then what is being read, then the rest up to a page's worth
+      var rank = { err: 0, dim: 1, warn: 2, ok: 3, wait: 4 };
+      var show = n <= SHOWN ? box.lines : box.lines.slice().sort(function (a, b) { return rank[a.tone] - rank[b.tone]; }).slice(0, SHOWN);
+      dm.innerHTML = (n > 1 ? '<div style="font-weight:700">' + (togo ? (n - togo) + ' of ' + n + ' papers done' : 'All ' + n + ' papers handled') +
+          ': ' + count.ok + ' ready, ' + count.warn + ' need your call, ' + count.err + ' with a problem' +
+          (box.waiting.length ? ' <button type="button" id="q_stop" class="btn" style="font-size:11px">Stop after these</button>' : '') + '</div>' +
+          (togo ? '<div class="dim">Keep this page open until it finishes.</div>' : '') : '') +
+        show.map(function (l) {
+          return '<div class="' + (l.tone === 'warn' ? '' : l.tone === 'wait' ? 'dim' : l.tone) + '"' + (l.tone === 'warn' ? ' style="color:#fbbf24"' : '') + '>' +
+            esc(l.name) + (l.from ? ' <span class="dim">(' + esc(l.from) + ')</span>' : '') + ': ' + esc(l.say) + '</div>';
+        }).join('') + (n > show.length ? '<div class="dim">and ' + (n - show.length) + ' more</div>' : '');
+      var stop = dm.querySelector('#q_stop');
+      if (stop) stop.addEventListener('click', function () {
+        box.waiting.splice(0).forEach(function (job) { job.line.say = 'stopped, not saved. Drop it again when you are ready'; job.line.tone = 'err'; });
+        drawDrop();
+      });
+    }
+    function intakeOne(job) {
+      function say(words, tone) { job.line.say = words; job.line.tone = tone; drawDrop(); }
+      say('uploading…', 'dim');
+      return job.get().then(function (f) {
+        return flDocuments.upload(f, { kind: 'quinn_intake', notes: ('via Quinn drop box' + (job.from ? ', from ' + job.from : '')).slice(0, 300) });
+      }, function (x) { return { ok: false, data: { detail: x && x.message || 'it could not be opened' } }; }).then(function (up) {
+        if (!up || !up.ok || !up.data || !up.data.id) {
+          var why = up && up.data && up.data.detail;
+          say('not saved' + (typeof why === 'string' ? ' (' + why + ')' : up && up.status ? ' (' + up.status + ')' : ''), 'err');
+          return;
+        }
+        say('Quinn is reading it…', 'dim');
+        return read(up.data.id, 0);
+      }).catch(function () { say('something went wrong, try this one again', 'err'); });
+      function read(id, tries) {
+        return Promise.resolve(flQuinn.intake(id, job.kind, job.ent)).then(function (r) {
+          if (r && r.ok) {
+            if (r.data && r.data.status === 'needs_input') say('Quinn needs your call, see its card below', 'warn');
+            else say('proposal ready, review and approve below', 'ok');
+          } else if (r && r.status === 429 && tries < WAITS.length) {
+            say('waiting for a turn…', 'dim');
+            return new Promise(function (go) { setTimeout(go, WAITS[tries]); }).then(function () { return read(id, tries + 1); });
+          } else if (r && r.status === 401 && r.data && r.data.detail && r.data.detail.error === 'step_up_required') {
+            say('saved and locked as a private paper. It is in Sensitive Documents', 'ok');
+          } else say('saved, but ' + statusText(r, 'Quinn could not read it'), 'err');
+        });
+      }
     }
 
     function loadQueue(fromLinks) {

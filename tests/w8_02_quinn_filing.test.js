@@ -187,7 +187,7 @@ const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { b
   {
     const t = await box({ rows: [] });
     const w = text(t.q.querySelector('#q_drop'));
-    ok(/PDFs, photos and plain text files, not Word or Excel/.test(w) && /Nothing is filed until you approve it/.test(w) && /ask TARS about it/.test(w), w);
+    ok(/PDFs, photos, scans, Word, Excel and plain text files/.test(w) && /Nothing is filed until you approve it/.test(w) && /ask TARS about it/.test(w), w);
     const order = (p, list) => { const h = read(p); const at = list.map((x) => h.indexOf(x)); return at.every((n, i) => n > 0 && (!i || n > at[i - 1])); };
     ok(order('layers/document-navigator/artifact/index.html', ['src="navigator.js"', 'shared/quinn.js?v=', 'shared/fl-approvals.js?v=', 'FLQuinn.mount(']), 'Document Navigator');
     ok(order('layers/employees/artifact/index.html', ['document-navigator/artifact/navigator.js"', 'shared/quinn.js?v=', 'shared/fl-approvals.js?v=']), 'Employees');
