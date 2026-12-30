@@ -45,7 +45,8 @@ function makeWin(o) {
     if (p === '/api/ai/employees') return good([{ id: 'e', key: 'quinn', hired: true }]);
     if (p === '/api/ai/pending') return good(S.rows);
     if (p === '/api/calendar/pending') return good([]);
-    if (p === '/api/properties') return good(PROPS);
+    if (p === '/api/properties' && m === 'POST') return o.refuse ? Promise.resolve({ ok: false, status: 403, data: null }) : good({ id: 'p9', address: b.address });
+    if (p === '/api/properties') return good(o.props || PROPS);
     if (p === '/api/entities') return good([{ id: 'uuid-not-used', code: 'RVG', name: 'Rivergate LLC' }]);
     if (p === '/api/documents/vocabulary' && S.vocab) return good(S.vocab);
     if (/\/(affirm|approve|reject)$/.test(p)) return good(S.answer);
@@ -181,6 +182,27 @@ const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { b
     t.ap.querySelector('[data-apact="approve"]').click(); await settle();
     t.ap.querySelector('[data-apfolder]').click();
     eq(t.posts.pop(), { type: 'tcc:open-layer', layer: 'document-navigator' }, 'Open the folder opens Document Navigator');
+  }
+
+  console.log('7b. the first papers of a new account: the property is added from the card');
+  {
+    const where = (id, addr) => link({ id, args: { document_id: 'd' + id, target_type: 'property', target_id: null, target_descriptor: addr } }, 'deed');
+    const props = (t) => t.calls.filter((c) => c.m === 'POST' && c.p === '/api/properties');
+    const cards = (t) => Array.from(t.q.querySelectorAll('[data-aplink]'));
+    let t = await box({ rows: [where('l1', '7128 Alder Avenue, Danbury Falls, TX'), where('l2', '7128 ALDER AVENUE Danbury Falls TX'), where('l3', '9 Other Road')], props: [] });
+    ok(/None on file yet/.test(text(cards(t)[0])) && props(t).length === 0, 'an empty account: nothing to pick, and nothing is added on its own');
+    eq(cards(t)[0].querySelector('[data-apnewaddr]').getAttribute('value'), '7128 Alder Avenue, Danbury Falls, TX', 'the address Quinn read is filled in');
+    cards(t)[0].querySelector('[data-apaddprop]').click(); await settle();
+    eq(props(t).map((c) => c.b), [{ address: '7128 Alder Avenue, Danbury Falls, TX' }], 'one property is added');
+    eq(cards(t).map((c) => c.querySelector('[data-aplinkrec]').value), ['p9', 'p9', ''], 'picked here and on the other paper about it, not on a different address');
+    ok(!t.lastPost() || !/affirm|approve/.test(t.lastPost().p), 'nothing is confirmed for the person');
+    cards(t)[1].querySelector('[data-apaddprop]').click(); await settle();
+    ok(props(t).length === 1 && /already on your list/.test(text(t.q)), 'the same address is never added twice');
+    t = await box({ rows: [where('l1', '1 Nowhere St')], props: [], refuse: true });
+    cards(t)[0].querySelector('[data-apaddprop]').click(); await settle();
+    ok(/may not add properties/.test(text(t.q)) && /None on file yet/.test(text(cards(t)[0])), 'a refusal is said');
+    pick(cards(t)[0].querySelector('[data-aplinktype]'), 'entity'); await settle();
+    ok(cards(t)[0].querySelector('[data-apnewprop]').hidden, 'only offered for a property');
   }
 
   console.log('8. the words on the drop box, and the pages load what they need');

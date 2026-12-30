@@ -432,6 +432,21 @@
       return '<option value="' + esc(o.id) + '"' + (String(o.id) === String(cur || '') ? ' selected' : '') + '>' + esc(o.name) + '</option>';
     }).join('');
   }
+  // The first papers of a new account are about a property nobody has set up yet, so the card can add it from the
+  // address Quinn read. The person checks the address and presses the button; nothing is added on its own.
+  function linkAddress(item) {
+    var c = isObj(item.raw.confidence) ? item.raw.confidence : {};
+    return (item.args.target_type === 'property' && !c.source_sensitive && typeof item.args.target_descriptor === 'string') ? item.args.target_descriptor.trim() : '';
+  }
+  function plainAddress(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function sameProperty(recs, address) {
+    var want = plainAddress(address);
+    return !want ? null : (Array.isArray(recs) ? recs : []).filter(function (r) { return isObj(r) && plainAddress(r.address) === want; })[0] || null;
+  }
+  function linkPick(item, recs) {
+    var known = item.args.target_id ? null : sameProperty(recs.property, linkAddress(item));
+    return item.args.target_id || (known && known.id) || '';
+  }
   function linkForm(item, recs) {
     var t = linkType(item.args.target_type) ? item.args.target_type : 'property';
     var probs = isObj(item.raw.confidence) && isObj(item.raw.confidence.problems) ? item.raw.confidence.problems : {};
@@ -441,7 +456,10 @@
       '<select class="ap-in" data-aplinktype="1" aria-label="Kind of record">' + LINK_TYPES.map(function (x) {
         return '<option value="' + esc(x[0]) + '"' + (x[0] === t ? ' selected' : '') + '>' + esc(x[1]) + '</option>';
       }).join('') + '</select>' +
-      '<select class="ap-in" data-aplinkrec="1" style="max-width:100%" aria-label="Record">' + linkRecordOptions(t, recs[t], item.args.target_id) + '</select></div>';
+      '<select class="ap-in" data-aplinkrec="1" style="max-width:100%" aria-label="Record">' + linkRecordOptions(t, recs[t], linkPick(item, recs)) + '</select>' +
+      '<div data-apnewprop="1" class="small" style="flex-basis:100%"' + (t === 'property' ? '' : ' hidden') + '>Not on your list? Check the address and add it: ' +
+      '<input class="ap-in" data-apnewaddr="1" style="max-width:100%" maxlength="200" aria-label="Address of the new property" value="' + esc(linkAddress(item)) + '"> ' +
+      '<button type="button" class="ap-btn" data-apaddprop="1">Add this property</button></div></div>';
   }
   function editable(k, v, tool) {
     if (k.charAt(0) === '_' || /_id$/.test(k)) return false;
@@ -732,10 +750,37 @@
           host.querySelectorAll('[data-aplink]').forEach(function (w) {
             var ts = w.querySelector('[data-aplinktype]'), rs = w.querySelector('[data-aplinkrec]');
             var it = itemFor(w);
-            if (ts.value === type) rs.innerHTML = linkRecordOptions(type, state.recs[type], rs.value || (it && it.args.target_type === type ? it.args.target_id : ''));
+            if (ts.value === type) rs.innerHTML = linkRecordOptions(type, state.recs[type], rs.value || (it && it.args.target_type === type ? linkPick(it, state.recs) : ''));
           });
         });
       }
+    }
+    // Add the property on this card, then pick it here and on every other card about the same address.
+    function addProperty(wrap, b) {
+      var address = wrap.querySelector('[data-apnewaddr]').value.trim();
+      if (!address) { say('Type the address of the property first.', 'err'); return; }
+      if (!Array.isArray(state.recs.property)) { say('Your property list has not loaded yet. Try again in a moment.', 'err'); state.recs.property = undefined; loadRecs('property'); return; }
+      function choose(p, words) {
+        host.querySelectorAll('[data-aplink]').forEach(function (w) {
+          var rs = w.querySelector('[data-aplinkrec]'), same = w === wrap || plainAddress(w.querySelector('[data-apnewaddr]').value) === plainAddress(address);
+          if (w.querySelector('[data-aplinktype]').value === 'property') rs.innerHTML = linkRecordOptions('property', state.recs.property, w === wrap ? p.id : rs.value || (same ? p.id : ''));
+        });
+        say(words + ' It is picked below. Press Confirm to go on.', 'ok');
+      }
+      var known = sameProperty(state.recs.property, address);
+      if (known) { choose(known, 'That property is already on your list.'); return; }
+      b.disabled = true;
+      say('Adding the property…', 'muted');
+      callX('POST', '/api/properties', { address: address }).then(function (x) {
+        b.disabled = false;
+        if (!(x && x.ok && isObj(x.data) && x.data.id)) { say('The property was not added' + (x && x.status === 403 ? ': your login may not add properties.' : '. Try again shortly.'), 'err'); return; }
+        state.recs.property = state.recs.property.concat([x.data]);
+        if (state.lists && Array.isArray(state.lists.properties)) {
+          state.lists.properties = state.lists.properties.concat([x.data]);
+          if (root.FLQuinn && typeof root.FLQuinn.refreshTargets === 'function') host.querySelectorAll('[data-apintake] [data-qintake]').forEach(function (f) { root.FLQuinn.refreshTargets(f, state.lists); });
+        }
+        choose(x.data, 'Added ' + address + '.');
+      }, function () { b.disabled = false; say('The property was not added. Try again shortly.', 'err'); });
     }
 
     function wire() {
@@ -744,8 +789,13 @@
           var rs = s.closest('[data-aplink]').querySelector('[data-aplinkrec]');
           if (state.recs[s.value] === null) state.recs[s.value] = undefined;
           rs.innerHTML = linkRecordOptions(s.value, state.recs[s.value], '');
+          var np = s.closest('[data-aplink]').querySelector('[data-apnewprop]');
+          if (np) np.hidden = s.value !== 'property';
           loadRecs(s.value);
         });
+      });
+      host.querySelectorAll('[data-apaddprop]').forEach(function (b) {
+        b.addEventListener('click', function () { addProperty(b.closest('[data-aplink]'), b); });
       });
       host.querySelectorAll('[data-apfolder]').forEach(function (b) {
         b.addEventListener('click', function () {
