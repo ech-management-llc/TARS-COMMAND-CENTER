@@ -29,7 +29,7 @@
                                   drop box); onOpenFolder(id): the page shows Document Navigator's folders itself
 
    Item (stable for W3-10 and wave 4): {source:'ai'|'calendar', id, status:'pending'|'needs_input',
-     employee_key|null, employee_name, via_tars, tool|null, title, when|null, rationale|null,
+     employee_key|null, employee_name, via_tars, asked_by|null, tool|null, title, when|null, rationale|null,
      confidence:{score|null, low_fields:[]}, sensitive_fields:[], args:{}, target:'fl'|'google'|null,
      tile|null, created_at}. Two extra fields ride along for drawing only: card (the server's plain
      card, or null) and raw (the row as served).
@@ -212,9 +212,11 @@
     var tile = (typeof row.tile === 'string' && row.tile) ? row.tile
       : (row.tool === TOOL_ADMIN ? (own(KIND_TILE, args.kind) || 'document-navigator')
         : ((own(TOOL_ADMIN_CHANGE, row.tool) && own(KIND_TILE, diffTarget.kind)) || own(TOOL_TILE, row.tool)));
+    // a teammate can ask another to draft something: the card names who asked (TARS is the usual "via TARS")
+    var asker = typeof row.delegated_by === 'string' && row.delegated_by !== 'tars' && row.delegated_by !== key ? own(NAMES, row.delegated_by) : null;
     return {
       source: 'ai', id: row.id, status: row.status,
-      employee_key: key, employee_name: key ? NAMES[key] : NO_NAME, via_tars: !!via,
+      employee_key: key, employee_name: key ? NAMES[key] : NO_NAME, via_tars: !!via, asked_by: asker || null,
       tool: typeof row.tool === 'string' ? row.tool : null,
       title: aiTitle(row, args), when: null,
       rationale: (typeof row.gate_rationale === 'string' && row.gate_rationale.trim()) ? row.gate_rationale : null,
@@ -529,6 +531,7 @@
   function whoLine(item) {
     if (item.employee_key === 'tars' && !item.via_tars) return 'From TARS';
     var name = item.employee_name.charAt(0).toUpperCase() + item.employee_name.slice(1);
+    if (item.asked_by) return name + ', asked by ' + item.asked_by;
     return name + (item.via_tars ? ', via TARS' : '');
   }
   function confLine(item) {

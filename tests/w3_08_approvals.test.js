@@ -90,6 +90,8 @@ function quinnRow(over) {
     eq(items[0].via_tars, true, 'an unnamed employee still came up through TARS');
     items = AP.normalize([aiRow()], [], EMPS);
     eq([items[0].employee_key, items[0].employee_name, items[0].via_tars], ['reed', 'Reed', true], 'ai_employee_id is matched to the roster: Reed, via TARS');
+    items = AP.normalize([aiRow({ delegated_by: 'quinn' }), aiRow({ id: 'x2', delegated_by: 'tars' }), aiRow({ id: 'x3', delegated_by: 'mallory' }), aiRow({ id: 'x4', delegated_by: 'constructor' }), aiRow({ id: 'x5', delegated_by: 'reed' })], [], EMPS);
+    eq(items.map(function (i) { return i.asked_by; }), ['Quinn', null, null, null, null], 'a teammate who asked is named; TARS, a stranger or the drafter himself is not');
     items = AP.normalize([aiRow({ employee_key: 'margo', ai_employee_id: 'e-reed' })], [], EMPS);
     eq(items[0].employee_key, 'margo', 'the served employee_key wins over the roster match');
     items = AP.normalize([aiRow({ employee_key: 'mallory' })], [], []);
@@ -249,6 +251,7 @@ function quinnRow(over) {
     ok(host.querySelector('img') === null && host.querySelector('b') === null, 'an args value of <img onerror> and a <b> rationale create no element');
     ok(text(host).indexOf('<img src=x onerror=alert(1)>') >= 0, 'the value renders as text');
     ok(/Reed, via TARS/.test(text(host)), 'the card says who and via TARS');
+    ok(/, asked by /.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'shared', 'fl-approvals.js'), 'utf8')), 'and who asked, when a teammate did');
     ok(/The AI's reasoning, check it yourself/.test(text(host)), 'the reasoning is a separate advisory');
     ok(/How sure the AI is: 82%/.test(text(host)) && /Check these yourself: amount/.test(text(host)), 'confidence and low fields are shown');
     ok(host.querySelectorAll('[onclick],[onerror]').length === 0, 'no inline handlers anywhere');
