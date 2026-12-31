@@ -73,7 +73,7 @@
     propose_listing: 'website-it', propose_listing_update: 'website-it',
     // Step 4.2: Scout (W4-01a), Margo (W4-02b, W4-09), the document drop's lead drafts (W4-06), inbox filing (W4-14).
     // Wave 5 (W5-INT): Quinn's check record (W4-13) opens the Payroll & Checks screen W5-14 built.
-    propose_check: 'payroll',
+    propose_check: 'payroll', propose_filed_document: 'document-navigator',
     propose_deal_create: 'deal-finder', propose_deal_stage: 'deal-finder', propose_deal_decision: 'deal-finder',
     propose_deal_promote: 'deal-finder',
     propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts', propose_tax_record: 'taxes',
@@ -94,7 +94,8 @@
     // step 4.2: W4-02b (financial_books refuses a company change), W4-06 (the lead's own gates), W4-09 (_edits takes
     // narrative and headline only)
     propose_transaction_category: 'y', propose_portfolio_fact: 'y', propose_tax_record: 'y',
-    propose_intake_payable: 'y', propose_intake_insurance: 'y', propose_intake_compliance: 'y', propose_lp_update: 'y' };
+    propose_intake_payable: 'y', propose_intake_insurance: 'y', propose_intake_compliance: 'y', propose_lp_update: 'y',
+    propose_filed_document: 'y' };
   // Other stored fields a tool's server never takes a change to at approval, drawn as fixed: Reed's late fee keeps only
   // amount and reason (portfolio _FEE_EDITABLE, the rest would be dropped without a word), Margo's status change locks
   // from_status (financial._merge), and a plan section change takes only its value (admin _plan_preauthorize).
@@ -104,7 +105,9 @@
     // (approve_denied_422_kind_pinned); an investor update keeps its quarter; a bill from a document stays unpaid
     // (intake preauthorize refuses status and paid_date edits).
     propose_transaction_category: ['from_category'], propose_tax_record: ['kind'], propose_lp_update: ['period'],
-    propose_intake_payable: ['status', 'paid_date'] };
+    propose_intake_payable: ['status', 'paid_date'],
+    // an employee's document: the person may fix its title and words; its kind and record stay as proposed
+    propose_filed_document: ['document_type', 'target_type', 'target_descriptor'] };
   // Tools whose server takes no edit at all at approval (legal EDITABLE[applicant] is empty; admin record delete applies
   // edits through an empty list): the card offers no Edit, only Approve or Turn down.
   // Step 4.2: a promote takes only the deal id (deals._merge_edits with no editable keys), and an inbox filing is
@@ -500,6 +503,14 @@
       return '<div class="ap-f"><span class="ap-k">' + esc(r[0]) + '</span><span class="ap-v">' + esc(r[1]) + '</span></div>';
     }).join('') + '</div>';
   }
+  // An employee's document is read before it is filed: its whole text, on the card.
+  function documentText(item) {
+    if (item.tool !== 'propose_filed_document' || typeof item.args.body !== 'string') return '';
+    return '<div class="small" style="font-weight:800;margin-top:6px">The document</div>' +
+      '<div class="small" data-apdoc="1" tabindex="0" role="region" aria-label="The document" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;' +
+      'overflow:auto;border:1px solid var(--line,#2a2d3a);border-radius:8px;padding:10px 12px;margin:4px 0 6px">' +
+      esc(item.args.body) + '</div>';
+  }
   function editForm(item) {
     var keys = Object.keys(item.args);
     if (!keys.some(function (k) { return editable(k, item.args[k], item.tool); })) {
@@ -516,7 +527,7 @@
       var input = type === 'boolean'
         ? '<input type="checkbox" data-apfield="' + esc(k) + '" data-aptype="boolean"' + (v ? ' checked' : '') + '>'
         : (type === 'string' && multiLine(v))
-          ? '<textarea class="ap-in" rows="4" data-apfield="' + esc(k) + '" data-aptype="string">' + esc(v) + '</textarea>'
+          ? '<textarea class="ap-in" rows="' + (item.tool === 'propose_filed_document' ? 16 : 4) + '" data-apfield="' + esc(k) + '" data-aptype="string">' + esc(v) + '</textarea>'
           : '<input class="ap-in" data-apfield="' + esc(k) + '" data-aptype="' + esc(type) + '" value="' + esc(v) + '">';
       return '<label class="ap-f"><span class="ap-k">' + esc(words(k)) + '</span>' + input + '</label>';
     }).join('') + '<div class="small dim">The server checks every change again before anything is saved.</div></div>';
@@ -606,7 +617,7 @@
     }
     var locked = item.sensitive_fields.length ? ' disabled' : '';
     var canEdit = item.tool !== TOOL_LINK && item.tool !== TOOL_FACT && !own(NO_EDIT, item.tool);
-    return fieldList(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') + filing(item) +
+    return fieldList(item) + documentText(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') + filing(item) +
       '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
   }
   function cardHtml(item, entities, lists, recs) {

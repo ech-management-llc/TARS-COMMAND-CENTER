@@ -30,7 +30,7 @@
 
   var SENSITIVE = ['tax_return', 'tax_form_1099', 'tax_form_w2', 'tax_form_w4', 'tax_form_i9',
     'tax_form_k1', 'ein_letter', 'ssn_tin_doc', 'owner_pii', 'inbound_unclassified'];
-  var COST = ['quote', 'takeoff', 'change_order'];
+  var COST = ['quote', 'takeoff', 'change_order', 'financial_report', 'deal_analysis'];
   var CONSTRUCTION = ['arch_drawing', 'blueprint', 'change_order', 'quote', 'rendering',
     'site_photo', 'spec', 'submittal', 'takeoff'];   // 'permit' files under Permits
 
@@ -65,6 +65,8 @@
       ['loan', 'loan_document', 'mortgage', 'lender_packet', 'loans', 'loans_lenders']],
     ['vendors-professionals', 'Vendors and professionals', 'vendors-professionals', 'vendor',
       ['vendor', 'vendors', 'vendors_professionals']],
+    // what the AI employees write and a person approves (the API's committers/filed_document.py)
+    ['reports', 'Reports and letters', null, 'report', ['report', 'letter', 'financial_report', 'deal_analysis']],
     // no drop here: nothing sorts a dropped file, so only inbound mail attachments rest in it
     ['inbox', 'Waiting to be sorted', 'document-navigator', null, ['inbound_unclassified']],
     ['records', 'Other records', null, null, []],
@@ -82,7 +84,7 @@
     leases: '📜', insurance: '🛡️', deeds: '🏠', contracts: '🖋️', signed: '✍️', tax: '🏛️', entity: '🏢',
     applications: '📝', permits: '📋', invoices: '🧾', plans: '📐', 'legal-review': '⚖️',
     'personal-info': '🪪', accounts: '🏦', 'loans-lenders': '💵', 'vendors-professionals': '🧰',
-    inbox: '📥', records: '🗂️', general: '📁'
+    reports: '📊', inbox: '📥', records: '🗂️', general: '📁'
   };
 
   // Plain names for the document types a person can pick. A type not named here still files and

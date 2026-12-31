@@ -155,6 +155,23 @@ function row(tool, args, card, over) {
     eq(t.calls.filter((c) => c.m === 'POST')[0], { m: 'POST', p: '/api/ai/pending/r-propose_lp_update/approve', b: { edits: { headline: 'New' }, acks: [] } }, 'an investor update approves with the headline edit only');
   }
 
+  section('2b. an employee\'s document is read, and only its title and words can change');
+  {
+    const words = '## Summary\n<b>Rent</b> collected was $18,450.\n' + 'More. '.repeat(60);
+    const t = makeWin({ rows: [row('propose_filed_document', { title: 'Rent report', document_type: 'financial_report', body: words,
+      target_type: 'property', target_id: 'p-1', target_descriptor: '101 Rivergate Way', entity_code: 'RVG' },
+    { title: 'File a document: Rent report', fields: [['Goes in folder', 'Reports and letters']] })] });
+    t.AP.mount(t.host, {}); await settle();
+    const doc = t.host.querySelector('[data-apdoc]');
+    ok(doc && doc.textContent === words, 'the whole document is on the card, as plain text');
+    ok(doc && !doc.querySelector('b'), 'and never as markup');
+    t.host.querySelector('[data-apact="edit"]').click();
+    eq(Array.from(t.host.querySelectorAll('[data-apfield]')).map((x) => x.getAttribute('data-apfield')).sort(), ['body', 'title'], 'only the title and the words can be changed');
+    t.host.querySelector('[data-apfield="title"]').value = 'December rent report';
+    t.host.querySelector('[data-apact="approve"]').click(); await settle();
+    eq(t.calls.filter((c) => c.m === 'POST')[0].b, { edits: { title: 'December rent report' }, acks: [] }, 'approve sends just the change');
+  }
+
   section('3. a tax record\'s sensitive fields lock Approve');
   {
     const r = row('propose_tax_record', { kind: 'tax_filing', label: 'Return', details: { ein_last4: '1234' } },

@@ -55,6 +55,8 @@
     retention: [['permanent', 'Keep permanently'], ['7yr', 'Keep 7 years'], ['3yr', 'Keep 3 years']],
     // Documents — src/routes/documents.py CONSTRUCTION_KINDS + sensitive_forms.SENSITIVE_DOC_KINDS
     document_kind: [
+      ['report', 'Report'], ['letter', 'Letter'], ['financial_report', 'Financial report'],
+      ['deal_analysis', 'Deal analysis'],
       ['general', 'General document'], ['maintenance', 'Maintenance document'],
       ['blueprint', 'Blueprint'], ['arch_drawing', 'Architect drawing'], ['rendering', 'Rendering'],
       ['quote', 'Quote'], ['takeoff', 'Material takeoff'], ['permit', 'Permit'],

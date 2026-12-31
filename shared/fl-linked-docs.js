@@ -47,12 +47,13 @@
   // server applies the tiers; a kind missing here just renders with a plain label.
   var CONSTRUCTION_KINDS = ['blueprint', 'arch_drawing', 'rendering', 'permit', 'spec', 'submittal',
                             'site_photo', 'quote', 'takeoff', 'change_order'];
-  var COST_KINDS = ['quote', 'takeoff', 'change_order'];
+  var COST_KINDS = ['quote', 'takeoff', 'change_order', 'financial_report', 'deal_analysis'];
   var SENSITIVE_KINDS = ['ein_letter', 'tax_return', 'tax_form_1099', 'tax_form_w2', 'tax_form_w4',
                          'tax_form_i9', 'tax_form_k1', 'ssn_tin_doc', 'owner_pii',
                          'inbound_unclassified'];
   var KIND_LABELS = {
-    general: 'Document', blueprint: 'Blueprint', arch_drawing: 'Architectural drawing',
+    general: 'Document', report: 'Report', letter: 'Letter', financial_report: 'Financial report',
+    deal_analysis: 'Deal analysis', blueprint: 'Blueprint', arch_drawing: 'Architectural drawing',
     rendering: 'Rendering', permit: 'Permit', spec: 'Spec', submittal: 'Submittal',
     site_photo: 'Site photo', quote: 'Quote', takeoff: 'Takeoff', change_order: 'Change order',
     ein_letter: 'EIN letter', tax_return: 'Tax return', tax_form_1099: '1099',
