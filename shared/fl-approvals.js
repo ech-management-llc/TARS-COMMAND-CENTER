@@ -620,9 +620,26 @@
     return fieldList(item) + documentText(item) + confLine(item) + reasoning(item) + acksBlock(item) + (canEdit ? editForm(item) : '') + filing(item) +
       '<div class="ap-btns">' + btn('approve', id, 'Approve', locked) + (canEdit ? btn('edit', id, 'Edit') : '') + btn('reject', id, 'Turn down') + '</div>';
   }
-  function cardHtml(item, entities, lists, recs) {
+  // Approve several at once: only papers Quinn is sure about, filed on a record, and vendor records. Anything about
+  // money or identity, a protected file, a field to check, or a doubt is approved on its own card, one at a time.
+  // The server re-checks each one exactly as it does for a single click.
+  function easy(item) {
+    if (item.source !== 'ai' || item.status !== 'pending' || item.sensitive_fields.length || item.confidence.low_fields.length) return false;
+    if (!(item.tool === TOOL_LINK || (item.tool === TOOL_ADMIN && item.args.kind === 'vendor' && quinnReady()))) return false;
+    var conf = isObj(item.raw.confidence) ? item.raw.confidence : {};
+    if (isObj(conf.problems) && Object.keys(conf.problems).length) return false;
+    if (conf.source_sensitive || conf.sensitive_link_blocked || conf.photo_release || quinnFn('protectedDraft', item.raw)) return false;
+    return item.confidence.score !== null && item.confidence.score >= 0.8;
+  }
+  function severalBar(n) {
+    return n < 2 ? '' : '<div class="ap-card" data-apseveral="1"><div class="small">' + n + ' of these are ready to approve together. Tick the ones you have looked at.</div>' +
+      '<div class="ap-btns"><button type="button" class="ap-btn" data-aptickall="1">Tick all ' + n + '</button>' +
+      '<button type="button" class="ap-btn ap-approve" data-apgo="1" disabled>Approve the ticked (0)</button></div></div>';
+  }
+  function cardHtml(item, entities, lists, recs, tick) {
     var head = '<div class="ap-who small">' + esc(whoLine(item)) + (item.status === 'needs_input' ? ' <span class="ap-flag">needs your call</span>' : '') + '</div>' +
       '<div class="ap-title">' + esc(item.title) + '</div>';
+    if (tick && easy(item)) head = '<label class="small" style="float:right;cursor:pointer"><input type="checkbox" data-aptick="1" aria-label="' + esc('Tick: ' + item.title) + '"> Tick</label>' + head;
     return '<div class="ap-card" data-apcard="' + esc(item.source + ':' + item.id) + '">' + head + cardBody(item, entities, lists, recs) + '</div>';
   }
 
@@ -683,7 +700,8 @@
           body = '<div class="small muted">' + esc(state.filter ? 'Nothing from ' + NAMES[state.filter] + ' is waiting for your OK.' : 'Nothing is waiting for your OK.') + '</div>';
         } else body = '';
       } else {
-        body = items.map(function (it) { return cardHtml(it, state.entities, state.lists, state.recs); }).join('');
+        var ready = items.filter(easy).length;
+        body = severalBar(ready) + items.map(function (it) { return cardHtml(it, state.entities, state.lists, state.recs, ready > 1); }).join('');
       }
       state.dirty = false;
       host.innerHTML = top + notes + filt + body +
@@ -749,6 +767,41 @@
       var b = cardEl.querySelector(approveSel.btn);
       if (b) b.disabled = all.length !== n;
     }
+    // One after another through the same approve call, each with what is typed or picked on its own card. Stops when
+    // the sign-in ends or the server stops answering; what was not approved stays in the list with its reason.
+    function approveTicked() {
+      var todo = [], good = 0, bad = [], stopped = 0;
+      host.querySelectorAll('[data-aptick]').forEach(function (cb) {
+        var item = cb.checked ? itemFor(cb) : null, cardEl = cb.closest('[data-apcard]'), q = cardEl.querySelector('[data-qcard]');
+        if (item && easy(item)) todo.push({ item: item, got: q ? root.FLQuinn.collect(q) : withFile({ edits: null, acks: [] }, cardEl) });
+      });
+      if (!todo.length) return Promise.resolve();
+      host.querySelectorAll('button, input, select, textarea').forEach(function (x) { x.disabled = true; });
+      function next(i) {
+        if (i >= todo.length) return Promise.resolve();
+        say('Approving ' + (i + 1) + ' of ' + todo.length + '…', 'muted');
+        return approve(todo[i].item, todo[i].got).then(function (res) {
+          if (res.ok) good++;
+          else if (!decided409(res)) bad.push(todo[i].item.title + ' (' + res.msg + ')');
+          if (res.status === 401 || res.status === 0) { stopped = todo.length - i - 1; if (res.status === 401) post({ type: 'tcc:signin:request' }); return null; }
+          return next(i + 1);
+        });
+      }
+      return next(0).then(function () {
+        say('Approved ' + good + ' of ' + todo.length + '.' + (bad.length ? ' Not approved: ' + bad.slice(0, 5).join('; ') + (bad.length > 5 ? ' and ' + (bad.length - 5) + ' more' : '') + '.' : '') +
+          (stopped ? ' Stopped there; ' + stopped + ' not tried.' : ''), bad.length ? 'err' : 'ok');
+        return reload();
+      }).then(function (r) {
+        var counts = r ? r.counts : null;
+        if (typeof opts.onChange === 'function') { try { opts.onChange(counts); } catch (e) {} }
+        post({ type: 'tcc:approvals-changed', total: counts ? counts.total : 0 });
+      });
+    }
+    function countTicked() {
+      var n = 0, go = host.querySelector('[data-apgo]');
+      host.querySelectorAll('[data-aptick]').forEach(function (cb) { if (cb.checked) n++; });
+      if (go) { go.disabled = !n; go.textContent = 'Approve the ticked (' + n + ')'; }
+    }
     function confirmReject(item) {
       try { return root.confirm('Turn down "' + item.title + '"? Nothing is saved, and this cannot be undone.'); } catch (e) { return false; }
     }
@@ -798,6 +851,11 @@
     }
 
     function wire() {
+      host.querySelectorAll('[data-aptick]').forEach(function (cb) { cb.addEventListener('change', countTicked); });
+      host.querySelectorAll('[data-aptickall]').forEach(function (b) {
+        b.addEventListener('click', function () { markDirty(); host.querySelectorAll('[data-aptick]').forEach(function (cb) { cb.checked = true; }); countTicked(); });
+      });
+      host.querySelectorAll('[data-apgo]').forEach(function (b) { b.addEventListener('click', approveTicked); });
       host.querySelectorAll('[data-aplinktype]').forEach(function (s) {
         s.addEventListener('change', function () {
           var rs = s.closest('[data-aplink]').querySelector('[data-aplinkrec]');
