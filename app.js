@@ -161,8 +161,8 @@ function noticeGoogleReturn(){
   bar.setAttribute('role','status');
   bar.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;'+
     'max-width:92vw;padding:10px 16px;border-radius:10px;font:600 13px/1.4 system-ui,sans-serif;'+
-    (ok ? 'background:#0d1f16;color:#34d399;border:1px solid #1c4d3e'
-        : 'background:#2a1215;color:#f87171;border:1px solid #5a1f1f');
+    (ok ? 'background:var(--greenbg,#0d1f16);color:var(--green,#34d399);border:1px solid #1c4d3e'
+        : 'background:var(--redbg,#2a1215);color:var(--red,#f87171);border:1px solid #5a1f1f');
   bar.textContent = msg;
   document.body.appendChild(bar);
   setTimeout(() => { try{ bar.remove(); }catch(e){} }, 9000);
@@ -1169,6 +1169,7 @@ function renderFieldHome(){
     ['wo', 'punch', 'cal', 'tt'].map(k => '<section class="field-sec'+(k === 'tt' ? ' field-tt' : '')+'" id="field-'+k+'" data-field="'+k+'" style="'+sty+'">'+fieldSectionInner(k)+'</section>').join('')+
     '</div>';
   if (!STATE.fieldAsked) loadFieldHome();
+  paintShell();
 }
 document.addEventListener('click', e => {
   const t = e.target && e.target.closest ? e.target : null;
@@ -1403,6 +1404,15 @@ document.addEventListener('click', e => {
 // W3-11's Account page (change password, sign out everywhere, two-step sign-in): offered only when fl-auth.js has it,
 // and only to a live sign-in. W3-11 never edits this file; the board feature-detects it.
 function hasSecurity(){ return !!(window.flAuth && typeof flAuth.openSecurity === 'function'); }
+function themeBtn(){
+  return window.flTheme ? '<button type="button" class="vb-signout" id="theme-btn">'+(flTheme.get() === 'dark' ? 'light look' : 'dark look')+'</button>' : '';
+}
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('#theme-btn') : null;
+  if (!b || !window.flTheme) return;
+  flTheme.set(flTheme.get() === 'dark' ? 'light' : 'dark');     // an open tile hears it through the storage event
+  b.textContent = flTheme.get() === 'dark' ? 'light look' : 'dark look';
+});
 function securityBtn(){
   const live = !!(window.flApi && flApi.authed && flApi.authed());
   return hasSecurity() && live ? '<button type="button" class="vb-signout" data-id-act="security">security</button>' : '';
@@ -1494,7 +1504,7 @@ function renderChrome(){
   // width (inside the ribbon it wrapped to a second row). "sign out" moved here from the ribbon with its id.
   let top = $('top-id');
   if (!top){ top = document.createElement('div'); top.id = 'top-id'; top.className = 'idbar'; $('verbar').parentNode.insertBefore(top, $('verbar')); }
-  top.innerHTML = '<span id="vb-id">'+identityHtml()+'</span>'+securityBtn()+
+  top.innerHTML = '<span id="vb-id">'+identityHtml()+'</span>'+themeBtn()+securityBtn()+
     '<button type="button" id="signout-btn" class="vb-signout">sign out</button>';
   $('signout-btn').onclick = signOutEverywhere;
   $('refresh-btn').onclick = forceRefresh;   // this ribbon is redrawn on every board refresh; a redrawn button had no handler
@@ -2026,7 +2036,7 @@ function accessWords(a){
 window.accessSentence = a => { const w = accessWords(a); return w ? esc(w.head)+' '+esc(w.body) : ''; };
 
 function newOperatorCard(){
-  const inSty = 'background:#0f1520;border:1.5px solid #2a3446;color:#e5e7eb;border-radius:8px;'+
+  const inSty = 'background:#0f1520;border:1.5px solid #2a3446;color:var(--txt,#e5e7eb);border-radius:8px;'+
                 'padding:9px 11px;font-size:13px;font-family:inherit;min-width:210px';
   return '<section class="grp" id="newop-card" style="border:1.5px solid var(--accent,#10b981);'+
       'border-radius:12px;padding:16px 18px;margin-bottom:14px">'+
@@ -2200,6 +2210,69 @@ function renderHome(){
   bindBrief();
   loadBriefEmail();
   paintApprovals();
+  paintShell();
+}
+
+/* ── the frame (shared/fl-shell.js): the side menu, one area at a time, the gauges and charts ── */
+const SHELL_NAMES = { market:'Market & Deals', portfolio:'Portfolio', financial:'Financial', build:'Build & Maintain', legal:'Legal', it:'Website & Marketing', admin:'Administration' };
+const RENT_ROUTE = '/api/rent-roll';
+function paintShell(){
+  if (window.flShell) flShell.paint();
+  if (window.Agents && Agents.autoDock) Agents.autoDock(cardSignedIn() && !fieldHomeOn(), areaLead(window.flShell ? flShell.area() : ''));
+  placeDrop();
+}
+// One drop box for the whole board. It is moved, never redrawn, so a batch keeps going while the person looks around:
+// at the top of the board, or at the top of the open tile. Document Navigator and Sign have their own at the top.
+const OWN_DROP = ['document-navigator', 'sign'];
+let dropBox = null, dropWho = '';
+function placeDrop(){
+  const home = $('drophome'); if (!home || !window.FLQuinn) return;
+  const who = cardSignedIn() && !fieldHomeOn() && visibleLayers().some(l => l.id === 'document-navigator') ? accessSignature() + '|' + ((STATE.user || {}).email || '') : '';
+  if (who !== dropWho){
+    dropWho = who; if (dropBox) dropBox.remove(); dropBox = null;
+    if (who){
+      dropBox = document.createElement('div'); dropBox.className = 'dropzone';
+      FLQuinn.mount(dropBox, { boxOnly:true, onReview: () => openLayer('document-navigator'), onRead: () => loadApprovals() });
+    }
+  }
+  if (!dropBox) return;
+  const slot = $('ov').classList.contains('on') ? document.getElementById('droptile') : null;
+  const host = slot || home;
+  if (dropBox.parentNode !== host) host.appendChild(dropBox);
+}
+// A file let go beside the box would make the browser leave the board; it goes to the box instead.
+['dragover', 'drop'].forEach(t => document.addEventListener(t, e => {
+  const dt = e.dataTransfer; if (e.defaultPrevented || !dt || Array.prototype.indexOf.call(dt.types || [], 'Files') < 0) return;
+  e.preventDefault();
+  const box = t === 'drop' && dropBox && dropBox.querySelector('#q_drop');
+  if (box) box.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, cancelable: true }));
+}));
+// A tile needs action when its own figure says so: something late, past its date, urgent, or over a limit.
+function tileNeeds(l){
+  if (isSummaryCard(l)) return cardFigure(l).tone === 'bad';
+  return l.id === 'capital-rules' && ['ltv','dscr','liquidity','per_door'].some(k => (((STATE.data.fl||{}).capital_rules||{})[k]||{}).status === 'RED');
+}
+function areaLead(id){
+  const all = id ? layersInGroup(id).filter(l => l.employee) : [], l = all.find(x => x.section_lead === id) || all[0];
+  return l ? chipLayer(l) : null;
+}
+// Only what the board has read already; a route is asked for only when this person has its tile.
+function shellData(){
+  const seen = visibleLayers(), has = id => seen.some(l => l.id === id);
+  const fl = STATE.data.fl || {}, live = cardSignedIn();
+  const rent = live && has('rent-roll') ? cardState(RENT_ROUTE) : null, facts = live && has('portfolio-facts') ? cardState(FACTS_ROUTE) : null;
+  return {
+    on: !fieldHomeOn(), figures: STATE.status.fl, rules: fl.capital_rules, trend: fl.trend_12_weeks,
+    rulesShown: live && has('capital-rules'), rentShown: !!rent, factsShown: !!facts,
+    rent: rent ? (rent.status === 'ok' ? rent.data : rent.status === 'pending' ? null : {}) : {},
+    facts: facts && facts.status === 'ok' ? facts.data : [], factsState: facts ? facts.status : '',
+    homeNeeds: ['brief','overview'].reduce((n, g) => n + layersInGroup(g).filter(tileNeeds).length, 0), calendar: has('calendar'), papers: has('document-navigator'),
+    groups: (STATE.registry.groups || []).filter(g => g.id !== 'brief' && g.id !== 'overview' && layersInGroup(g.id).length).map(g => {
+      const open = boardUnlocked() || g.id === 'admin' || areaActive(g.id);
+      return { id:g.id, label:SHELL_NAMES[g.id] || g.label, lead:(areaEmployee(g.id) || {}).name || '', open: open,
+               needs: open ? layersInGroup(g.id).filter(tileNeeds).length : 0 };
+    })
+  };
 }
 
 /* ── Daily Brief "EMAIL" section (Google connector) — AI-ranked important unread + threads
@@ -2244,7 +2317,7 @@ function loadBriefEmail(){
       el.innerHTML = '<div class="brief-h">✉️ EMAIL — important + awaiting your reply</div>' +
         items.map(it => {
           const cat = it.category === 'awaiting_reply'
-            ? '<span style="font-size:10px;font-weight:800;color:#fbbf24;border:1px solid #54470f;border-radius:5px;padding:1px 6px;margin-left:6px;white-space:nowrap">OWES REPLY</span>'
+            ? '<span style="font-size:10px;font-weight:800;color:var(--yellow,#fbbf24);border:1px solid #54470f;border-radius:5px;padding:1px 6px;margin-left:6px;white-space:nowrap">OWES REPLY</span>'
             : '<span style="font-size:10px;font-weight:800;color:#60a5fa;border:1px solid #2a4a78;border-radius:5px;padding:1px 6px;margin-left:6px;white-space:nowrap">UNREAD</span>';
           // Build 3: the operator's rule/signal that floated this item (VIP/keyword/starred/important)
           const impMap = { VIP:'#c4b5fd', keyword:'#fbbf24', starred:'#fbbf24', important:'#f87171' };
@@ -2634,6 +2707,7 @@ function refreshDataTiles(){
   if (!cp || cp.disabled || cp.getAttribute('data-opts') !== String(countyOptions().length)) bindMarketPicker();
   refreshGroupChips();   // repaint source connection chips as live data lands
   bindTileClicks();
+  paintShell();
 }
 
 function renderTile(l){
@@ -2655,8 +2729,8 @@ function isMarketCard(l){
 
 function badge(cls, txt){ return '<span class="badge '+cls+'">'+esc(txt)+'</span>'; }
 function tileOpen(l){ return ' data-tile="'+esc(l.id)+'"'; }
-function tileWrap(l, inner, linkable){
-  const cls = 'tile'+(linkable?'':' nolink')+(l.accent?' accent-'+l.accent:'');
+function tileWrap(l, inner, linkable, needs){
+  const cls = 'tile'+(linkable?'':' nolink')+(needs?' needs':'')+(l.accent?' accent-'+l.accent:'');
   return '<button type="button" class="'+cls+'"'+tileOpen(l)+'>'+inner+'</button>';
 }
 
@@ -2811,9 +2885,9 @@ function tileCapitalRules(l){
   // nothing known because this person was given no company — not because anything is still being set up
   if (unknown.length === keys.length && STATE.accessKind === 'none'){ btxt='NO ACCESS YET'; big='No companies shared with you'; sub='Figures show here for the companies you’re given access to.'; stamp = ''; }
   const inner = '<div class="top"><span class="lbl">'+lbl+'</span>'+badge(bcls,btxt)+'</div>'+
-    '<div class="big">'+esc(big)+'</div><div class="sub">'+esc(sub)+'</div>'+
+    '<div class="big">'+esc((red.length ? '! ' : '')+big)+'</div><div class="sub">'+esc(sub)+'</div>'+
     '<div class="stamp">'+esc((stamp ? stamp + ' · ' : '') + 'checked ' + fmtTs(fl.generated_at))+'</div>';
-  return tileWrap(l, inner, !!l.drilldown);
+  return tileWrap(l, inner, !!l.drilldown, red.length > 0);
 }
 
 /* MARKET cards (W3-10) — the live market API first (GET /api/market/indicators, STATE.market), with its own date and
@@ -3031,7 +3105,7 @@ const CARD_FIGURES = {
     if (!open.length) return cLine(['Nothing open']);
     const high = open.filter(r => r.priority === 'high').length;
     const late = open.filter(r => dayOf(r.due_date) && dayOf(r.due_date) < today).length;
-    return cLine([open.length + ' open', high ? high + ' high' : '', late ? late + ' overdue' : ''], late ? 'warn' : '');
+    return cLine([open.length + ' open', high ? high + ' high' : '', late ? late + ' overdue' : ''], late ? 'bad' : '');
   },
   // GET /api/work-orders
   work_orders(rows){
@@ -3039,7 +3113,7 @@ const CARD_FIGURES = {
     const open = rows.filter(r => r && r.status !== 'done');
     if (!open.length) return cLine(['No open jobs']);
     const urgent = open.filter(r => r.priority === 'urgent').length;
-    return cLine([cPlural(open.length, 'open job'), urgent ? urgent + ' urgent' : ''], urgent ? 'warn' : '');
+    return cLine([cPlural(open.length, 'open job'), urgent ? urgent + ' urgent' : ''], urgent ? 'bad' : '');
   },
   // GET /api/deadlines — open = no completed_at
   deadlines(rows, l, today){
@@ -3049,7 +3123,7 @@ const CARD_FIGURES = {
     const horizon = addDays(today, 30);
     const soon = open.filter(r => dayOf(r.due_date) >= today && dayOf(r.due_date) <= horizon).length;
     if (!late && !soon) return cLine(['Nothing due in the next 30 days']);
-    return cLine([soon ? soon + ' due in 30 days' : '', late ? late + ' overdue' : ''], late ? 'warn' : '');
+    return cLine([soon ? soon + ' due in 30 days' : '', late ? late + ' overdue' : ''], late ? 'bad' : '');
   },
   // GET /api/watchlist — counts.red / yellow / unknown
   watchlist(d){
@@ -3085,7 +3159,7 @@ const CARD_FIGURES = {
     const late = rows.filter(r => r && cNum(r.days_past_due) && r.days_past_due > 0).length;
     const moneyShown = rows.some(r => r && r.amounts_visible !== false);
     return cLine([(cNum(d.units_occupied) ? d.units_occupied : 0) + ' of ' + cPlural(d.units_total, 'door') + ' occupied',
-                 moneyShown ? (late ? late + ' behind on rent' : '') : 'rent figures hidden for your role'], late ? 'warn' : '');
+                 moneyShown ? (late ? late + ' behind on rent' : '') : 'rent figures hidden for your role'], late ? 'bad' : '');
   },
   // GET /api/portfolio-facts
   portfolio_facts(rows){
@@ -3113,7 +3187,7 @@ const CARD_FIGURES = {
     const late = d.overdue && cNum(d.overdue.count) ? d.overdue.count : 0;
     const money = d.amounts_visible === false ? HIDDEN_MONEY
       : cNum(u.total) ? fmtMoney(u.total) + (u.unknown_amount ? ' known' : '') + ' owed' : 'amounts not entered yet';
-    return cLine([cPlural(u.count, 'unpaid bill'), late ? late + ' overdue' : '', money], late ? 'warn' : '');
+    return cLine([cPlural(u.count, 'unpaid bill'), late ? late + ' overdue' : '', money], late ? 'bad' : '');
   },
   // GET /api/taxes/summary — the property-tax section
   taxes(d){
@@ -3165,6 +3239,12 @@ const CARD_FIGURES = {
     const open = rows.filter(r => r && (r.status === 'open' || r.status === 'pending')).length;
     return cLine([open ? cPlural(open, 'open matter') : 'No open matters']);
   },
+  // GET /api/social — the networks the owner's Buffer account reaches
+  social(d){
+    if (!d || !Array.isArray(d.networks)) return null;
+    const on = d.networks.filter(n => n.accounts.length).length, down = d.networks.filter(n => n.accounts.some(a => !a.working)).length;
+    return cLine([on ? on + ' of ' + cPlural(d.networks.length, 'network') + ' connected' : 'None added yet', down ? down + ' disconnected' : ''], down ? 'bad' : '');
+  },
   // GET /api/listings
   listings(rows){
     if (!Array.isArray(rows)) return null;
@@ -3184,7 +3264,7 @@ const CARD_FIGURES = {
     const open = rows.filter(r => r && r.status === 'open');
     if (!open.length) return cLine(['Nothing open']);
     const late = open.filter(r => dayOf(r.due_date) && dayOf(r.due_date) < today).length;
-    return cLine([open.length + ' open', late ? late + ' overdue' : ''], late ? 'warn' : '');
+    return cLine([open.length + ' open', late ? late + ' overdue' : ''], late ? 'bad' : '');
   },
   // GET /api/business-plans
   plans(rows){
@@ -3198,7 +3278,7 @@ const CARD_FIGURES = {
     if (!d || !cNum(d.new) || !cNum(d.triaged)) return null;
     const open = d.new + d.triaged;
     return cLine([open ? cPlural(open, 'open report') : 'No open reports',
-                 cNum(d.blockers_open) && d.blockers_open ? d.blockers_open + ' blocking' : ''], d.blockers_open ? 'warn' : '');
+                 cNum(d.blockers_open) && d.blockers_open ? d.blockers_open + ' blocking' : ''], d.blockers_open ? 'bad' : '');
   },
   // GET /api/inbox/items?status=open (W4-14) — {ready, items}: messages still to file. On the API 'open' means not filed to any record
   // (filing turns a row 'filed', unfiling turns it back to 'open'), so the line says 'to file'. It is not a
@@ -3261,13 +3341,16 @@ function cardFigure(l, now){
   if (!out || !out.text) return { text: CARD_WORDS.down, tone: 'muted', status: 'bad_shape' };
   return { text: out.text, tone: out.tone, status: 'ok' };
 }
-const CARD_TONE = { warn:'color:var(--yellow,#fbbf24)', bad:'color:var(--red,#f87171)', muted:'color:var(--mut,#9aa3b2);font-weight:600' };
+const CARD_TONE = { warn:'color:var(--yellow,#fbbf24)', muted:'color:var(--mut,#9aa3b2);font-weight:600' };
 function paintCardFigure(l){
   const el = $('card-live-'+l.id); if (!el) return;
   const f = cardFigure(l);
   el.textContent = f.text;
   el.setAttribute('data-live', f.status);
-  el.setAttribute('style', 'margin-top:5px;font-weight:700;' + (CARD_TONE[f.tone] || ''));
+  const needs = f.tone === 'bad', card = el.closest ? el.closest('.art') : null;
+  if (needs) el.textContent = '! ' + f.text;      // never color alone
+  if (card) card.classList.toggle('needs', needs);
+  el.setAttribute('style', 'margin-top:5px;font-weight:700;' + (needs ? '' : CARD_TONE[f.tone] || ''));
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -3407,6 +3490,12 @@ function pbar(l){
     '<div class="ptitle" id="drill-title">'+(l.icon ? '<span aria-hidden="true">'+esc(l.icon)+'</span> ' : '')+esc(l.title)+'</div></div></div>';
 }
 
+// The tiles a person usually needs next, so they can move across without going back to the board.
+function goesWith(l){
+  const next = window.flShell ? flShell.related(l, visibleLayers()) : [];
+  return next.length ? '<div class="goes"><span>Goes with this</span>'+next.map(x => '<button type="button" class="echip" data-goes="'+esc(x.id)+'">'+esc(x.title)+'</button>').join('')+'</div>' : '';
+}
+
 // "Explain this" — the Learn & Coach copilot affordance on every tile (§2.7).
 // Routes to the Learn & Coach layer so the user can get a plain-English read of
 // whatever they're looking at. Omitted on Learn & Coach itself.
@@ -3432,8 +3521,9 @@ function openDrill(l, opts){
   if (src.indexOf('market-info') > -1 && STATE.county) src += (src.indexOf('?')>-1?'&':'?') + 'c=' + encodeURIComponent(STATE.county);
   // a section of the page to land on (the approval badge opens Employees at #approvals)
   if (opts && typeof opts.hash === 'string' && /^#[a-z0-9_-]{1,40}$/.test(opts.hash) && src.indexOf('#') < 0) src += opts.hash;
-  panel.innerHTML = pbar(l) +
+  panel.innerHTML = pbar(l) + goesWith(l) + (l.employee && OWN_DROP.indexOf(l.id) < 0 ? '<div id="droptile"></div>' : '') +
     '<iframe class="drillframe" id="drill-iframe" src="'+esc(src)+'" title="'+esc(l.title)+'" loading="lazy"></iframe>';
+  panel.querySelectorAll('[data-goes]').forEach(b => b.addEventListener('click', () => { openLayer(b.getAttribute('data-goes')); const k = $('drill-back'); if (k) k.focus(); }));
   // "Explain this" copilot affordance (routes to Learn & Coach), then the per-layer
   // employee chat (both core-rendered into the overlay chrome).
   injectExplainThis(panel, l);
@@ -3475,12 +3565,12 @@ function openAddLayer(){
 // kept inside, the board behind them inert, Escape closing only the top one (onClose: what Escape did here before —
 // the overlay goes and what the person may see is read again). Without fl-dialog.js they open and close as before.
 function showOverlay(id){
-  $(id).classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; if (id==='ov') mountDrillIdentity();
+  $(id).classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden'; if (id==='ov'){ mountDrillIdentity(); placeDrop(); }
   if (window.FLDialog) FLDialog.open($(id), { labelledBy: id==='ov' ? 'drill-title' : 'gov-title',
     initialFocus: id==='ov' ? '#drill-back' : '#ginput', onClose: () => { hideOverlay(id); recheckAccess(); } });
 }
 function hideOverlay(id){ $(id).classList.remove('on'); document.body.style.overflow=''; if (window.FLDialog) FLDialog.close($(id)); }
-function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; STATE.openLayer=null; recheckAccess(); loadEmployees(); }   // a tile (Quinn) may have hired or paused an employee
+function closeDrill(){ hideOverlay('ov'); $('panel').innerHTML=''; placeDrop(); STATE.openLayer=null; recheckAccess(); loadEmployees(); }   // a tile (Quinn) may have hired or paused an employee
 
 // Wrong-words dispatch, item E: the board's access fact — "Create your first company", the no-access card, the setup
 // entry — was read once at start and outlived a grant or a revoke made elsewhere until the page was reloaded. It is
@@ -3522,7 +3612,7 @@ function wireGlobalControls(){
   $('refresh-btn').onclick = forceRefresh;
   $('tars-btn').onclick = () => { if (window.Agents) Agents.openGlobal(); };
   // close overlays on backdrop click / Esc
-  ['ov','gov'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id===id){ hideOverlay(id); if(id==='ov'){ $('panel').innerHTML=''; } recheckAccess(); } }));   // (through hideOverlay: the dialog lets go too)
+  ['ov','gov'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id===id){ hideOverlay(id); if(id==='ov'){ $('panel').innerHTML=''; placeDrop(); } recheckAccess(); } }));   // (through hideOverlay: the dialog lets go too)
   // (While the sign-in form is up, Esc presses its "Not now" if it has one and otherwise does nothing: it used to
   // close the tile underneath, unseen, and with it whatever was typed there)
   // W6-09: with fl-dialog.js loaded, Escape closes only the top dialog there (and marks the key handled); this listener
@@ -3628,7 +3718,7 @@ else boot();
 /* expose a few internals for the agents module */
 window.TCC = { STATE, layerById, visibleLayers, fmtMoney, fmtTs, esc,
   cardFigure, cardFigures: CARD_FIGURES, systemRollup, systemVerdict, portfolioFigures,
-  chipLayer, srcState, loadMarket, loadApprovals };
+  chipLayer, srcState, loadMarket, loadApprovals, shellData, paintShell, bindTiles: bindTileClicks };
 
 /* Phase 3 dual-mode setup API — the TARS chips (agents.js) call THESE to execute setup AS THE
    SIGNED-IN USER (create entities, turn areas on, hire/skip employees, file to Document Navigator).

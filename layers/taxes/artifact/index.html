@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Taxes — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .tx-lab { font-size: 11px; font-weight: 700; color: var(--mut); letter-spacing: .5px; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -14,7 +15,7 @@
   .tx-sub { font-size: 11px; color: var(--dim, #8a8a93); }
   .tx-kpi { font-size: 13px; margin-bottom: 8px; }
   .tx-kpi b { font-size: 15px; }
-  .tx-over { color: #dc2626; font-weight: 700; }
+  .tx-over { color: var(--red,#dc2626); font-weight: 700; }
   .tx-note { font-size: 11.5px; color: var(--dim, #8a8a93); margin-top: 8px; line-height: 1.5; }
   .tx-warn { font-size: 12px; margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
   .tx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-top: 10px; }
@@ -24,7 +25,7 @@
   .tx-btn:disabled { opacity: .6; cursor: default; }
   .tx-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
   .tx-h { font-size: 12px; font-weight: 800; margin: 12px 0 6px; }
-  .ok { color: #16a34a; font-weight: 700; } .err { color: #dc2626; font-weight: 700; }
+  .ok { color: var(--green,#16a34a); font-weight: 700; } .err { color: var(--red,#dc2626); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -103,11 +104,11 @@
   window.addEventListener('message', function(e){ if(!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'},window.location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/fl-labels.js?v=20270101b"></script>
-<script src="../../../shared/fl-records-tile.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-labels.js?v=20270101c"></script>
+<script src="../../../shared/fl-records-tile.js?v=20270101c"></script>
 <script>
 /* TAXES_TILE — W2-19. Three sections, each from a real record:
      property tax due   GET /api/taxes/summary -> property_tax (bills = payables marked details.kind 'property_tax')
@@ -405,7 +406,7 @@
   });
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'taxes'}); }catch(e){}</script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Market Indicator — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .mi-val{font-size:30px;font-weight:800;margin:2px 0}
@@ -11,7 +12,7 @@
   .mi-asof{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.5}
   .mi-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .mi-why h4{font-size:12px;color:var(--green);margin:0 0 5px;letter-spacing:.4px}
-  .mi-why p{font-size:13.5px;line-height:1.6;color:#d8e0dc;margin-bottom:10px}
+  .mi-why p{font-size:13.5px;line-height:1.6;color:var(--txt,#d8e0dc);margin-bottom:10px}
   .chartcard{background:var(--surf);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:12px}
   .chartcard .ct{font-size:11px;font-weight:700;letter-spacing:.4px;color:var(--mut);margin-bottom:10px}
   .bars{display:flex;flex-direction:column;gap:8px}
@@ -64,9 +65,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-api-market.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-market.js?v=20270101c"></script>
 <script>
 /* Market Indicator drill-in (W2-04). ?m=<metric> picks the indicator, ?c=<county key> is the county
    picked on the Market screen. Two kinds of figure, each with its own date:

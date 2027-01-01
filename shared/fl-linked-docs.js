@@ -510,7 +510,7 @@
       + '.fl-ldoc-kind{font-size:11px;text-transform:uppercase;letter-spacing:.03em;opacity:.75;'
       + 'min-width:96px}'
       + '.fl-ldoc-cost{color:#b26a00;font-weight:600;opacity:1}'
-      + '.fl-ldoc-sens{color:#b45309;font-weight:600;opacity:1}'
+      + '.fl-ldoc-sens{color:var(--yellow,#b45309);font-weight:600;opacity:1}'
       + '.fl-ldoc-name{flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;'
       + 'white-space:nowrap}'
       + '.fl-ldoc-locked .fl-ldoc-name{font-style:italic;opacity:.8}'
@@ -533,7 +533,7 @@
       + '.fl-ldoc-q{margin-bottom:4px}'
       + '.fl-ldoc-link{color:#6366f1;text-decoration:underline}'
       + '.fl-ldoc-empty,.fl-ldoc-msg{opacity:.75;padding:6px 0}'
-      + '.fl-ldoc-err{color:#dc2626;padding:6px 0}'
+      + '.fl-ldoc-err{color:var(--red,#dc2626);padding:6px 0}'
       + '.fl-ldoc-note{padding:6px 10px;margin:4px 0;border-radius:6px;'
       + 'background:rgba(79,70,229,.08)}';
     document.head.appendChild(s);

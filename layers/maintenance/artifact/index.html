@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Maintenance — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .wo-form{margin:12px 0}
@@ -18,7 +19,7 @@
   .wo-save:hover{filter:brightness(1.06)}.wo-save:disabled{opacity:.6;cursor:default}
   .wo-ghost{margin-top:12px;background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
   .wo-msg{font-size:12px;margin-top:8px;min-height:16px}
-  .wo-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
+  .wo-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .wo-del:hover{background:#fee2e2;border-color:#f87171}
   .wo-edit{background:#eef2ff;border:1.5px solid #a5b4fc;color:#3730a3;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .wo-edit:hover{background:#e0e7ff}
@@ -34,7 +35,7 @@
   .wo-x{background:none;border:0;color:var(--mut);font-size:22px;line-height:1;cursor:pointer}
   .wo-li{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12.5px}
   .wo-li .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -105,13 +106,13 @@
 </aside>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/fl-labels.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-labels.js?v=20270101c"></script>
 <script src="wo-logic.js"></script>
 <script src="maintenance.js"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'maintenance', onChange:function(eff){ if(window.FLMaint) FLMaint.setKnobs(eff); }}); }catch(e){}</script>
 </body>
 </html>

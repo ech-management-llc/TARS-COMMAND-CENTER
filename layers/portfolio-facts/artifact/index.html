@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Portfolio Facts — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .pf-card { margin-bottom: 14px; }
@@ -15,20 +16,20 @@
   .pf-lab { font-size: 11.5px; font-weight: 600; color: var(--dim, #8a8a93); margin-bottom: 4px; }
   .pf-in { width: 100%; background: #fff; border: 1.5px solid #cbd5e0; border-radius: 6px; padding: 8px 10px; font-size: 13px; font-family: inherit; color: #0f172a; }
   .pf-in:focus { outline: none; border-color: #16a34a; }
-  .pf-in:disabled { background: #f1f5f9; color: #94a3b8; }
+  .pf-in:disabled { background: #f1f5f9; color: var(--mut,#94a3b8); }
   .pf-in.pf-notes { min-height: 54px; resize: vertical; }
-  .pf-hint { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
+  .pf-hint { font-size: 10.5px; color: var(--mut,#94a3b8); margin-top: 3px; }
   .pf-debtfree { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--txt); margin-top: 6px; cursor: pointer; }
-  .pf-ltv { font-size: 13px; margin-top: 12px; padding: 8px 10px; color: #0f172a; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
-  .ltv-g { color: #16a34a; font-weight: 800; } .ltv-y { color: #d97706; font-weight: 800; } .ltv-r { color: #dc2626; font-weight: 800; }
+  .pf-ltv { font-size: 13px; margin-top: 12px; padding: 8px 10px; color: var(--txt,#0f172a); background: var(--surf2,#f8fafc); border: 1px solid #e2e8f0; border-radius: 6px; }
+  .ltv-g { color: var(--green,#16a34a); font-weight: 800; } .ltv-y { color: var(--yellow,#d97706); font-weight: 800; } .ltv-r { color: var(--red,#dc2626); font-weight: 800; }
   .pf-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
-  .pf-save { background: #16a34a; color: #fff; border: none; border-radius: 6px; padding: 9px 18px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit; }
+  .pf-save { background: #15803d; color: #fff; border: none; border-radius: 6px; padding: 9px 18px; font-size: 13px; font-weight: 800; cursor: pointer; font-family: inherit; }
   .pf-save:hover { filter: brightness(1.05); } .pf-save:disabled { opacity: .6; cursor: default; }
   .pf-del { background: #fff; color: #b91c1c; border: 1.5px solid #fecaca; border-radius: 6px; padding: 8px 14px; font-size: 12.5px; font-weight: 800; cursor: pointer; font-family: inherit; }
   .pf-del:hover { background: #fef2f2; } .pf-del:disabled { opacity: .6; cursor: default; }
   .pf-stale { font-size: 12px; margin-top: 10px; padding: 7px 10px; border-radius: 6px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
   .pf-msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
-  .ok { color: #16a34a; font-weight: 700; } .err { color: #dc2626; font-weight: 700; }
+  .ok { color: var(--green,#16a34a); font-weight: 700; } .err { color: var(--red,#dc2626); font-weight: 700; }
   .pf-legend b { color: var(--txt); }
   .pf-legend .k { display:inline-block; font-weight:800; padding:1px 6px; border-radius:4px; font-size:11px; }
   .k-unknown { background:#f1f5f9; color:#475569; } .k-zero { background:#dcfce7; color:#166534; }
@@ -51,7 +52,7 @@
     <div class="small" style="line-height:1.65">
       <div>• <span class="k k-unknown">Leave blank</span> = you don't know it yet → stays <b>UNKNOWN</b> on the dashboard (never guessed).</div>
       <div>• <span class="k k-zero">Enter 0 / tick Debt-free</span> = a <b>real zero</b> (e.g. a paid-off, debt-free property).</div>
-      <div style="margin-top:6px;color:#b45309"><b>Why it matters:</b> leaving a loan blank does <u>not</u> mean $0 — it means unknown.
+      <div style="margin-top:6px;color:var(--yellow,#b45309)"><b>Why it matters:</b> leaving a loan blank does <u>not</u> mean $0 — it means unknown.
       Only a real debt-free property is $0. This keeps a low LTV from being faked by an omitted loan.</div>
     </div>
   </div>
@@ -78,9 +79,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
 <script>
 /* PORTFOLIO_FACTS_TILE — W2-19. Every call is status-carrying (flApi.callX) so the screen says what
    the server said: a refusal, a value it would not take, a missing database update. The pure rules
@@ -363,7 +364,7 @@
   });
 })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'portfolio-facts'}); }catch(e){}</script>
 </body>
 </html>

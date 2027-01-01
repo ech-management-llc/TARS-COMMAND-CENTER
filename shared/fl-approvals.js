@@ -70,7 +70,8 @@
     propose_admin_record_update: 'document-navigator', propose_admin_record_delete: 'document-navigator',
     propose_document_update: 'document-navigator', propose_plan_section: 'business-plan',
     propose_layer_request: 'add-layer',
-    propose_listing: 'website-it', propose_listing_update: 'website-it',
+    propose_listing: 'website-it', propose_listing_update: 'website-it', propose_social_post: 'social-accounts',
+    propose_website_wording: 'website-it', propose_website_listing: 'website-it',
     // Step 4.2: Scout (W4-01a), Margo (W4-02b, W4-09), the document drop's lead drafts (W4-06), inbox filing (W4-14).
     // Wave 5 (W5-INT): Quinn's check record (W4-13) opens the Payroll & Checks screen W5-14 built.
     propose_check: 'payroll', propose_filed_document: 'document-navigator',
@@ -125,7 +126,7 @@
     compliance: 'Compliance', 'build-renovate': 'Build & Renovate', 'punch-list': 'Punch List',
     recurring: 'Recurring', 'goals-growth': 'Goals & Growth', system: 'System', legal: 'Legal',
     'tenant-screening': 'Tenant Screening', entities: 'Entities', 'business-plan': 'Business Plan',
-    'add-layer': 'Add a layer', 'website-it': 'Website & IT', employees: 'Employees',
+    'add-layer': 'Add a layer', 'website-it': 'Website & IT', 'social-accounts': 'Social Accounts & Posts', employees: 'Employees',
     'deal-finder': 'Deal Finder', financials: 'Financial Dashboard', 'portfolio-facts': 'Portfolio Facts',
     taxes: 'Taxes', 'investor-reporting': 'Investor Reporting', inbox: 'Inbox', payroll: 'Payroll & Checks' };
   var CAL_SOURCE_PERSON = { calendar: 'a person on the Calendar screen' };

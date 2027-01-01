@@ -4,15 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Document Navigator — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-  .rec-del-nav{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
+  .rec-del-nav{background:#fef2f2;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .rec-del-nav:hover{background:#fee2e2;border-color:#f87171}
   .nav-btn{background:var(--surf2);border:1.5px solid var(--line);color:var(--txt);border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit}
   .nav-btn:hover{border-color:var(--blue)}
-  .nav-btn.dl{background:#f0fdf4;border-color:#86efac;color:#16a34a}
-  .rec-badge{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.3px;color:#34d399;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);border-radius:9px;padding:0 6px;margin-left:6px;vertical-align:middle}
-  .rec-badge.lock{color:#fbbf24;background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.35)}
+  .nav-btn.dl{background:#f0fdf4;border-color:#86efac;color:var(--green,#16a34a)}
+  .rec-badge{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.3px;color:var(--green,#34d399);background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);border-radius:9px;padding:0 6px;margin-left:6px;vertical-align:middle}
+  .rec-badge.lock{color:var(--yellow,#fbbf24);background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.35)}
   .rec-badge.ref{color:var(--mut);background:transparent;border-color:var(--line)}
   .rec-badge.mine{color:#93c5fd;background:rgba(59,130,246,.12);border-color:rgba(59,130,246,.35)}
   .nav-sec{font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--mut);margin:12px 0 6px}
@@ -27,7 +28,7 @@
   .ap-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:var(--surf2)}
   .ap-who{font-weight:700;color:var(--mut)}
   .ap-title{font-weight:800;font-size:13px;margin:2px 0 6px}
-  .ap-flag{font-size:10px;font-weight:800;color:#fbbf24;border:1px solid #54470f;border-radius:999px;padding:1px 7px;margin-left:4px}
+  .ap-flag{font-size:10px;font-weight:800;color:var(--yellow,#fbbf24);border:1px solid #54470f;border-radius:999px;padding:1px 7px;margin-left:4px}
   .ap-fields{display:grid;grid-template-columns:minmax(90px,150px) 1fr;gap:4px 10px;margin:6px 0}
   .ap-f{display:contents}
   .ap-edit .ap-f{display:grid;grid-template-columns:minmax(90px,150px) 1fr;gap:4px 10px;align-items:center;margin:4px 0}
@@ -36,29 +37,29 @@
   textarea.ap-in{font-family:inherit;resize:vertical;width:100%;box-sizing:border-box}
   .ap-why{margin:6px 0;padding:7px 10px;border-left:3px solid var(--purpleln,#5b4b8a);background:rgba(139,127,240,.07);border-radius:0 8px 8px 0}
   .ap-why-h{font-weight:800;color:var(--purple,#b9a7ff)}
-  .ap-warn{color:#fbbf24;font-weight:700}
+  .ap-warn{color:var(--yellow,#fbbf24);font-weight:700}
   .ap-acks{margin:6px 0;padding:8px 10px;border:1px solid #54470f;border-radius:8px;background:rgba(202,165,58,.07)}
   .ap-ack{display:inline-flex;gap:5px;align-items:center;margin-right:12px;cursor:pointer}
   .ap-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
   .ap-btn{background:var(--surf);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:6px 13px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
-  .ap-btn.ap-approve{background:#16a34a;border-color:#16a34a;color:#fff}
-  .ap-btn.ap-reject{color:#f87171;border-color:#5a1f1f}
+  .ap-btn.ap-approve{background:#15803d;border-color:#16a34a;color:#fff}
+  .ap-btn.ap-reject{color:var(--red,#f87171);border-color:#5a1f1f}
   .ap-btn:disabled{opacity:.5;cursor:default}
   .ap-filter{margin-bottom:8px}.ap-foot{margin-top:6px}
-  .err{color:#f87171;font-weight:700} .ok{color:#34d399;font-weight:700}
+  .err{color:var(--red,#f87171);font-weight:700} .ok{color:var(--green,#34d399);font-weight:700}
 </style>
 </head>
 <body>
 <div class="art-wrap">
   <div class="art-head">📁 Document Navigator</div>
 
+  <div class="card" data-view-section="quinn" id="quinn-card" style="display:none">
+    <div id="quinn-box"></div>
+  </div>
+
   <div class="preview-banner">
     <b>Every file and record your account holds, sorted into folders.</b> Files are stored privately. Protected documents (tax forms, ID pages) show a 🔒 and open from Sensitive Documents.
     <div class="wire-note" style="margin-top:8px">Make your own folders below to group files your way. That changes only how you see them; the files stay where they are.</div>
-  </div>
-
-  <div class="card" data-view-section="quinn" id="quinn-card" style="display:none">
-    <div id="quinn-box"></div>
   </div>
 
   <div class="card" data-view-section="browse">
@@ -82,10 +83,10 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/docdrop.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/docdrop.js?v=20270101c"></script>
 <script src="navigator.js"></script>
 <script>
   // Document Navigator (W2-33). SIGNED IN = REAL ONLY: files from GET /api/documents, records from
@@ -595,8 +596,8 @@
     try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }).catch(function(){ document.getElementById('fview').innerHTML='<div class="muted small">The document list could not be shown. Reload the page to try again.</div>'; });
 </script>
-<script src="../../../shared/quinn.js?v=20270101b"></script>
-<script src="../../../shared/fl-approvals.js?v=20270101b"></script>
+<script src="../../../shared/quinn.js?v=20270101c"></script>
+<script src="../../../shared/fl-approvals.js?v=20270101c"></script>
 <script>
   // Quinn Auto-File (4c L1): drop box + proposal/ask cards. Renders ONLY for a signed-in
   // tenant; hidden entirely unless Quinn is hired (owner sees the hire control). On an
@@ -612,7 +613,7 @@
     }
   })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>FLSettings.mount({tileId:'document-navigator'});</script>
 </body>
 </html>

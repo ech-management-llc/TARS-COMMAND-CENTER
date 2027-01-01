@@ -996,6 +996,34 @@
       "section_lead": "admin"
     },
     {
+      "id": "social-accounts",
+      "title": "Social Accounts & Posts",
+      "icon": "📣",
+      "desc": "add your pages · posts you approved",
+      "group": "it",
+      "tier": "L2",
+      "enabled": true,
+      "entitled": true,
+      "data": {
+        "type": "fl_summary",
+        "route": "/api/social",
+        "summary": "social"
+      },
+      "status_rules": "neutral",
+      "drilldown": "./layers/social-accounts/artifact/index.html",
+      "employee": {
+        "name": "Iris",
+        "role": "Website & IT lead",
+        "avatar": "I"
+      },
+      "chips": [
+        "Write this week's posts",
+        "Which pages should we make first?",
+        "What has gone out?"
+      ],
+      "section_lead": "it"
+    },
+    {
       "id": "connections",
       "title": "Connections",
       "icon": "🔌",

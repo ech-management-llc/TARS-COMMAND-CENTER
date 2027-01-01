@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Goals &amp; Growth — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .gl-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -86,9 +87,9 @@
   window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-api-goals.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-goals.js?v=20270101c"></script>
 <script>
   // GOALS SCREEN (W2-02): goals and their progress from the Foundation Layer API. Nothing here is
   // made up: signed out, refused, unreachable and "needs a database update" each say so.
@@ -225,8 +226,8 @@
     load();
   })();
 </script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>FLSettings.mount({tileId:'goals-growth'});</script>
 </body>
 </html>

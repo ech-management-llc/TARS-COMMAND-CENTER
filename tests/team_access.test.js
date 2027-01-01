@@ -42,7 +42,7 @@ const { createDocument } = require('./mini_dom');
 
 const ROOT = path.join(__dirname, '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'layers', 'team-access', 'artifact', 'index.html'), 'utf8');
-const BODY = HTML.slice(HTML.indexOf('<body>') + 6, HTML.indexOf('<script'));
+const BODY = HTML.slice(HTML.indexOf('<body>') + 6, HTML.indexOf('<script', HTML.indexOf('<body>')));
 const SCRIPT = (() => {
   const re = /<script>([\s\S]*?)<\/script>/g;
   let m, last = null;

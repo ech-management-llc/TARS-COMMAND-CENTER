@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Entities — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   /* Add-entity form + per-row delete — visual parity with the shared .rec-* record tiles. */
@@ -13,7 +14,7 @@
   .ent-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}
   .ent-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}
   .ent-in:focus{outline:none;border-color:#6366f1}
-  .ent-hint{font-size:10.5px;color:#94a3b8;margin-top:3px}
+  .ent-hint{font-size:10.5px;color:var(--mut,#94a3b8);margin-top:3px}
   .ent-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .ent-save:hover{filter:brightness(1.06)}.ent-save:disabled{opacity:.6;cursor:default}
   .ent-msg{font-size:12px;margin-top:8px;min-height:16px}
@@ -24,14 +25,14 @@
   .ent-own-clear{background:#f8fafc;border:1.5px solid #cbd5e0;color:#475569;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.4}
   .ent-own-clear:hover{background:#f1f5f9}
   .ent-own-save:disabled,.ent-own-clear:disabled{opacity:.55;cursor:default}
-  .ent-in:disabled{background:#f1f5f9;color:#94a3b8;cursor:not-allowed}
+  .ent-in:disabled{background:#f1f5f9;color:var(--mut,#94a3b8);cursor:not-allowed}
   .ent-par-in{width:auto;max-width:260px;padding:4px 8px;font-size:12px}
   .ent-par-save{background:#eef2ff;border:1.5px solid #a5b4fc;color:#3730a3;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.4}
   .ent-par-save:hover{background:#e0e7ff;border-color:#818cf8}
   .ent-par-save:disabled{opacity:.55;cursor:default}
-  .ent-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.4}
+  .ent-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.4}
   .ent-del:hover{background:#fee2e2;border-color:#f87171}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -111,11 +112,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-access.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/fl-scope-select.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-access.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-scope-select.js?v=20270101c"></script>
 <script>
   var ENTS = [], current = 0, viewOps = [], SELE = null, scope = null;
   var NO_CREATE = false, ACCESS = null;   // the empty state: no create offer / the access fact (shared/fl-access.js)
@@ -1209,7 +1210,7 @@
 
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'entities'}); }catch(e){}</script>
 </body>
 </html>

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
 <title>Your account — Foundation Layer</title>
+<script src="../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../styles.css">
 <style>
   /* page layout only; colours and type come from ../styles.css */
@@ -24,8 +25,8 @@
   .acct-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
   .acct-row .gate-btn{width:auto;margin-top:0;padding:9px 14px}
   .acct-msg{font-size:13px;margin-top:10px;min-height:18px}
-  .acct-msg.err{color:#f87171;font-weight:600}
-  .acct-msg.ok{color:#34d399;font-weight:600}
+  .acct-msg.err{color:var(--red,#f87171);font-weight:600}
+  .acct-msg.ok{color:var(--green,#34d399);font-weight:600}
   .acct-qr{background:#fff;border-radius:10px;padding:10px;display:inline-block;margin:6px 0}
   .acct-qr img{display:block;width:180px;height:180px}
   .acct-secret{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all;
@@ -49,9 +50,9 @@
   </section>
 </div>
 <script src="../config/env.js"></script>
-<script src="../shared/fl-auth.js?v=20270101b"></script>
-<script src="account.js?v=20270101b"></script>
-<script src="../shared/fl-api.js?v=20270101b"></script>
-<script src="account-data.js?v=20270101b"></script>
+<script src="../shared/fl-auth.js?v=20270101c"></script>
+<script src="account.js?v=20270101c"></script>
+<script src="../shared/fl-api.js?v=20270101c"></script>
+<script src="account-data.js?v=20270101c"></script>
 </body>
 </html>

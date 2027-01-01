@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Payroll &amp; Checks — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .pay-in{background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:14px;font-family:inherit;color:#0f172a;box-sizing:border-box;min-height:38px}
@@ -20,7 +21,7 @@
   .pay-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
   .pay-inline{display:inline-flex;gap:6px;align-items:center}
   .pay-msg{font-size:12px;margin-top:6px;min-height:16px}
-  .pay-msg.ok{color:#16a34a;font-weight:700}.pay-msg.err{color:#dc2626;font-weight:700}
+  .pay-msg.ok{color:var(--green,#16a34a);font-weight:700}.pay-msg.err{color:var(--red,#dc2626);font-weight:700}
   .pay-status{font-size:14px;font-weight:700;line-height:1.5}
   .pay-preview{position:relative;width:255px;height:330px;background:#fff;border:1px solid #94a3b8;margin:10px 0}
   .pay-preview-check{position:absolute;left:0;top:0;width:100%;height:31.8%;background:#eef2ff;border-bottom:1px dashed #94a3b8}
@@ -122,10 +123,10 @@
   </div>
 </div>
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/fl-approvals.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-approvals.js?v=20270101c"></script>
 <script src="payroll-api.js"></script>
 <script src="payroll-print.js"></script>
 <script src="payroll.js"></script>

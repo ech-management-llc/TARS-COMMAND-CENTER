@@ -325,7 +325,8 @@ ok(SRC.indexOf('=>') < 0 && SRC.indexOf('let ') < 0 && SRC.indexOf('const ') < 0
 
 section('9. the pages W6-01 owns load it first');
 ['onboarding/index.html', 'account/index.html', 'reset-password/index.html'].forEach(function (rel) {
-  const blocks = scriptBlocks(read(rel));
+  // shared/fl-theme.js (colors only, no server call) is the one script allowed ahead of config/env.js.
+  const blocks = scriptBlocks(read(rel)).filter((b) => b.src === null || b.src.split('?')[0] !== '../shared/fl-theme.js');
   const envAt = blocks.findIndex((b) => b.src === '../config/env.js');
   const authAt = blocks.findIndex((b) => b.src !== null && b.src.split('?')[0] === '../shared/fl-auth.js');
   eq(envAt, 0, rel + ': ../config/env.js (no ?v=) is the first script');

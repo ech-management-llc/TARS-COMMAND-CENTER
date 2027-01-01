@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Legal — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .lg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
@@ -15,9 +16,9 @@
   .lg-cancel{margin-top:12px;margin-left:8px;background:transparent;border:1.5px solid var(--line,#cbd5e0);color:var(--txt,#0f172a);border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer;font-family:inherit}
   .lg-msg{font-size:12px;margin-top:8px;min-height:16px}
   .lg-row-btn{background:transparent;border:1.5px solid var(--line,#cbd5e0);border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--txt,#0f172a)}
-  .lg-row-btn.del{border-color:#fca5a5;color:#dc2626}
+  .lg-row-btn.del{border-color:#fca5a5;color:var(--red,#dc2626)}
   .lg-filter{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
   @media (max-width:560px){ .lg-grid{grid-template-columns:1fr} }
 </style>
 </head>
@@ -100,11 +101,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-api-legal.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/docdrop.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-legal.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/docdrop.js?v=20270101c"></script>
 <script>
   // cross-tile nav: ask the shell to open the source tile (inert when viewed standalone)
   function flOpen(id){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:open-layer', layer:id}, location.origin); }catch(e){} }
@@ -340,7 +341,7 @@
   window.FLLegalPage = { load: load, state: function(){ return { MATTERS: MATTERS, LEASES: LEASES, EDITING: EDITING, LOAD_ERROR: LOAD_ERROR }; } };
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>FLSettings.mount({tileId:'legal'});</script>
 </body>
 </html>

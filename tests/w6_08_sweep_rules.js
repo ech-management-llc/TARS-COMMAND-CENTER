@@ -66,7 +66,7 @@ const LASSO_B = [
   // legal
   'legal', 'sign', 'entities', 'tenant-screening',
   // it
-  'website-it', 'connections',
+  'website-it', 'social-accounts', 'connections',
   // admin
   'team-access', 'inbox', 'document-navigator', 'construction-files', 'sensitive-documents',
   'system-requirements', 'personal-information', 'accounts-banking', 'loans-lenders',
@@ -306,7 +306,8 @@ function scanEnvInclude(file, text) {
   let m;
   while ((m = set.exec(js))) out.push(hit(file, js, m.index, 'env-include', 'a tile sets ' + m[0].trim() + ' itself (config/env.js does that)'));
   if (!isHtml(file)) return out;
-  const blocks = H.scriptBlocks(text);
+  // shared/fl-theme.js (colors only, no server call) is the one script allowed ahead of config/env.js.
+  const blocks = H.scriptBlocks(text).filter((b) => b.src === null || b.src.split('?')[0] !== '../../../shared/fl-theme.js');
   const isIndex = file.endsWith('/index.html');
   if (!blocks.length && !isIndex) return out;
   const envAt = blocks.findIndex((b) => b.src !== null && b.src.split('?')[0].trim() === ENV_SRC);
@@ -623,6 +624,7 @@ if (require.main === module) {
 
   // env-include
   ok(n('scanEnvInclude', F, page(ENV + '\n' + AUTH)) === 0, 'env-include: env.js first passes');
+  ok(n('scanEnvInclude', F, page('<script src="../../../shared/fl-theme.js?v=1"></script>' + ENV + '\n' + AUTH)) === 0, 'env-include: the theme script may come before env.js');
   ok(n('scanEnvInclude', F, page(AUTH + '\n' + ENV)) === 1, 'env-include: a shared/fl-auth.js include before config/env.js fails');
   ok(n('scanEnvInclude', F, page(AUTH)) === 1, 'env-include: no env.js fails');
   ok(n('scanEnvInclude', F, page('<script src="../../../config/env.js?v=2"></script>' + AUTH)) === 1, 'env-include: env.js with ?v= fails');

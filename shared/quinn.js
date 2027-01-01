@@ -141,8 +141,8 @@
       '<span class="small dim">label</span>' +
       '<input data-qlabel="1" id="' + cid + '_label" value="' + esc(args.label || '') + '" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">';
     Object.keys(details).forEach(function (k) {
-      var flag = problems[k] ? ' <span style="color:#f87171;font-weight:700" title="' + esc(problems[k]) + '">✖ ' + esc(problems[k]) + '</span>'
-        : (low[k] ? ' <span style="color:#fbbf24;font-weight:700" title="low confidence — verify">⚠ verify</span>' : '');
+      var flag = problems[k] ? ' <span style="color:var(--red,#f87171);font-weight:700" title="' + esc(problems[k]) + '">✖ ' + esc(problems[k]) + '</span>'
+        : (low[k] ? ' <span style="color:var(--yellow,#fbbf24);font-weight:700" title="low confidence — verify">⚠ verify</span>' : '');
       fieldRows += '<span class="small dim">' + esc(k.replace(/_/g, ' ')) + flag + '</span>' +
         '<input data-qfield="' + esc(k) + '" id="' + cid + '_f_' + esc(k) + '" value="' + esc(details[k] == null ? '' : details[k]) + '" style="background:var(--surf2,#1a1d27);border:1px solid var(--line,#2a2d3a);color:var(--txt,#e8e8ea);border-radius:7px;padding:6px 8px;font:inherit;font-size:12px">';
     });
@@ -151,7 +151,7 @@
     var acks = '';
     if (!ask && sensitive.length) {
       acks = '<div style="margin:6px 0;padding:8px 10px;border:1px solid #54470f;border-radius:8px;background:rgba(202,165,58,.07)">' +
-        '<div class="small" style="font-weight:800;color:#fbbf24;margin-bottom:4px">SENSITIVE FIELDS — check each after you verify it against the document</div>' +
+        '<div class="small" style="font-weight:800;color:var(--yellow,#fbbf24);margin-bottom:4px">SENSITIVE FIELDS — check each after you verify it against the document</div>' +
         sensitive.map(function (f) {
           return '<label class="small" style="display:inline-flex;gap:5px;align-items:center;margin-right:12px;cursor:pointer">' +
             '<input type="checkbox" data-qack="' + esc(f) + '"> ' + esc(f) + '</label>';
@@ -170,8 +170,8 @@
 
     var buttons = ask
       ? '<button data-qact="affirm" data-qid="' + esc(d.id) + '" style="background:#fbbf24;border:none;color:#1a1502;font-weight:800;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Confirm target &amp; fields</button>'
-      : '<button data-qact="approve" data-qid="' + esc(d.id) + '"' + (sensitive.length ? ' disabled' : '') + ' style="background:var(--green,#34d399);border:none;color:#06150f;font-weight:800;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">✓ Approve — create the record</button>';
-    buttons += ' <button data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:#f87171;font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>';
+      : '<button data-qact="approve" data-qid="' + esc(d.id) + '"' + (sensitive.length ? ' disabled' : '') + ' style="background:var(--green,#34d399);border:none;color:var(--ongreen,#06150f);font-weight:800;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">✓ Approve — create the record</button>';
+    buttons += ' <button data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:var(--red,#f87171);font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>';
 
     return '<div class="qcard" id="' + cid + '" data-qcard="' + esc(d.id) + '" style="border:1px solid var(--line,#2a2d3a);border-radius:10px;padding:10px 12px;margin-bottom:9px;background:var(--surf,#12141c)">' +
       target + fieldRows + filingLine(d) + acks + reasoning + srcline +
@@ -366,7 +366,7 @@
     fieldKeys.property = 1; fieldKeys.vendor = 1;
     function flag(k) {
       var p = problems[k] || (k === 'property_id' ? problems.property : (k === 'vendor_id' ? problems.vendor : null));
-      return (typeof p === 'string' && p) ? ' <span style="color:#f87171;font-weight:700">✖ ' + esc(p) + '</span>' : '';
+      return (typeof p === 'string' && p) ? ' <span style="color:var(--red,#f87171);font-weight:700">✖ ' + esc(p) + '</span>' : '';
     }
     var rows = '<div style="display:grid;grid-template-columns:130px 1fr;gap:6px 10px;align-items:center;margin:6px 0">';
     spec.targets.forEach(function (k) {
@@ -383,7 +383,7 @@
     });
     rows += '</div>';
     var general = Object.keys(problems).filter(function (k) { return !fieldKeys[k] && typeof problems[k] === 'string'; });
-    var generalHtml = general.length ? '<div class="small" style="color:#fbbf24;margin:4px 0">' + general.map(function (k) { return esc(problems[k]); }).join('<br>') + '</div>' : '';
+    var generalHtml = general.length ? '<div class="small" style="color:var(--yellow,#fbbf24);margin:4px 0">' + general.map(function (k) { return esc(problems[k]); }).join('<br>') + '</div>' : '';
     var dv = (conf.document_values && typeof conf.document_values === 'object' && !Array.isArray(conf.document_values)) ? conf.document_values : {};
     var dvKeys = Object.keys(dv).filter(function (k) { return dv[k] != null && typeof dv[k] !== 'object'; }).slice(0, 40);
     var dvHtml = dvKeys.length ? '<div class="small dim" style="margin:4px 0">What the document says (check it yourself): ' +
@@ -394,7 +394,7 @@
         '<div class="small muted">' + esc(d.gate_rationale) + '</div></div>'
       : '';
     var head = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 8px">' +
-      '<span style="font-weight:800;font-size:12px;letter-spacing:.4px;color:#fbbf24">❓ CONFIRM PROPERTY / VENDOR</span>' +
+      '<span style="font-weight:800;font-size:12px;letter-spacing:.4px;color:var(--yellow,#fbbf24)">❓ CONFIRM PROPERTY / VENDOR</span>' +
       '<span class="small">' + esc('Quinn filed a ' + spec.noun + ' draft for ' + lead + ' from a dropped document.') + '</span></div>';
     var note = '<div class="small dim">Nothing is saved until you confirm here and then approve it.' +
       (d.tool === 'propose_intake_payable' ? ' A bill from a document is always saved unpaid.' : '') + '</div>';
@@ -402,7 +402,7 @@
       head + generalHtml + rows + filingLine(d) + dvHtml + reasoning + note +
       '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">' +
       '<button type="button" data-qact="affirm" data-qid="' + esc(d.id) + '" style="background:#fbbf24;border:none;color:#1a1502;font-weight:800;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Confirm property / vendor</button>' +
-      ' <button type="button" data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:#f87171;font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>' +
+      ' <button type="button" data-qact="reject" data-qid="' + esc(d.id) + '" style="background:var(--surf2,#1a1d27);border:1px solid #5a1f1f;color:var(--red,#f87171);font-weight:700;border-radius:16px;padding:7px 14px;font-size:12px;cursor:pointer">Reject — save nothing</button>' +
       ' <span class="small" data-qmsg="' + esc(d.id) + '"></span></div></div>';
   }
   function withEntity(entities, code) {
@@ -573,6 +573,15 @@
     return es.reduce(function (w, e) { return w.then(function () { return walk(e); }); }, Promise.resolve()).then(function () { return out; });
   }
 
+  // The one drop box, the same everywhere: big, at the top, and it says what it takes and what happens next.
+  function dropHtml() {
+    return '<div id="q_drop" class="dropbig"><span class="dropbig-ic" aria-hidden="true">⬆</span><div class="dropbig-tx"><b>Drop any paper or photo here</b>' +
+      '<span>Deeds, loans, leases, COIs, invoices, permits, tax statements, bank statements, IDs. One file, a whole folder or a zip.</span><span>Quinn reads PDFs, photos, scans, Word, Excel and plain text files, and suggests where each one goes. Nothing is filed until you approve it. Then you can ask TARS about it.</span></div>' +
+      '<button type="button" class="dropbig-go">Choose files</button><input type="file" id="q_file" aria-label="Choose files for Quinn" multiple style="display:none"></div>';
+  }
+
+  // opts.boxOnly: the drop box alone, for the board and its tiles; what Quinn read is approved on Document Navigator
+  // (opts.onReview opens it, opts.onRead hears that a batch is finished).
   function mount(host, opts) {
     opts = opts || {};
     if (!window.flApi || !flApi.authed() || !window.flQuinn) { host.innerHTML = ''; return; }
@@ -584,6 +593,13 @@
     }
 
     function render() {
+      if (opts.boxOnly && state.hired !== null) {
+        host.innerHTML = state.hired ? dropHtml() + '<div class="small" id="q_dropmsg" role="status"></div><button type="button" class="dropbig-go" id="q_review" hidden>Review and approve</button>'
+          : '<div class="dropbig off"><div class="dropbig-tx"><b>Quinn reads and files your papers</b><span>Hire Quinn to drop papers here.</span></div><button type="button" class="dropbig-go" id="q_review">Open Document Navigator</button></div>';
+        host.querySelector('#q_review').addEventListener('click', function () { if (opts.onReview) opts.onReview(); });
+        if (state.hired) wireDrop();
+        return;
+      }
       if (state.hired === false) {
         host.innerHTML =
           '<div class="section-label">🤖 QUINN — AUTO-FILE (not hired)</div>' +
@@ -604,27 +620,16 @@
 
       host.innerHTML =
         '<div class="section-label">🤖 QUINN — DROP TO AUTO-FILE <span class="small dim" style="font-weight:400">(Quinn suggests · you approve · every step is logged)</span></div>' +
-        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">' +
+        dropHtml() +
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">' +
         '<span class="small dim">file as</span>' + kindSelect('q_kind', '', true) +
         '<span class="small dim">entity</span>' + entitySelect('q_ent', state.entities, '') +
         '</div>' +
-        '<div id="q_drop" style="border:2px dashed var(--purpleln,#5b4b8a);border-radius:10px;padding:16px;text-align:center;cursor:pointer;background:rgba(139,127,240,.05)">' +
-        '<div style="font-weight:700;font-size:13px">Drop your documents here, one or many, whole folders or zip files (or click): a closing paper, deed, loan, COI, invoice, permit, tax statement, W-9 or bank statement</div>' +
-        '<div class="small dim" style="margin-top:3px">Quinn reads PDFs, photos, scans, Word, Excel and plain text files. It suggests what to save and where it belongs, and asks you when it is not sure. <b>Nothing is filed until you approve it.</b></div>' +
-        '<div class="small dim" style="margin-top:3px">Once it is filed, you can ask TARS about it.</div>' +
-        '<input type="file" id="q_file" multiple style="display:none"></div>' +
         '<div class="small" id="q_dropmsg" style="min-height:15px;margin:6px 0"></div>' +
         '<div id="q_queue"></div><div id="q_links"></div>' +
         '<div class="small dim" style="margin-top:4px"><button id="q_pause" style="background:none;border:none;color:var(--dim,#8a8a93);font-size:11px;cursor:pointer;text-decoration:underline">Pause Quinn (owner) — cancels open drafts</button></div>';
 
-      var drop = host.querySelector('#q_drop'), file = host.querySelector('#q_file');
-      drop.addEventListener('click', function () { file.click(); });
-      drop.addEventListener('dragover', function (e) { e.preventDefault(); });
-      drop.addEventListener('drop', function (e) {
-        e.preventDefault();
-        if (e.dataTransfer) dropped(e.dataTransfer).then(intakeAll);
-      });
-      file.addEventListener('change', function () { if (file.files.length) intakeAll(file.files); file.value = ''; });
+      wireDrop();
       host.querySelector('#q_pause').addEventListener('click', function () {
         if (!window.confirm('Pause Quinn? Open drafts are cancelled (nothing was ever saved without approval).')) return;
         flQuinn.hire('quinn', false).then(function (r) {
@@ -634,6 +639,18 @@
       state.linksBox = null;                    // the box was redrawn, so the link drafts are mounted again when needed
       renderQueue();
       showLinks(false);
+    }
+
+    function wireDrop() {
+      var drop = host.querySelector('#q_drop'), file = host.querySelector('#q_file');
+      drop.addEventListener('click', function (e) { if (e.target !== file) file.click(); });
+      drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('hot'); });
+      drop.addEventListener('dragleave', function () { drop.classList.remove('hot'); });
+      drop.addEventListener('drop', function (e) {
+        e.preventDefault(); drop.classList.remove('hot');
+        if (e.dataTransfer) dropped(e.dataTransfer).then(intakeAll);
+      });
+      file.addEventListener('change', function () { if (file.files.length) intakeAll(file.files); file.value = ''; });
     }
 
     // A document that belongs on something you already have (a closing statement on its property) becomes a link draft.
@@ -793,7 +810,7 @@
       list = Array.prototype.slice.call(list || []);
       if (!list.length) return Promise.resolve();
       var dm = host.querySelector('#q_dropmsg');
-      var kind = host.querySelector('#q_kind').value || null, ent = host.querySelector('#q_ent').value || null;
+      var kind = (host.querySelector('#q_kind') || {}).value || null, ent = (host.querySelector('#q_ent') || {}).value || null;
       if (dm && !(state.drop && left(state.drop))) dm.innerHTML = '<span class="dim">Opening what you dropped…</span>';
       var lost = list.filter(function (f) { return f.lost; });
       return papers(list.filter(function (f) { return !f.lost; })).then(function (all) {
@@ -832,6 +849,8 @@
     function drawDrop() {
       var dm = host.querySelector('#q_dropmsg'), box = state.drop;
       if (!dm || !box) return;
+      var rv = opts.boxOnly && host.querySelector('#q_review');
+      if (rv) rv.hidden = !box.lines.some(function (l) { return l.tone === 'ok' || l.tone === 'warn'; });
       var togo = left(box), n = box.lines.length, count = { ok: 0, warn: 0, err: 0 };
       box.lines.forEach(function (l) { if (count[l.tone] !== undefined) count[l.tone]++; });
       // a large drop shows what needs eyes: trouble first, then what is being read, then the rest up to a page's worth
@@ -842,7 +861,7 @@
           (box.waiting.length ? ' <button type="button" id="q_stop" class="btn" style="font-size:11px">Stop after these</button>' : '') + '</div>' +
           (togo ? '<div class="dim">Keep this page open until it finishes.</div>' : '') : '') +
         show.map(function (l) {
-          return '<div class="' + (l.tone === 'warn' ? '' : l.tone === 'wait' ? 'dim' : l.tone) + '"' + (l.tone === 'warn' ? ' style="color:#fbbf24"' : '') + '>' +
+          return '<div class="' + (l.tone === 'warn' ? '' : l.tone === 'wait' ? 'dim' : l.tone) + '"' + (l.tone === 'warn' ? ' style="color:var(--yellow,#fbbf24)"' : '') + '>' +
             esc(l.name) + (l.from ? ' <span class="dim">(' + esc(l.from) + ')</span>' : '') + ': ' + esc(l.say) + '</div>';
         }).join('') + (n > show.length ? '<div class="dim">and ' + (n - show.length) + ' more</div>' : '');
       var stop = dm.querySelector('#q_stop');
@@ -868,8 +887,8 @@
       function read(id, tries) {
         return Promise.resolve(flQuinn.intake(id, job.kind, job.ent)).then(function (r) {
           if (r && r.ok) {
-            if (r.data && r.data.status === 'needs_input') say('Quinn needs your call, see its card below', 'warn');
-            else say('proposal ready, review and approve below', 'ok');
+            if (r.data && r.data.status === 'needs_input') say(opts.boxOnly ? 'Quinn has a question about this one' : 'Quinn needs your call, see its card below', 'warn');
+            else say(opts.boxOnly ? 'read, ready for you to approve' : 'proposal ready, review and approve below', 'ok');
           } else if (r && r.status === 429 && tries < WAITS.length) {
             say('waiting for a turn…', 'dim');
             return new Promise(function (go) { setTimeout(go, WAITS[tries]); }).then(function () { return read(id, tries + 1); });
@@ -881,6 +900,7 @@
     }
 
     function loadQueue(fromLinks) {
+      if (opts.boxOnly) { if (state.drop && opts.onRead) opts.onRead(); return; }
       flQuinn.pending().then(function (r) {
         // GET /api/ai/pending answers every employee's drafts (an owner sees the whole account's). This tile's card and
         // collect() fit admin records only, so other drafts (memory notes, document links) are left to the Employees
@@ -908,7 +928,7 @@
       var quinn = (r.data || []).filter(function (e) { return e.key === 'quinn'; })[0];
       state.hired = !!(quinn && quinn.hired);
       render();
-      if (state.hired) { loadQueue(); loadKinds(); }
+      if (state.hired && !opts.boxOnly) { loadQueue(); loadKinds(); }
     });
 
     // W4-06: the server's live kind list (GET /api/admin-records/kinds) for the "file as" and ask-card pickers.
@@ -932,7 +952,7 @@
       }, function () {});
     }
 
-    if (!state.entities.length && window.flEntities) {
+    if (!opts.boxOnly && !state.entities.length && window.flEntities) {
       flEntities.list().then(function (rows) {
         if (rows && rows.length) { state.entities = rows; if (state.hired === true) render(); if (state.hired) loadQueue(); }
       });

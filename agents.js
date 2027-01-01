@@ -94,7 +94,7 @@ async function globalReply(text){
   }
   return globalStubReply(text);
 }
-function formatAnswer(s){ return escd(s).replace(/\n/g,'<br>'); }
+function formatAnswer(s){ return escd(s).replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>'); }
 function liveContextHint(){ try { if (STATE && STATE.openLayer) return 'viewing the '+STATE.openLayer+' tile'; } catch(e){} return ''; }
 
 // Lane 4b: call the live advisor threading the per-scope conversation id; remember the id it
@@ -364,10 +364,11 @@ function injectLayerEmployee(panel, layer){
   bar.appendChild(chip);
 
   // chat dock (hidden until the chip is tapped), inserted right after the bar
-  const dock = document.createElement('div');
+  const dock = document.createElement('section');
+  dock.setAttribute('aria-label', 'Chat with '+emp.name);
   dock.className = 'empchat'; dock.style.display = 'none'; dock.id = dockId;
   dock.innerHTML =
-    '<div class="eh"><span class="empav" aria-hidden="true">'+esc(emp.avatar||emp.name[0])+'</span><div><div class="nm">'+esc(emp.name)+'</div><div class="ro">'+esc(emp.role)+' · on-call employee</div></div></div>'+
+    '<div class="eh"><span class="empav" aria-hidden="true">'+esc(emp.avatar||emp.name[0])+'</span><div><div class="nm">'+esc(emp.name)+'</div><div class="ro">'+esc(emp.role)+'</div></div><button type="button" class="chat-x" aria-label="Close the chat with '+esc(emp.name)+'">✕</button></div>'+
     memLine(false)+
     '<div class="emsgs" role="log" aria-live="polite"><div class="emsg a">Hi, I’m '+esc(emp.name)+'. I’m on call for the '+esc(layer.title)+' layer.</div></div>'+
     '<div class="echips"></div>'+
@@ -376,15 +377,19 @@ function injectLayerEmployee(panel, layer){
 
   let histP = null;   // this dock's history load (TD-121)
   const loadHist = () => { if (!histP) histP = hydrateHistory(layer.id, dock.querySelector('.emsgs')).catch(() => false); return histP; };
-  chip.onclick = () => {
-    dock.style.display = dock.style.display==='none'?'block':'none';
-    chip.setAttribute('aria-expanded', String(dock.style.display==='block'));
-    if (dock.style.display==='block'){
-      dock.scrollIntoView({behavior: reducedMotion() ? 'auto' : 'smooth', block:'nearest'});
+  const showChat = (on) => {
+    dock.style.display = on ? 'block' : 'none';
+    if (panel.classList) panel.classList.toggle('chat-open', on);
+    chip.setAttribute('aria-expanded', String(on));
+    if (on){
       // Lane 4b: load this area's saved conversation the first time it's opened (honest fallback).
       loadHist();
     }
   };
+  chip.onclick = () => { const on = dock.style.display==='none'; keepChat(on); showChat(on); if (on && chatWide()) input.focus(); };
+  const shut = dock.querySelector('.chat-x');
+  if (shut) shut.onclick = () => { keepChat(false); showChat(false); chip.focus(); };
+  if (panel.classList) panel.classList.remove('chat-open');
 
   const msgs = dock.querySelector('.emsgs');
   const input = dock.querySelector('.einput input');
@@ -418,6 +423,54 @@ function injectLayerEmployee(panel, layer){
     b.onclick = () => { input.value=c; send(); };
     cw.appendChild(b);
   });
+  if (chatWide() && chatKept()) showChat(true);      // room for both: the chat stands beside the tile
+}
+
+/* ── the chat column: beside the page where there is room, the whole screen on a phone ── */
+const CHAT_KEY = 'fl_chat';
+function chatWide(){ try { return !!(window.matchMedia && window.matchMedia('(min-width:1280px)').matches && document.body.classList.contains('shell')); } catch(e){ return false; } }
+function chatKept(){ try { return localStorage.getItem(CHAT_KEY) !== 'closed'; } catch(e){ return true; } }
+function keepChat(on){ if (!chatWide()) return; try { localStorage.setItem(CHAT_KEY, on ? 'open' : 'closed'); } catch(e){} }
+function dockGlobal(on){
+  document.body.classList.toggle('chat-on', on);
+  if (!on) return;
+  if (!gInit) buildGlobal();
+  drawLead();
+  $('gov').setAttribute('role', 'complementary'); $('gov').setAttribute('aria-labelledby', 'gov-title');
+}
+// Inside an area the column offers that area's own employee first, with TARS one press away.
+let gLead = null, gLeadKey = '', gWho = 'tars';
+function drawLead(){
+  let tabs = $('chat-tabs'), box = $('apanel');
+  if (!tabs){
+    tabs = document.createElement('div'); tabs.id = 'chat-tabs'; tabs.className = 'chat-tabs';
+    box = document.createElement('div'); box.id = 'apanel'; box.className = 'panel';
+    $('gov').insertBefore(tabs, $('gpanel')); $('gov').insertBefore(box, $('gpanel'));
+  }
+  const key = gLead ? gLead.id+'|'+gLead.employee.name : '';
+  if (key !== gLeadKey || box.children.length === 0){
+    gLeadKey = key; gWho = gLead ? 'lead' : 'tars';
+    box.innerHTML = gLead ? '<div class="pbar"></div>' : '';
+    if (gLead){
+      injectLayerEmployee(box, gLead);
+      if (box.querySelector('.empchat').style.display === 'none') box.querySelector('.empchip').onclick();
+      box.querySelector('.chat-x').onclick = () => $('gclose').onclick();
+    }
+  }
+  const name = (TENANT && TENANT.global_agent && TENANT.global_agent.name) || 'TARS';
+  tabs.hidden = !gLead;
+  tabs.innerHTML = gLead ? [['lead', gLead.employee.name], ['tars', name]].map(x =>
+    '<button type="button" data-who="'+x[0]+'" aria-pressed="'+(gWho === x[0])+'">'+esc(x[1])+'</button>').join('') : '';
+  tabs.querySelectorAll('button').forEach(b => { b.onclick = () => { gWho = b.getAttribute('data-who'); drawLead(); chatFocus(); }; });
+  box.hidden = gWho !== 'lead'; $('gpanel').hidden = gWho === 'lead';
+}
+function chatFocus(){ const i = gWho === 'lead' ? document.querySelector('#apanel .einput input') : $('ginput'); if (i) i.focus(); }
+// Called by the board once a person is signed in and the frame is drawn. lead: the area's tile whose employee answers.
+function autoDock(signedIn, lead){
+  gLead = lead && lead.employee && lead.employee.name !== ((TENANT && TENANT.global_agent && TENANT.global_agent.name) || 'TARS') ? lead : null;
+  if (document.body.classList.contains('chat-on')) drawLead();
+  const on = !!signedIn && chatWide() && chatKept();
+  if (on !== document.body.classList.contains('chat-on')) dockGlobal(on);
 }
 
 /* ── global TARS chat ── */
@@ -426,7 +479,7 @@ function buildGlobal(){
   const g = (TENANT && TENANT.global_agent) || { name:'TARS', role:'company-wide employee' };
   $('gpanel').innerHTML =
     '<div class="pbar"><div class="pbar-l"><button class="back" type="button" id="gclose">← Close</button>'+
-    '<div class="ptitle" id="gov-title" style="display:flex;align-items:center;gap:9px"><span class="empav" aria-hidden="true" style="width:26px;height:26px">'+esc(g.avatar||'T')+'</span> '+esc(g.name||'TARS')+' — advisor (read-only)</div></div></div>'+
+    '<div class="ptitle" id="gov-title" style="display:flex;align-items:center;gap:9px"><span class="empav" aria-hidden="true" style="width:26px;height:26px">'+esc(g.avatar||'T')+'</span> '+esc(g.name||'TARS')+'</div></div></div>'+
     memLine(false)+
     '<div class="empchat">'+
       '<div class="eh"><span class="empav" aria-hidden="true">'+esc(g.avatar||'T')+'</span><div><div class="nm">'+esc(g.name||'TARS')+'</div><div class="ro">'+esc(g.role||'')+'</div></div></div>'+
@@ -453,6 +506,7 @@ function buildGlobal(){
   // back on the board: what she may see is read again. W6-09: through the board's hideOverlay when it is there, so the
   // dialog lets go too (focus back on what opened it); without the board, as before.
   $('gclose').onclick = () => {
+    if (document.body.classList && document.body.classList.contains('chat-on') && chatWide()){ keepChat(false); dockGlobal(false); const t = $('tars-btn'); if (t) t.focus(); return; }
     if (typeof window.hideOverlay === 'function') window.hideOverlay('gov');
     else { $('gov').classList.remove('on'); document.body.style.overflow=''; if (window.FLDialog) window.FLDialog.close($('gov')); }
     if (typeof window.recheckAccess === 'function') window.recheckAccess();
@@ -466,13 +520,12 @@ function buildGlobal(){
 // W6-09: #gov opens as a dialog labelled by its title, focus on the message box: through the board's showOverlay when it
 // is there, else straight through FLDialog, else as before.
 function openGlobal(){
+  if (chatWide() && !(document.getElementById('ov') && $('ov').classList.contains('on'))){ keepChat(true); dockGlobal(true); chatFocus(); return; }
   if (!gInit) buildGlobal();
-  if (typeof window.showOverlay === 'function') { window.showOverlay('gov'); return; }
+  if (document.body.classList && document.body.classList.contains('shell')) drawLead();
+  if (typeof window.showOverlay === 'function') { window.showOverlay('gov'); if (gWho === 'lead') chatFocus(); return; }
   $('gov').classList.add('on'); window.scrollTo(0,0); document.body.style.overflow='hidden';
   if (window.FLDialog) window.FLDialog.open($('gov'), { labelledBy: 'gov-title', initialFocus: '#ginput' });
-}
-function reducedMotion(){
-  try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch(e){ return false; }
 }
 
 // ── Phase 3 setup actions (TARS-assisted mode) ─────────────────────────────────
@@ -1407,7 +1460,7 @@ function openSetup(){
 function $(id){ return document.getElementById(id); }
 
 /* ── public API ── */
-window.Agents = {
+window.Agents = { autoDock: autoDock,
   init(state){
     STATE = state; TENANT = state.tenant;
     try { localStorage.removeItem('tcc_mem_queue'); } catch(e){}   // retired on-disk copy of the memory queue (now in-memory)

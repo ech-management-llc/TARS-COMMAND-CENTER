@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Social Accounts &amp; Posts — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
+<link rel="stylesheet" href="../../../artifact.css">
+<style>
+  .so-row{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .so-row:last-child{border-bottom:0}
+  .so-row>div{flex:1 1 220px;min-width:0}
+  .so-row b{font-size:14px}
+  .so-row small{display:block;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+  .so-steps{margin:0 0 12px 20px;font-size:13px;line-height:1.7}
+  .so-key{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+  .so-key>div{flex:1 1 240px}
+  .so-msg{font-size:13px;margin-top:8px;min-height:18px}
+  .so-words{white-space:pre-wrap;font-size:13px}
+</style>
+</head>
+<body>
+<div class="art-wrap">
+  <div class="art-head">📣 Social Accounts &amp; Posts</div>
+  <div class="card" id="so-state" role="status">Checking…</div>
+  <div id="so-main" hidden>
+    <div class="card" id="so-connect"></div>
+    <h2 class="section-label">YOUR PAGES</h2>
+    <div class="card flush" id="so-nets"></div>
+    <h2 class="section-label">POSTS YOU APPROVED</h2>
+    <div class="card flush" id="so-posts"></div>
+    <div class="wire-note">Ask Iris to write a post. It waits in your approval inbox, and nothing goes out until the account owner approves it there. YouTube needs a video, so a person posts that one.</div>
+  </div>
+</div>
+<script src="../../../config/env.js"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script>
+/* Social accounts on /api/social. A person makes each account and connects it inside Buffer; this page keeps the
+   Buffer key (sent once, never shown again) and lists what Buffer reaches. It has no way to post. */
+(function () {
+  'use strict';
+  var S = { d: null, busy: false };
+  var WORDS = { approved: 'Going out', handed_over: 'Given to Buffer', failed: 'Did not go out', unknown: 'Check Buffer' };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function when(v) { var d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  function api(m, p, b) {
+    if (!window.flApi || !flApi.callX) return Promise.resolve({ ok: false, status: 0 });
+    return flApi.callX(m, p, b);
+  }
+  function why(r) {
+    var d = r && r.data && r.data.detail;
+    return typeof d === 'string' ? d : r && r.status === 422 ? 'That does not look like a Buffer key.' : r && r.status ? 'That did not work (' + r.status + '). Try again.' : 'FL could not be reached. Nothing was saved.';
+  }
+  function say(text, bad) { var m = $('so-msg'); if (m) { m.textContent = text; m.style.color = bad ? 'var(--red)' : 'var(--green)'; } }
+
+  function connectHtml(d) {
+    var h = '<div class="section-label">POSTING THROUGH BUFFER</div>';
+    if (!d.ready) h += '<div class="warn" style="margin-bottom:10px">' + esc(d.note) + '</div>';
+    if (d.connected) return h + '<div class="row-sb"><span><b>Buffer is connected.</b> <span class="muted">Accounts last checked ' + esc(when(d.checked_at)) + '</span></span><span style="display:flex;gap:8px;flex-wrap:wrap">' +
+      (d.ready ? '<button class="btn" type="button" data-act="refresh">Check accounts again</button>' : '') + '<button class="btn" type="button" data-act="remove">Disconnect</button></span></div><div class="so-msg" id="so-msg" role="status"></div>';
+    return h + '<ol class="so-steps"><li>Make the pages you want from the list below.</li><li>Sign up at <a href="https://buffer.com/pricing" target="_blank" rel="noopener">Buffer</a>. The free plan takes three pages.</li><li>In Buffer, connect each page.</li><li>In Buffer, open Settings, then API, and make a key. Paste it here.</li></ol>' +
+      '<form class="so-key" id="so-form"><div><label for="so-key">Buffer key</label><input id="so-key" type="password" autocomplete="off" spellcheck="false"' + (d.ready ? '' : ' disabled') + '></div><button class="btn primary" type="submit"' + (d.ready ? '' : ' disabled') + '>Connect Buffer</button></form><div class="so-msg" id="so-msg" role="status"></div>';
+  }
+  function netHtml(n) {
+    var down = n.accounts.filter(function (a) { return !a.working; }).length;
+    var tag = !n.accounts.length ? ['b-gray', 'Not added'] : down ? ['b-red', 'Needs action: reconnect in Buffer'] : ['b-green', 'Connected'];
+    return '<div class="so-row"><div><b>' + esc(n.name) + '</b><small>' + (n.accounts.length ? esc(n.accounts.map(function (a) { return a.name; }).join(', ')) : n.needs === 'photo' ? 'Every post needs a photo' : n.needs === 'video' ? 'Needs a video, posted by hand' : 'Words, with or without a photo') + '</small></div>' +
+      '<span class="tag ' + tag[0] + '">' + tag[1] + '</span>' + (n.accounts.length ? '' : '<a class="btn" href="' + esc(n.sign_up) + '" target="_blank" rel="noopener">Make the account</a>') + '</div>';
+  }
+  function postHtml(p) {
+    var name = (S.d.networks.find(function (n) { return n.network === p.network; }) || {}).name || p.network;
+    var bad = p.status === 'failed' || p.status === 'unknown';
+    return '<div class="so-row"><div><b>' + esc(name) + '</b> <span class="muted small">' + (p.post_at ? 'set for ' + esc(when(p.post_at)) : 'approved ' + esc(when(p.created_at))) + '</span><div class="so-words">' + esc(p.body) + '</div>' + (p.error ? '<small>' + esc(p.error) + '</small>' : '') + '</div><span class="tag ' + (bad ? 'b-red' : p.status === 'approved' ? 'b-yellow' : 'b-green') + '">' + esc(WORDS[p.status] || p.status) + '</span></div>';
+  }
+  function draw(d) {
+    S.d = d;
+    $('so-state').hidden = true; $('so-main').hidden = false;
+    $('so-connect').innerHTML = connectHtml(d);
+    $('so-nets').innerHTML = d.networks.map(netHtml).join('');
+  }
+  function load() {
+    if (!(window.flApi && flApi.authed && flApi.authed())) { $('so-state').textContent = 'Sign in to see your social accounts.'; return Promise.resolve(); }
+    return Promise.all([api('GET', '/api/social'), api('GET', '/api/social/posts')]).then(function (rs) {
+      var r = rs[0], p = rs[1];
+      if (!r.ok || !r.data || !Array.isArray(r.data.networks)) { $('so-state').textContent = r.status === 404 ? 'Social accounts are not available on the server yet.' : 'Could not read this just now.'; return; }
+      draw(r.data);
+      var posts = p.ok && p.data && Array.isArray(p.data.posts) ? p.data.posts : null;
+      $('so-posts').innerHTML = posts === null ? '<div class="so-row"><div>Could not read the posts just now.</div></div>' : posts.length ? posts.map(postHtml).join('') : '<div class="so-row"><div>No posts yet.</div></div>';
+    });
+  }
+  function run(call, done) {
+    if (S.busy) return; S.busy = true; say('Checking with Buffer…');
+    call.then(function (r) {
+      S.busy = false;
+      if (!r.ok) { say(why(r), true); return; }
+      if (r.data && r.data.networks) draw(r.data); else return load().then(function () { say(done); });
+      say(done);
+    });
+  }
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'so-form') return;
+    e.preventDefault();
+    var v = $('so-key').value.trim();
+    if (!v) { say('Paste the key first.', true); return; }
+    run(api('PUT', '/api/social/key', { key: v }), 'Connected. Your pages are below.');
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-act]') : null; if (!b) return;
+    if (b.getAttribute('data-act') === 'refresh') run(api('POST', '/api/social/refresh'), 'Up to date.');
+    else if (window.confirm('Disconnect Buffer? Posts already given to Buffer stay there.')) run(api('DELETE', '/api/social/key'), 'Disconnected.');
+  });
+  load();
+})();
+</script>
+</body>
+</html>

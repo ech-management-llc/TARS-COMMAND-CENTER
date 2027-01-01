@@ -157,7 +157,7 @@
       '.fls-in{width:100%;background:var(--fls-surf2);border:1px solid var(--fls-line);color:var(--fls-fg);border-radius:var(--fls-rs);padding:10px 12px;font-size:15px;box-sizing:border-box}'+
       '.fls-seg{display:inline-flex;border:1px solid var(--fls-line);border-radius:999px;overflow:hidden}'+
       '.fls-seg button{background:var(--fls-surf2);border:0;color:var(--fls-mut);padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer}'+
-      '.fls-seg button.on{background:var(--fls-green);color:#06150f}'+
+      '.fls-seg button.on{background:var(--fls-green);color:var(--ongreen,#06150f)}'+
       '.fls-act{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--fls-surf2);border:1px solid var(--fls-line);color:var(--fls-fg);border-radius:var(--fls-rs);padding:11px 13px;margin-top:8px;cursor:pointer;font-size:14px;font-weight:600}'+
       '.fls-act:hover{border-color:var(--fls-green)}.fls-act .ico{font-size:17px}'+
       '.fls-note{background:var(--fls-surf);border:1px solid var(--fls-line);border-radius:var(--fls-rs);padding:11px;margin-top:12px;font-size:12px;color:var(--fls-mut);line-height:1.5}'+
@@ -165,7 +165,7 @@
       // which is set only on such a page: the artifact.css tiles keep their own buttons.
       '.fls-own .btn{font:inherit;font-size:12px;font-weight:700;background:var(--fls-surf2);color:var(--fls-fg);border:1px solid var(--fls-line);border-radius:999px;padding:4px 12px;cursor:pointer}'+
       '.fls-own .btn:hover{border-color:var(--fls-green)}'+
-      '.fls-own .btn.primary{background:var(--fls-green);border-color:var(--fls-green);color:#06150f}'+
+      '.fls-own .btn.primary{background:var(--fls-green);border-color:var(--fls-green);color:var(--ongreen,#06150f)}'+
       '.fls-own .small{font-size:12px}.fls-own .muted{color:var(--fls-mut)}';
     var st = document.createElement('style'); st.id='fls-css'; st.textContent=css; document.head.appendChild(st);
   }

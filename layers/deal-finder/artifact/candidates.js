@@ -124,7 +124,7 @@
       '.dfc-chip.on{background:var(--accent,#8b7ff0);color:#10121a;border-color:var(--accent,#8b7ff0)}' +
       '.dfc-row{border-top:1px solid var(--line,#2a2d3a);padding:8px 0}' +
       '.dfc-addr{font-weight:700;font-size:13px}.dfc-facts,.dfc-meta{font-size:12px;color:var(--mut,#9aa3b2)}' +
-      '.dfc-warn{color:#f59e0b}.dfc-link{font-size:12px}.dfc-acts{display:flex;gap:8px;align-items:center;margin-top:6px}' +
+      '.dfc-warn{color:var(--yellow,#f59e0b)}.dfc-link{font-size:12px}.dfc-acts{display:flex;gap:8px;align-items:center;margin-top:6px}' +
       '.dfc-btn{padding:5px 10px;font-size:12px}.dfc-note{font-size:12px;color:var(--mut,#9aa3b2)}' +
       '.dfc-msg{font-size:13px;line-height:1.5}.dfc-dim{font-size:11px;color:var(--dim);margin-top:8px}.dfc-status{font-size:12px;margin-top:6px}';
     document.head.appendChild(st);

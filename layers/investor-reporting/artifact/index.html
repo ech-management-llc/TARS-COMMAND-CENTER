@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Investor Reporting — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .ir-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
@@ -17,7 +18,7 @@
   .ir-sub{font-size:11px;color:var(--dim,#8a8a93)}
   .ir-row{border-top:1px solid var(--line);padding:8px 2px}
   .ir-pickers{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
   @media (max-width:640px){.ir-grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -109,12 +110,12 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20270101b"></script>
-<script src="../../../shared/fl-api.js?v=20270101b"></script>
-<script src="../../../shared/fl-state.js?v=20270101b"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20270101b"></script>
-<script src="../../../shared/fl-save-doc.js?v=20270101b"></script>
-<script src="../../../shared/fl-api-investor.js?v=20270101b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
+<script src="../../../shared/fl-save-doc.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-investor.js?v=20270101c"></script>
 <script>
   /* W4-09 investor screen: live on /api/investor-reporting through flInvestor (shared/fl-api-investor.js). */
   (function () {
