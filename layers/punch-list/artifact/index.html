@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Punch List — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .pl-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
@@ -18,7 +19,7 @@
   .pl-item:first-child{border-top:0}
   .pl-item.overdue .pl-title{color:#b91c1c}
   .pl-item.done .pl-title{text-decoration:line-through;color:var(--mut,#64748b)}
-  .pl-check{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid #94a3b8;background:#fff;cursor:pointer;font-size:13px;font-weight:800;color:#16a34a;line-height:1}
+  .pl-check{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid #94a3b8;background:#fff;cursor:pointer;font-size:13px;font-weight:800;color:var(--green,#16a34a);line-height:1}
   .pl-check:hover{border-color:#16a34a}
   .pl-body{flex:1;min-width:0}
   .pl-title{font-weight:700;font-size:13.5px;word-wrap:break-word}
@@ -26,13 +27,13 @@
   .pl-notes{font-size:12px;color:var(--mut,#64748b);margin-top:4px;white-space:pre-wrap;word-wrap:break-word}
   .pl-acts{flex:none;display:flex;gap:6px}
   .pl-btn{background:#f8fafc;border:1.5px solid #cbd5e0;color:#334155;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit}
-  .pl-btn.del{background:#fef2f2;border-color:#fca5a5;color:#dc2626}
+  .pl-btn.del{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
   .pl-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .pl-save:disabled{opacity:.6;cursor:default}
   .pl-cancel{margin-top:12px;margin-left:8px;background:none;border:0;color:var(--mut,#64748b);font-weight:700;cursor:pointer;text-decoration:underline;font-family:inherit}
   .pl-msg{font-size:12.5px;min-height:16px}
   .pl-count{display:inline-block;background:#e2e8f0;color:#475569;border-radius:999px;padding:0 7px;font-size:11px;margin-left:6px}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -103,9 +104,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-api-punch.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-punch.js?v=20270101c"></script>
 <script>
   var TASKS = [], ENTITIES = [], PROPERTIES = [], TEAM = [], ME = null, EDITING = null;
   var NO_ACCESS = "You don't have access to any companies yet.";
@@ -347,7 +348,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'punch-list'}); }catch(e){}</script>
 </body>
 </html>

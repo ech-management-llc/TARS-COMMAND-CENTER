@@ -4,9 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Learn & Coach — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
-  .btn.term-open{background:var(--green);border-color:var(--green);color:#06150f}
+  .btn.term-open{background:var(--green);border-color:var(--green);color:var(--ongreen,#06150f)}
   .term-detail{background:var(--surf);border:1px solid var(--greenln);border-radius:var(--radius-sm);padding:14px;margin-top:10px;font-size:13px;line-height:1.6}
   .term-detail h4{font-size:13px;margin:0 0 6px;color:var(--green)}
   .term-detail .lead{color:var(--txt);margin-bottom:10px}
@@ -22,7 +23,7 @@
 <div class="art-wrap">
   <div class="art-head">🎓 Learn, Coach &amp; Strategy</div>
 
-  <div class="card" data-view-section="intro" style="background:#10211b;border-color:var(--greenln);font-size:13px;line-height:1.55">
+  <div class="card" data-view-section="intro" style="background:var(--greenbg);border-color:var(--greenln);font-size:13px;line-height:1.55">
     Your copilot. Built by someone who started from scratch with no money and no clue — so nothing here
     assumes you already know the lingo. Ask me anything, anytime, on any tile. The <b>💡 Explain this</b>
     button at the top of every tile brings you here.
@@ -158,9 +159,9 @@
   window.addEventListener('message', function(e){ if (!e || e.origin !== location.origin || e.source !== window.parent) return; var d=e.data||{}; if(d&&d.type==='tcc:viewcfg') applyViewCfg(d.ops); });
   try { if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); } catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="roadmap.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="roadmap.js?v=20270101c"></script>
 <script>
   // LEARN SCREEN (W2-02): the roadmap is worked out from the account's own deals, properties and
   // leases (roadmap.js); Strategy asks TARS when signed in and shows a labelled general list when
@@ -286,8 +287,8 @@
     loadRoadmap();
   })();
 </script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>FLSettings.mount({tileId:'learn-coach'});</script>
 </body>
 </html>

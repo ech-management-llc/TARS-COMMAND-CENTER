@@ -49,6 +49,7 @@ const WAVE4_TOOLS = {
   propose_deal_promote: 'deal-finder', propose_transaction_category: 'financials', propose_portfolio_fact: 'portfolio-facts',
   propose_tax_record: 'taxes', propose_intake_payable: 'vendors-payables', propose_intake_insurance: 'insurance',
   propose_intake_compliance: 'compliance', propose_lp_update: 'investor-reporting', propose_inbox_route: 'inbox',
+  propose_filed_document: 'document-navigator', // an employee's own document (2026-12-31)
   propose_check: 'payroll', // wave 5: W5-14's Payroll & Checks screen (W5-INT)
   // final step: Margo's 1031 record (W4-10)
   propose_exchange_1031: 'calendar', propose_exchange_1031_update: 'calendar',

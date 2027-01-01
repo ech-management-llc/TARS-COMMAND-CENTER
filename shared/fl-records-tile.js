@@ -85,8 +85,8 @@
     '.rec-lab{font-size:11.5px;font-weight:600;color:var(--dim,#8a8a93);margin-bottom:4px}' +
     '.rec-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}' +
     '.rec-in:focus{outline:none;border-color:#6366f1}' +
-    '.rec-hint{font-size:10.5px;color:#94a3b8;margin-top:3px}' +
-    '.rec-fieldmsg{font-size:11px;margin-top:3px;line-height:1.35}.rec-fieldmsg.err{color:#dc2626;font-weight:700}.rec-fieldmsg.mut{color:#94a3b8}' +
+    '.rec-hint{font-size:10.5px;color:var(--mut,#94a3b8);margin-top:3px}' +
+    '.rec-fieldmsg{font-size:11px;margin-top:3px;line-height:1.35}.rec-fieldmsg.err{color:var(--red,#dc2626);font-weight:700}.rec-fieldmsg.mut{color:var(--mut,#94a3b8)}' +
     '.rec-in[aria-invalid="true"]{border-color:#dc2626}' +
     '.rec-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}' +
     '.rec-save:hover{filter:brightness(1.06)}.rec-save:disabled{opacity:.6;cursor:default}' +
@@ -110,9 +110,9 @@
     '.rec-xrow span{color:var(--mut,#64748b)}.rec-xrow label{margin-left:auto;font-size:12px}' +
     '.rec-ebar{display:flex;gap:8px;align-items:center;margin-top:12px}.rec-ebar .rec-save{margin-top:0}' +
     '.rec-saved{font-size:12px;margin-top:6px}' +
-    '.rec-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:4px 12px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.4}' +
+    '.rec-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:6px;padding:4px 12px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.4}' +
     '.rec-del:hover{background:#fee2e2;border-color:#f87171}' +
-    '.ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}';
+    '.ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}';
 
   // ── TD-216: declared digit constraints ─────────────────────────────────────────────────────
   function digitSpec(f) {

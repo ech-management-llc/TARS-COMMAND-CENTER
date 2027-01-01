@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Construction Files — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .cf-intro{font-size:14px;color:var(--mut,#9a9aa2);margin:6px 0 14px;max-width:660px;line-height:1.55}
@@ -17,12 +18,12 @@
   .cf-up:hover{filter:brightness(1.06)}.cf-up:disabled{opacity:.6;cursor:default}
   .cf-msg{font-size:13px;min-height:16px;margin:8px 0 0}
   .cf-note{font-size:12px;color:var(--mut,#9a9aa2);margin-top:6px;line-height:1.5}
-  .cf-tier{display:inline-block;color:#f59e0b;font-weight:700}
+  .cf-tier{display:inline-block;color:var(--yellow,#f59e0b);font-weight:700}
   .cf-links{margin:6px 0;font-size:13px}
   .cf-link-row{display:flex;gap:8px;align-items:center;padding:3px 0;flex-wrap:wrap}
   .cf-sub{font-size:12px;font-weight:700;color:var(--mut,#9a9aa2);margin:8px 0 4px}
   .cf-notes{font-size:13px;white-space:pre-wrap;margin-bottom:6px}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -126,9 +127,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-linked-docs.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-linked-docs.js?v=20270101c"></script>
 <script src="construction.js"></script>
 <script>
   window.flConstructionFiles && window.flConstructionFiles.start(document);

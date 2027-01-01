@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { execFile } = require('child_process');
 
 const DIR = __dirname;
 const files = fs.readdirSync(DIR)
@@ -22,17 +22,22 @@ if (files.length < 2) {
 }
 
 const results = [];
-for (const f of files) {
+function one(f) {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [path.join(DIR, f)], { encoding: 'utf8', timeout: 120000 });
-  const ms = Date.now() - t0;
-  const out = ((r.stdout || '') + (r.stderr || '')).trim();
-  const last = out.split('\n').filter(Boolean).pop() || '';
-  const pass = r.status === 0;
-  results.push({ f, pass });
-  console.log((pass ? 'PASS ' : 'FAIL ') + f + '  (' + ms + ' ms)  ' + last);
-  if (!pass) console.log(out.split('\n').map((l) => '    ' + l).join('\n') + (r.error ? '\n    ' + r.error.message : ''));
+  return new Promise((done) => execFile(process.execPath, [path.join(DIR, f)], { encoding: 'utf8', timeout: 120000, maxBuffer: 1 << 26 }, (err, stdout, stderr) => {
+    const out = ((stdout || '') + (stderr || '')).trim();
+    const last = out.split('\n').filter(Boolean).pop() || '';
+    results.push({ f, pass: !err });
+    console.log((err ? 'FAIL ' : 'PASS ') + f + '  (' + (Date.now() - t0) + ' ms)  ' + last);
+    if (err) console.log(out.split('\n').map((l) => '    ' + l).join('\n') + '\n    ' + (err.killed ? 'stopped after 120 s' : 'exit code ' + err.code));
+    done();
+  }));
 }
+// the files share nothing, so a few run at once: half this computer's processors, eight at most
+const LANES = Math.max(1, Math.min(8, Math.floor(require('os').cpus().length / 2)));
+const queue = files.slice();
+Promise.all(Array.from({ length: LANES }, async () => { while (queue.length) await one(queue.shift()); })).then(() => {
 const bad = results.filter((r) => !r.pass);
 console.log('\n' + (results.length - bad.length) + '/' + results.length + ' test files passed' + (bad.length ? ' — FAILED: ' + bad.map((b) => b.f).join(', ') : ''));
-process.exit(bad.length ? 1 : 0);
+process.exit(bad.length || results.length !== files.length ? 1 : 0);
+});

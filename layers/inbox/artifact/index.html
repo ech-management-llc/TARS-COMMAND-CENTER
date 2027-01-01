@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Inbox — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
 /* ── inbox v3 (W2-32: texts, attachments, tour proposals, held drafts) ── */
@@ -15,13 +16,13 @@
 .msg .from{font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:6px}
 .msg .pv{color:var(--mut);font-size:11px;margin-top:2px}
 .srcpill2{font-size:9px;font-weight:800;border-radius:5px;padding:1px 6px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
-.srcpill2.email{color:#fbbf24;border-color:#54470f}
-.srcpill2.text{color:#34d399;border-color:#1c4d3e}
+.srcpill2.email{color:var(--yellow,#fbbf24);border-color:#54470f}
+.srcpill2.text{color:var(--green,#34d399);border-color:#1c4d3e}
 .srcpill2.new{color:#60a5fa;border-color:#2a4a78}
 .impb{font-size:9px;font-weight:800;border-radius:5px;padding:1px 6px;border:1px solid;white-space:nowrap}
-.impb.vip{color:#c4b5fd;border-color:#5b4b8a;background:rgba(139,127,240,.12)}
-.impb.keyword{color:#fbbf24;border-color:#54470f}.impb.starred{color:#fbbf24;border-color:#54470f}
-.impb.important{color:#f87171;border-color:#5a1f1f}
+.impb.vip{color:var(--purpletx,#c4b5fd);border-color:#5b4b8a;background:rgba(139,127,240,.12)}
+.impb.keyword{color:var(--yellow,#fbbf24);border-color:#54470f}.impb.starred{color:var(--yellow,#fbbf24);border-color:#54470f}
+.impb.important{color:var(--red,#f87171);border-color:#5a1f1f}
 .imp-panel{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .imp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:7px}
 .imp-in{flex:1;min-width:160px;background:var(--surf);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:6px 9px;font:inherit;font-size:12px}
@@ -34,9 +35,9 @@
 .av.sys{background:var(--surf2);color:var(--dim);border:1px solid var(--line)}
 .step .bub{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.5;max-width:520px}
 .step .who{font-size:10px;font-weight:800;color:var(--dim);margin-bottom:2px;letter-spacing:.4px}
-.bub.sms{background:#0d1f16;border-color:var(--greenln)}
+.bub.sms{background:var(--greenbg,#0d1f16);border-color:var(--greenln)}
 .fbtn2{background:var(--surf2);border:1px solid var(--line);color:var(--mut);font-size:12px;font-weight:700;padding:7px 13px;border-radius:18px;cursor:pointer;font-family:inherit}
-.fbtn2.pri{background:var(--green);border-color:var(--green);color:#06150f}
+.fbtn2.pri{background:var(--green);border-color:var(--green);color:var(--ongreen,#06150f)}
 .fbtn2[disabled]{opacity:.6;cursor:default}
 .act{background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:12px}
 .act .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
@@ -46,7 +47,7 @@
 .att:first-of-type{border-top:0}
 .att .nm{font-weight:700;word-break:break-all}
 .ok{color:var(--green)} .err{color:var(--red,#f87171)}
-.srcpill2.filed{color:#c4b5fd;border-color:#5b4b8a}
+.srcpill2.filed{color:var(--purpletx,#c4b5fd);border-color:#5b4b8a}
 .quinn-sug{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}
 @media(max-width:760px){ .split{flex-direction:column} .msgs{width:100%} }
 </style>
@@ -84,9 +85,9 @@
 <!-- shared scripts BEFORE the tile script (TD-264): a fetch callback below can run while a later blocking
      script include is still downloading, and would then read the plain key instead of this person's copy -->
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
 <script>
   // W2-32. What this screen does, all of it real:
   //   · mail     — the connected Gmail inbox, read-only (metadata + snippet); a message's attachments
@@ -935,7 +936,7 @@
   selectText=function(id){ FIL.moving=false; var r=filBaseSelectText(id); filMount(); return r; };
   bootInbox=function(){ return Promise.resolve(filBaseBoot()).then(function(){ return filRefresh(); }); };
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>FLSettings.mount({tileId:'inbox'});</script>
 <script>bootInbox(); /* AFTER fl-auth/fl-api so the live paths can actually run */</script>
 </body>

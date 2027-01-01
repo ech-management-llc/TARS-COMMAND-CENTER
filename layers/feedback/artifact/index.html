@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Feedback — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .fb-sev{display:inline-block;font-size:11px;font-weight:800;border-radius:5px;padding:2px 7px;text-transform:uppercase;letter-spacing:.02em}
-  .fb-sev.blocker{background:#fef2f2;color:#dc2626;border:1px solid #fca5a5}
+  .fb-sev.blocker{background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5}
   .fb-sev.bug{background:#fff7ed;color:#c2410c;border:1px solid #fed7aa}
   .fb-sev.confusing{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
   .fb-sev.idea{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
@@ -22,8 +23,8 @@
   .fb-tab[aria-pressed="true"]{background:#eef2ff;border-color:#6366f1;color:#3730a3}
   .fb-act{background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer}
   .fb-act:disabled{opacity:.6;cursor:default}
-  .fb-link{background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:#7aa7ff;cursor:pointer;text-decoration:underline}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .fb-link{background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:var(--link,#7aa7ff);cursor:pointer;text-decoration:underline}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -66,9 +67,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-api-feedback.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-feedback.js?v=20270101c"></script>
 <script>
   /* W2-38 feedback screen: list + filters + summary from /api/feedback; status and punch tasks for the Foundation Layer team only. */
   var ROWS = [], TRIAGER = false, VIEW = 'all', OPEN = {};
@@ -304,7 +305,7 @@
 
   load();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'feedback'}); }catch(e){}</script>
 </body>
 </html>

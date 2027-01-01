@@ -205,6 +205,23 @@
     return { type: 'tcc:ask-tars', prompt: 'Ask Margo to draft the investor update for ' + period + ' (' + (company || 'all companies') + ').' };
   }
 
+  // The quarterly statement on the screen as a document for Administration. names(code) gives a company's name.
+  function statementDoc(st, names) {
+    var F = root.flSaveDoc, c = F.cell, body = [], rows = (st && st.investors) || [], left = (st && st.left_out) || [];
+    rows.forEach(function (inv) {
+      var t = inv.totals || {};
+      body.push('## ' + c(inv.name), F.table(['Figure', 'Amount'], [['Contributed', money(t.contributed)], ['Distributed', money(t.distributed)],
+        ['Return of capital', money(t.return_of_capital)], ['Net cash in', money(t.net_cash_in)], ['IRR', irrText(t)]]), '');
+      if (t.irr_basis) body.push(c(t.irr_basis), '');
+      if ((inv.stakes || []).length) body.push(F.table(['Company', 'Stake', 'Unfunded commitment', 'Share of property income'], inv.stakes.map(function (s) {
+        return [names(s.entity_code), pct(s.pct), money(s.unfunded_commitment), money(s.noi_share_period)];
+      })), '', 'Share of property income is for the quarter, before loan payments.', '');
+    });
+    if (left.length) body.push('## Left out of this statement', left.map(function (l) { return '- ' + c(l); }).join('\n'));
+    return { title: ('Investor statement ' + c(st.period) + ', ' + (st.entity_code ? c(names(st.entity_code)) : 'all companies')).slice(0, 110),
+      document_type: 'financial_report', entity_code: st.entity_code || null, body: body.join('\n') };
+  }
+
   function kindWords(k) { return KIND_WORDS[k] || 'Unknown kind'; }
 
   var flInvestor = {
@@ -212,7 +229,7 @@
     statements: statements, investors: investors, stakes: stakes, capitalEvents: capitalEvents, packets: packets,
     esc: esc, money: money, pct: pct, irrText: irrText, problemText: problemText, stateOf: stateOf,
     eventPayload: eventPayload, lastCompletedQuarter: lastCompletedQuarter, quarters: quarters, isPeriod: isPeriod,
-    askMargoMessage: askMargoMessage, kindWords: kindWords, isoDay: isoDay,
+    statementDoc: statementDoc, askMargoMessage: askMargoMessage, kindWords: kindWords, isoDay: isoDay,
     WORDS: { ADDON: ADDON, CLEARANCE: CLEARANCE, NOT_SET_UP: NOT_SET_UP, NO_SERVER: NO_SERVER, SIGN_IN: SIGN_IN },
   };
   if (!root.flInvestor) root.flInvestor = flInvestor;

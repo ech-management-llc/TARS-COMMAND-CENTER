@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Business Plan — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .bp-mode{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
   .bp-seg{display:inline-flex;border:1px solid var(--line,#2a2d3a);border-radius:8px;overflow:hidden}
   .bp-seg button{background:var(--surf2,#1a1d27);color:var(--mut,#9aa3b2);border:0;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer}
-  .bp-seg button.on{background:var(--accent,#8b7ff0);color:#10121a}
+  .bp-seg button.on{background:var(--accent,#8b7ff0);color:var(--onpurple,#10121a)}
   .bp-sec{margin-top:10px}
   .bp-sec .bp-h,#bp-plan .bp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
   .bp-sec .bp-t,#bp-plan .bp-t{font-size:12px;font-weight:800;letter-spacing:.3px;color:var(--fg,#e8e8ea)}
@@ -51,10 +52,10 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
-<script src="../../../shared/fl-api-plans.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-plans.js?v=20270101c"></script>
 <script>
   // The whole controller lives in shared/fl-api-plans.js (W2-37): the eight sections save to the
   // account's plan, the one the Lender Packet reads, not to this tile.
@@ -67,7 +68,7 @@
   function ownOrigin(){ var o = window.location && window.location.origin; return (o && o !== 'null') ? o : '/'; }   // the board's own origin ('/' = same origin)
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, ownOrigin()); }catch(err){}
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>FLSettings.mount({tileId:'business-plan'});</script>
 </body>
 </html>

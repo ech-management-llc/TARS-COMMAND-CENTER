@@ -90,6 +90,8 @@ function quinnRow(over) {
     eq(items[0].via_tars, true, 'an unnamed employee still came up through TARS');
     items = AP.normalize([aiRow()], [], EMPS);
     eq([items[0].employee_key, items[0].employee_name, items[0].via_tars], ['reed', 'Reed', true], 'ai_employee_id is matched to the roster: Reed, via TARS');
+    items = AP.normalize([aiRow({ delegated_by: 'quinn' }), aiRow({ id: 'x2', delegated_by: 'tars' }), aiRow({ id: 'x3', delegated_by: 'mallory' }), aiRow({ id: 'x4', delegated_by: 'constructor' }), aiRow({ id: 'x5', delegated_by: 'reed' })], [], EMPS);
+    eq(items.map(function (i) { return i.asked_by; }), ['Quinn', null, null, null, null], 'a teammate who asked is named; TARS, a stranger or the drafter himself is not');
     items = AP.normalize([aiRow({ employee_key: 'margo', ai_employee_id: 'e-reed' })], [], EMPS);
     eq(items[0].employee_key, 'margo', 'the served employee_key wins over the roster match');
     items = AP.normalize([aiRow({ employee_key: 'mallory' })], [], []);
@@ -249,6 +251,7 @@ function quinnRow(over) {
     ok(host.querySelector('img') === null && host.querySelector('b') === null, 'an args value of <img onerror> and a <b> rationale create no element');
     ok(text(host).indexOf('<img src=x onerror=alert(1)>') >= 0, 'the value renders as text');
     ok(/Reed, via TARS/.test(text(host)), 'the card says who and via TARS');
+    ok(/, asked by /.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'shared', 'fl-approvals.js'), 'utf8')), 'and who asked, when a teammate did');
     ok(/The AI's reasoning, check it yourself/.test(text(host)), 'the reasoning is a separate advisory');
     ok(/How sure the AI is: 82%/.test(text(host)) && /Check these yourself: amount/.test(text(host)), 'confidence and low fields are shown');
     ok(host.querySelectorAll('[onclick],[onerror]').length === 0, 'no inline handlers anywhere');
@@ -581,6 +584,52 @@ function quinnRow(over) {
     ok(/1 other draft waits on the Employees screen\./.test(text(mh)), 'the tile says where the other draft is (the document link is finished here): ' + text(mh).slice(-120));
     mh.querySelector('[data-qelsewhere] [data-qopen]').click();
     eq(posts.map((x) => x.msg), [{ type: 'tcc:open-layer', layer: 'employees' }], 'and opens the Employees screen');
+  }
+
+  section('approve several at once');
+  {
+    const link = (id, over) => aiRow(Object.assign({ id: id, ai_employee_id: 'e-quinn', tool: 'propose_document_link', args: { document_id: 'd' + id, target_type: 'property' },
+      confidence: { overall: 0.95, low_fields: [] }, card: { title: 'File paper ' + id } }, over || {}));
+    let rows = [link('k1'), link('k2'), link('k3'), link('doubt', { confidence: { overall: 0.5 } }), link('unsure', { confidence: {} }), link('ask', { status: 'needs_input' }),
+      link('locked', { confidence: { overall: 0.95, source_sensitive: true } }), link('photo', { confidence: { overall: 0.95, photo_release: true } }),
+      link('check', { confidence: { overall: 0.95, sensitive_fields: ['ein'] } }), aiRow({ id: 'bill', tool: 'propose_payable', confidence: { overall: 0.99, low_fields: [] } }),
+      aiRow({ id: 'loan', tool: 'propose_admin_record', args: { kind: 'loan' }, confidence: { overall: 0.99, low_fields: [] } })];
+    let stopAt = null;
+    const respond = (m, p) => {
+      if (p === '/api/ai/employees') return { ok: true, status: 200, data: EMPS };
+      if (p === '/api/ai/pending') return { ok: true, status: 200, data: rows };
+      if (p === '/api/calendar/pending') return { ok: true, status: 200, data: [] };
+      const id = (/pending\/([^/]+)\/approve/.exec(p) || [])[1];
+      if (!id) return null;
+      if (id === stopAt) return { ok: false, status: 401, data: null };
+      if (id === 'k2') return { ok: false, status: 404, data: { detail: 'document not found' } };
+      rows = rows.filter((r) => r.id !== id);
+      return { ok: true, status: 200, data: {} };
+    };
+    const settleAll = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
+    const W = makeWin({ respond, quinn: true });
+    const host = W.doc.getElementById('host');
+    W.AP.mount(host, {}); await settleAll();
+    const ids = (sel) => Array.from(host.querySelectorAll(sel)).map((cb) => cb.closest('[data-apcard]').getAttribute('data-apcard'));
+    eq(ids('[data-aptick]'), ['ai:k1', 'ai:k2', 'ai:k3'], 'only sure papers can be ticked: no money, no identity, nothing locked, doubtful or waiting for an answer');
+    const sent = () => W.calls.filter((c) => /approve$/.test(c.p)).map((c) => c.p.split('/')[4]);
+    const go = () => host.querySelector('[data-apgo]');
+    ok(go().disabled && /\(0\)/.test(go().textContent), 'nothing is ticked for the person');
+    host.querySelector('[data-aptickall]').click();
+    ok(!go().disabled && /\(3\)/.test(go().textContent) && sent().length === 0, 'Tick all ticks; it approves nothing');
+    go().click(); await settleAll();
+    eq(sent(), ['k1', 'k2', 'k3'], 'each ticked one is approved once, through the same call');
+    ok(/Approved 2 of 3\. Not approved: File paper k2/.test(text(host)), 'says how many, and names the one that was not');
+    ok(W.posts.some((p) => p.msg.type === 'tcc:approvals-changed'), 'the board hears the new count');
+    // signed out half way: stops, and says what was not tried
+    rows = [link('m1'), link('m2'), link('m3')]; stopAt = 'm2';
+    const V = makeWin({ respond, quinn: true }), vh = V.doc.getElementById('host');
+    V.AP.mount(vh, {}); await settleAll();
+    vh.querySelector('[data-aptickall]').click(); vh.querySelector('[data-apgo]').click(); await settleAll();
+    eq(V.calls.filter((c) => /approve$/.test(c.p)).length, 2, 'it stops when the sign-in ends');
+    ok(/Approved 1 of 3/.test(text(vh)) && /1 not tried/.test(text(vh)), 'and says so');
+    rows = [link('one')]; const O = makeWin({ respond, quinn: true }); O.AP.mount(O.doc.getElementById('host'), {}); await settleAll();
+    ok(!O.doc.querySelector('[data-apseveral]') && !O.doc.querySelector('[data-aptick]'), 'one paper: no bar');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

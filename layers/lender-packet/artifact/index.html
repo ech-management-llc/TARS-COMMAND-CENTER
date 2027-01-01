@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Lender Packet — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .lp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
   .lp-seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
   .lp-seg button{background:var(--surf2);border:0;color:var(--mut);padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
-  .lp-seg button.on{background:var(--green);color:#06150f}
+  .lp-seg button.on{background:var(--green);color:var(--ongreen,#06150f)}
   .lp-sel{background:var(--surf2);border:1px solid var(--line);color:inherit;border-radius:6px;padding:7px 10px;font-size:13px;font-family:inherit;max-width:100%}
   .lp-print{margin-left:auto}
   .lp-table{width:100%;border-collapse:collapse;margin-top:6px}
@@ -49,6 +50,8 @@
     <span id="lp-pick-company"><label class="small muted" for="lp-entity">Company</label> <select id="lp-entity" class="lp-sel"><option value="">All my companies</option></select></span>
     <span id="lp-pick-property" style="display:none"><label class="small muted" for="lp-property">Property</label> <select id="lp-property" class="lp-sel"><option value="">Pick a property</option></select></span>
     <button class="btn lp-print" type="button" id="lp-print" title="Opens your browser's print window; choose Save as PDF there">Print / Save as PDF</button>
+    <button class="btn" type="button" id="lp-save">🗂️ Save to Administration</button>
+    <span class="small muted" id="lp-savenote" role="status"></span>
   </div>
 
   <div class="lp-print-head">Lender packet · built from the account's records</div>
@@ -107,7 +110,7 @@
     </div>
 
     <div class="verdict" id="o-ask">THE ASK: —
-      <span style="font-size:12px;font-weight:600;display:block;color:#7fe0bf;margin-top:4px" id="o-askmeta">Enter the purchase price and the after-reno value to see the ask.</span>
+      <span style="font-size:12px;font-weight:600;display:block;color:var(--green,#7fe0bf);margin-top:4px" id="o-askmeta">Enter the purchase price and the after-reno value to see the ask.</span>
     </div>
   </div>
 
@@ -154,11 +157,12 @@
   document.getElementById('lp-addr').addEventListener('input', recompute);
   recompute();
 </script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
-<script src="../../../shared/fl-lender-packet.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
+<script src="../../../shared/fl-save-doc.js?v=20270101c"></script>
+<script src="../../../shared/fl-lender-packet.js?v=20270101c"></script>
 <script>
   (function(){
     // the settings bar holds the refinance bands (ltv_low_pct / ltv_high_pct); the property packet

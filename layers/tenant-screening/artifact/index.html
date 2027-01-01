@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tenant Screening — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .ts-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}
@@ -12,16 +13,16 @@
   .ts-in{background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:6px 9px;font-size:13px;font-family:inherit;color:#0f172a}
   .ts-field .ts-in{width:100%}
   .ts-in:focus{outline:none;border-color:#6366f1}
-  .ts-hint{font-size:10.5px;color:#94a3b8;margin-top:3px}
+  .ts-hint{font-size:10.5px;color:var(--mut,#94a3b8);margin-top:3px}
   .ts-btn{background:#f8fafc;border:1.5px solid #cbd5e0;color:#334155;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.4;margin:2px 0}
   .ts-btn:hover{background:#f1f5f9}.ts-btn:disabled{opacity:.5;cursor:not-allowed}
   .ts-primary{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}
-  .ts-del{background:#fef2f2;border-color:#fca5a5;color:#dc2626}
+  .ts-del{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
   .ts-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .ts-save:disabled{opacity:.6;cursor:default}
   .ts-form{margin-top:6px;padding:8px;background:var(--surf2,#f8fafc);border-radius:6px}
   .ts-actions{min-width:220px}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -118,10 +119,10 @@
   });
   try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
 </script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════
    The Tenant Screening tile, wired to the Foundation Layer API (W2-28).

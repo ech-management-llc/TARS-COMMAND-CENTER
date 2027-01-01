@@ -342,6 +342,17 @@ function payload(opts) {
     click(t.$('dlpdf'));
     ok(t.downloads.length === 2 && t.downloads[1].type === 'application/pdf' && t.downloads[1].text.indexOf('%PDF-1.4') === 0, 'download PDF');
     ok(/not turned on/.test(t.$('reportnote').textContent), 'says email is not turned on');
+    // save to Administration
+    let filedUp = null, answer = { ok: true, status: 201, data: { name: 'pnl.pdf' } };
+    t.win.flDocuments = { upload: (f, m) => { filedUp = { f: f, m: m }; return Promise.resolve(answer); } };
+    click(t.$('filepdf'));
+    await settle();
+    ok(filedUp && filedUp.m.kind === 'financial_report' && filedUp.m.entity_code === null && /\.pdf$/.test(filedUp.f.name), 'the report is filed as a financial report');
+    ok(/Reports and letters/.test(t.$('reportnote').textContent), 'and the screen says where it went');
+    answer = { ok: false, status: 403, data: { detail: 'no' } };
+    click(t.$('filepdf'));
+    await settle();
+    ok(/Not allowed/.test(t.$('reportnote').textContent) && !t.$('filepdf').disabled, 'a refusal is said plainly');
     ok(!t.api.calls.some(c => /mail|send/i.test(c.path)), 'no email or send call was made');
     // thresholds (owner)
     const ltv = t.$('thr_ltv_covenant_max');

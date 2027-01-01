@@ -3,6 +3,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Deal Decider — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -19,22 +20,22 @@
 
   .path { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 auto;padding:12px 16px 0;max-width:1400px;font-size:12px }
   #ds-setbar { max-width:1400px;margin:12px auto 0;padding:0 16px }
-  .path-btn { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#3b82f6;background:transparent;border:1px solid #cbd5e0;border-radius:999px;padding:3px 10px;cursor:pointer }
+  .path-btn { display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#1d5fbd;background:transparent;border:1px solid #cbd5e0;border-radius:999px;padding:3px 10px;cursor:pointer }
   .wrap { max-width:1400px;margin:0 auto;padding:12px 16px 0 }
 
-  .container { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; }
-  @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
+  .container { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 1000px) { .container { grid-template-columns: minmax(0,1fr); } }
 
   .panel { background: white; border-radius: 10px; padding: 18px 20px; border: 1px solid #e2e8f0; }
   .panel h2 { font-size: 13px; font-weight: 700; color: #1a1a2e; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #f1f5f9; }
-  .panel h2 .sub { font-weight: 400; color: #94a3b8; font-size: 10px; letter-spacing: 0.5px; text-transform: none; margin-left: 6px; }
+  .panel h2 .sub { font-weight: 400; color: #5b6b80; font-size: 10px; letter-spacing: 0.5px; text-transform: none; margin-left: 6px; }
 
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
   .row.single { grid-template-columns: 1fr; }
   .row.three { grid-template-columns: 1fr 1fr 1fr; }
   @media (max-width: 520px) { .row, .row.three { grid-template-columns: 1fr; } }
   .field { display: flex; flex-direction: column; }
-  .field label { font-size: 10px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 4px; }
+  .field label { font-size: 10px; font-weight: 600; color: #566479; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 4px; }
   .field input, .field select { padding: 7px 10px; border: 1.5px solid #cbd5e0; border-radius: 6px; font-size: 13px; font-family: inherit; background: white; outline: none; }
   .field input:focus, .field select:focus { border-color: #4a6fa5; }
   .field input[type="number"] { font-variant-numeric: tabular-nums; }
@@ -42,7 +43,7 @@
   .computed { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-top: 8px; }
   .computed-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; }
   .computed-row:last-child { border-bottom: none; }
-  .computed-row .label { color: #64748b; font-weight: 500; }
+  .computed-row .label { color: #566479; font-weight: 500; }
   .computed-row .value { font-weight: 700; color: #1a1a2e; font-variant-numeric: tabular-nums; }
   .computed-row.big { padding: 10px 0; font-size: 14px; }
   .computed-row.big .value { font-size: 16px; }
@@ -84,16 +85,16 @@
   .btn-act { cursor: pointer; border-radius: 6px; padding: 8px 14px; font-size: 12px; font-weight: 700; border: 1px solid #cbd5e0; background: white; color: #1a1a2e; }
   .btn-act.go { background: #16a34a; border-color: #16a34a; color: white; }
   .btn-act.stop { background: white; border-color: #dc2626; color: #b91c1c; }
-  .btn-act.main { background: #3b82f6; border-color: #3b82f6; color: white; }
+  .btn-act.main { background: #1d5fbd; border-color: #1d5fbd; color: white; }
   .btn-act[disabled] { opacity: .55; cursor: default; }
   .record .rec-reason { flex: 1 1 220px; padding: 7px 10px; border: 1.5px solid #cbd5e0; border-radius: 6px; font-size: 12px; font-family: inherit; }
   .record .rec-diff { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 10px 12px; margin-top: 12px; font-size: 12px; color: #1e3a8a; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .record details { margin-top: 12px; font-size: 12px; }
   .record summary { cursor: pointer; font-weight: 700; color: #475569; }
   .record .ev { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
-  .record .ev-day { color: #64748b; min-width: 92px; }
+  .record .ev-day { color: #566479; min-width: 92px; }
 
-  .footer { padding: 16px 24px 32px; text-align: center; font-size: 10px; color: #94a3b8; }
+  .footer { padding: 16px 24px 32px; text-align: center; font-size: 10px; color: #5b6b80; }
 
   .verdict-section { display: grid; grid-template-columns: 1fr; gap: 0; padding: 16px; max-width: 1400px; margin: 0 auto; }
 </style>
@@ -107,6 +108,7 @@
   </div>
   <div class="header-actions">
     <button type="button" class="btn-mini" id="btn-export">Export .md</button>
+    <button type="button" class="btn-mini" id="btn-file">🗂️ Save to Administration</button>
     <button type="button" class="btn-mini danger" id="btn-reset">Clear form</button>
   </div>
 </div>
@@ -115,8 +117,9 @@
 <div class="path">
   <button type="button" class="path-btn" id="nav-finder">← 1 · Deal Finder</button>
   <button type="button" class="path-btn" id="nav-analyzer">← 2 · Deal Analyzer</button>
-  <span style="font-weight:700;color:#64748b">3 · Deal Decider — you are here</span>
+  <span style="font-weight:700;color:#566479">3 · Deal Decider — you are here</span>
 </div>
+<div id="file-note" role="status" style="padding:0 24px;font-size:12px"></div>
 <div id="ds-setbar"></div>
 
 <!-- YOUR DEALS — the account's saved deals (shared/fl-deals-list.js). Open loads one here. -->
@@ -131,8 +134,8 @@
 <div id="analyzer-carry" style="display:none;max-width:1400px;margin:0 auto;padding:12px 16px 4px">
   <div style="background:#eff6ff;border:1.5px solid #3b82f6;border-radius:10px;padding:10px 14px;font-size:13px;color:#1e3a8a;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
     <b>📊 Carried from Deal Analyzer:</b> <span id="analyzer-carry-txt"></span>
-    <button type="button" id="analyzer-carry-load" style="margin-left:auto;background:#3b82f6;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">↺ Load into the Decider</button>
-    <button type="button" id="carry-open-analyzer" style="background:transparent;color:#3b82f6;border:1px solid #93c5fd;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">Deal Analyzer ↗</button>
+    <button type="button" id="analyzer-carry-load" style="margin-left:auto;background:#1d5fbd;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">↺ Load into the Decider</button>
+    <button type="button" id="carry-open-analyzer" style="background:transparent;color:#1d5fbd;border:1px solid #93c5fd;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">Deal Analyzer ↗</button>
   </div>
   <div style="font-size:10.5px;color:#1d4ed8;margin-top:3px;padding-left:2px">The Decider applies its own deal-target gates (LTV target · DSCR ≥ 1.8×) — distinct by design from the Analyzer's covenant view.</div>
 </div>
@@ -143,11 +146,11 @@
     <div class="verdict-headline" id="verdict-headline">Enter deal data</div>
     <div class="verdict-reasons" id="verdict-reasons">Capital Rules apply automatically as you type.</div>
     <!-- PROCEED-only next step: open the contract step in Legal (front-end nav; inert standalone) -->
-    <button type="button" id="verdict-next" style="display:none;margin-top:12px;align-items:center;gap:6px;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer">Next step: open the contract → Legal ↗</button>
+    <button type="button" id="verdict-next" style="display:none;margin-top:12px;align-items:center;gap:6px;background:#15803d;color:#fff;border:none;border-radius:6px;padding:8px 16px;font-size:12px;font-weight:700;cursor:pointer">Next step: open the contract → Legal ↗</button>
   </div>
 
   <div class="gates">
-    <h2>Capital Rules · Live Gates <span style="font-weight:400;color:#94a3b8;font-size:10px;letter-spacing:.5px;text-transform:none">preview from what you type</span></h2>
+    <h2>Capital Rules · Live Gates <span style="font-weight:400;color:#5b6b80;font-size:10px;letter-spacing:.5px;text-transform:none">preview from what you type</span></h2>
     <div class="gates-grid" id="gates-grid">
       <div class="gate gray" id="gc-ltv"><div class="gate-rule" id="gate-ltv-rule">LTV ≤ 50%</div><div class="gate-value" id="gate-ltv">—</div><div class="gate-status" id="gate-ltv-status">awaiting input</div></div>
       <div class="gate gray" id="gc-dscr"><div class="gate-rule">DSCR ≥ 1.8×</div><div class="gate-value" id="gate-dscr">—</div><div class="gate-status" id="gate-dscr-status">awaiting input</div></div>
@@ -207,7 +210,7 @@
         <select id="entity">
           <option value="">—</option>
         </select>
-        <div id="entity-note" style="font-size:11px;color:#64748b;margin-top:4px"></div>
+        <div id="entity-note" style="font-size:11px;color:#566479;margin-top:4px"></div>
       </div>
     </div>
     <div class="row three">
@@ -232,7 +235,7 @@
     </div>
     <div class="row">
       <div class="field"><label for="market-value">Market Value / ARV ($) — LTV gate</label><input type="number" id="market-value" min="0" step="1000" placeholder="comps / ARV"></div>
-      <div class="field" style="display:flex;align-items:flex-end"><span style="font-size:11px;color:#64748b;line-height:1.4">LTV = loan ÷ <b>value</b>, not price. A below-market buy reads a low LTV — that's the goal.</span></div>
+      <div class="field" style="display:flex;align-items:flex-end"><span style="font-size:11px;color:#566479;line-height:1.4">LTV = loan ÷ <b>value</b>, not price. A below-market buy reads a low LTV — that's the goal.</span></div>
     </div>
     <div class="row three">
       <div class="field"><label for="closing">Closing Costs ($)</label><input type="number" id="closing" min="0" step="100" placeholder="0"></div>
@@ -275,7 +278,7 @@
       <div class="field"><label for="liq-current">Current Liquidity ($)</label><input type="number" id="liq-current" min="0" step="1000" placeholder="0"></div>
       <div class="field"><label for="liq-out">Cash Going Into Deal ($)</label><input type="number" id="liq-out" min="0" step="100" placeholder="0"></div>
     </div>
-    <div id="liq-note" style="font-size:11px;color:#64748b;line-height:1.5;margin:-2px 0 6px"></div>
+    <div id="liq-note" style="font-size:11px;color:#566479;line-height:1.5;margin:-2px 0 6px"></div>
     <div class="computed">
       <div class="computed-row big"><span class="label">Liquidity After Close</span><span class="value" id="c-liq">$0</span></div>
       <div class="computed-row"><span class="label">Floor (rule)</span><span class="value" id="c-liq-floor">$500,000</span></div>
@@ -312,12 +315,13 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
-<script src="../../../shared/fl-api-deals.js?v=20261228a"></script>
-<script src="../../../shared/fl-deals-list.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-deals.js?v=20270101c"></script>
+<script src="../../../shared/fl-save-doc.js?v=20270101c"></script>
+<script src="../../../shared/fl-deals-list.js?v=20270101c"></script>
 <script>
 const FIELDS = ['title','entity','type','units','year-built','asking','purchase','market-value','closing','rehab','reserves','down','loan','rents','vacancy','opex','debt','liq-current','liq-out','notes'];
 const STORAGE_KEY = 'ech-deal-screener-v1';
@@ -719,8 +723,11 @@ function resetAll() {
   recMsg('');
 }
 
-function exportMarkdown() {
+function dealMarkdown() {
   const get = id => { const el = document.getElementById(id); return el ? (el.value || '—') : '—'; };
+  // a box left empty is 'not entered', never $0: this sheet can be filed and read by others
+  const NE = 'not entered', had = (...ids) => ids.every(i => fieldVal(i) !== null);
+  const m = id => had(id) ? fmtMoney(num(id)) : NE, when = (known, v) => known ? fmtMoney(v) : '—';
   const purchase = num('purchase');
   const loan = num('loan');
   const value = num('market-value');
@@ -758,33 +765,33 @@ function exportMarkdown() {
 ## Capital Stack
 | Item | Amount |
 |---|---|
-| Asking Price | ${fmtMoney(num('asking'))} |
-| Target Purchase | ${fmtMoney(num('purchase'))} |
-| Closing Costs | ${fmtMoney(num('closing'))} |
-| Rehab / CapEx | ${fmtMoney(num('rehab'))} |
-| Reserves | ${fmtMoney(num('reserves'))} |
-| Total Project Cost | ${fmtMoney(num('purchase')+num('closing')+num('rehab')+num('reserves'))} |
-| Down Payment | ${fmtMoney(num('down'))} |
-| Loan Amount | ${fmtMoney(loan)} |
+| Asking Price | ${m('asking')} |
+| Target Purchase | ${m('purchase')} |
+| Closing Costs | ${m('closing')} |
+| Rehab / CapEx | ${m('rehab')} |
+| Reserves | ${m('reserves')} |
+| Total Project Cost${had('purchase','closing','rehab','reserves') ? '' : ' (only what is entered)'} | ${fmtMoney(num('purchase')+num('closing')+num('rehab')+num('reserves'))} |
+| Down Payment | ${m('down')} |
+| Loan Amount | ${m('loan')} |
 | **LTV** | **${ltv===null?'—':fmtPct(ltv)}** |
 
 ## Income & Expenses (annual unless noted)
 | Item | Amount |
 |---|---|
-| Gross Rents (annual) | ${fmtMoney(rents*12)} |
-| Vacancy ${(vacancyPct*100).toFixed(1)}% | (${fmtMoney(rents*12*vacancyPct)}) |
-| EGI | ${fmtMoney(egi)} |
-| Operating Expenses | (${fmtMoney(opex*12)}) |
-| **NOI** | **${fmtMoney(noi)}** |
-| Annual Debt Service | (${fmtMoney(ads)}) |
-| **Net Cash Flow** | **${fmtMoney(cashFlow)}** |
+| Gross Rents (annual) | ${had('rents') ? fmtMoney(rents*12) : NE} |
+| Vacancy ${(vacancyPct*100).toFixed(1)}% | ${had('rents','vacancy') ? '(' + fmtMoney(rents*12*vacancyPct) + ')' : NE} |
+| EGI | ${when(had('rents'), egi)} |
+| Operating Expenses | ${had('opex') ? '(' + fmtMoney(opex*12) + ')' : NE} |
+| **NOI** | **${when(noiKnown, noi)}** |
+| Annual Debt Service | ${had('debt') ? '(' + fmtMoney(ads) + ')' : NE} |
+| **Net Cash Flow** | **${when(cfKnown, cashFlow)}** |
 | Per-door / month | ${cfKnown ? fmtMoney(perDoor) : '—'} |
 | **DSCR** | **${dscr===null?'—':fmtMult(dscr)}** |
 
 ## Liquidity
-- Current: ${fmtMoney(num('liq-current'))}
-- Cash to deal: ${fmtMoney(num('liq-out'))}
-- **After close:** ${fmtMoney(liqAfter)} (rule: ≥ ${fmtMoney(T.liquidity_reserve)})
+- Current: ${m('liq-current')}
+- Cash to deal: ${m('liq-out')}
+- **After close:** ${when(had('liq-current','liq-out'), liqAfter)} (rule: ≥ ${fmtMoney(T.liquidity_reserve)})
 
 ## Verdict — ${verdict}
 ${reasons}
@@ -795,13 +802,26 @@ ${get('notes')}
 ---
 *Generated by Deal Decider · ${new Date().toISOString()}*
 `;
-  const blob = new Blob([md], { type: 'text/markdown' });
+  return md;
+}
+function exportMarkdown() {
+  const blob = new Blob([dealMarkdown()], { type: 'text/markdown' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const safeTitle = (get('title') || 'deal').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+  const safeTitle = (byId('title').value || 'deal').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
   a.download = `deal-${safeTitle}-${new Date().toISOString().split('T')[0]}.md`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// The same sheet, filed under Reports and letters; on the saved deal when this is one.
+function fileDeal() {
+  const title = (byId('title').value || '').trim();
+  if (!title) { byId('file-note').textContent = 'Give the deal a title first, so the file can be found again.'; return; }
+  const body = dealMarkdown().replace(/^# .*\n/, '').replace(/\n---\n[\s\S]*$/, '\n');
+  const doc = { title: ('Deal sheet, ' + title).slice(0, 110), document_type: 'deal_analysis', body: body };
+  if (DEAL_ID) { doc.target_type = 'deal'; doc.target_id = DEAL_ID; }
+  flSaveDoc.save(doc, { button: byId('btn-file'), note: byId('file-note') });
 }
 
 // --- Ops Takeoff: the engine is not connected yet. There is no sample takeoff: the old one priced a
@@ -1371,6 +1391,7 @@ var __hadSavedDeal=false; try{ __hadSavedDeal=(window.FLState&&FLState.local) ? 
 function onEdit(e){ if(e && e.target && e.target.id==='entity') ENTITY_TOUCHED=true; DIRTY=true; compute(); }
 FIELDS.forEach(f => { const el = document.getElementById(f); if (el) el.addEventListener('input', onEdit); el && el.addEventListener('change', onEdit); });
 byId('btn-export').addEventListener('click', exportMarkdown);
+byId('btn-file').addEventListener('click', fileDeal);
 byId('btn-reset').addEventListener('click', resetAll);
 byId('nav-finder').addEventListener('click', function () { flOpen('deal-finder'); });
 byId('nav-analyzer').addEventListener('click', function () { flOpen('deal-analyzer'); });

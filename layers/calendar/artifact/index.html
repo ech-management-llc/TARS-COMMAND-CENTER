@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Calendar & Deadlines — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .cal-form{margin:12px 0}
@@ -23,18 +24,18 @@
   .cal-item .sub{font-size:11px;color:var(--mut)}
   .cal-src{font-size:10.5px;font-weight:700;color:var(--mut);border:1px dashed var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap}
   .cal-act{background:var(--surf2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit}
-  .cal-act.go{background:#16a34a;border-color:#16a34a;color:#fff}
-  .cal-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit}
+  .cal-act.go{background:#15803d;border-color:#16a34a;color:#fff}
+  .cal-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit}
   .cal-edit{background:var(--surf2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:4px 0 10px}
   .cal-edit .cal-grid{margin-top:0}
   .cal-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-  .cal-late{color:#dc2626;font-weight:700}
+  .cal-late{color:var(--red,#dc2626);font-weight:700}
   .cal-feedurl{font-family:ui-monospace,Consolas,monospace;font-size:12px}
   .cal-steps{font-size:12px;color:var(--mut);margin:8px 0 0 18px;padding:0}
   .cal-steps li{margin-bottom:4px}
   .stubrow{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);padding:6px 2px;border-bottom:1px dotted var(--line)}
   .stubrow .pend{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--dim);background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
   /* ── month grid (read-only; same feed as the Upcoming list) ── */
   .mg-head{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
   .mg-head .mg-caret{font-size:12px;color:var(--dim,#8a8a93);transition:transform .15s}
@@ -52,7 +53,7 @@
   .mg-cell.mg-today-cell{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
   .mg-daynum{font-size:11px;font-weight:800;color:var(--mut);margin-bottom:3px}
   .mg-ev{display:block;width:100%;text-align:left;font-size:10.5px;line-height:1.25;border-radius:4px;padding:2px 5px;margin-bottom:3px;border:1px solid var(--line);background:var(--surf);color:var(--txt);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;text-decoration:none}
-  .mg-ev.k-deadline{border-color:#4a5578}.mg-ev.k-recurring{border-color:#54470f;color:#fbbf24}
+  .mg-ev.k-deadline{border-color:#4a5578}.mg-ev.k-recurring{border-color:#54470f;color:var(--yellow,#fbbf24)}
   .mg-ev.k-google{border-color:#2a4a78;color:#93c5fd}.mg-ev.k-fl{border-color:#4338ca;color:#a5b4fc}
   .mg-ev.hard{box-shadow:inset 3px 0 0 #ef4444}
   .mg-more{font-size:9.5px;color:var(--dim,#8a8a93);font-weight:700}
@@ -174,11 +175,11 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
-<script src="../../../shared/fl-calendar-logic.js?v=20261228a"></script>
-<script src="../../../shared/fl-api-calendar.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
+<script src="../../../shared/fl-calendar-logic.js?v=20270101c"></script>
+<script src="../../../shared/fl-api-calendar.js?v=20270101c"></script>
 <script>
   // CL = the pure helpers (shared/fl-calendar-logic.js), CAPI = the calendar API seam (shared/fl-api-calendar.js).
   // Without them the parts that need them say they could not load; the list itself still draws.
@@ -894,7 +895,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'calendar'}); }catch(e){}</script>
 </body>
 </html>

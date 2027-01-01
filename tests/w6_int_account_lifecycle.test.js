@@ -324,7 +324,7 @@ const STATUS_ACTIVE = { status: 200, body: { tenant_id: TID, status: 'active', c
 
   section('5. the page source');
   {
-    const srcs = H.scriptTags(HTML).map((t) => t.src);
+    const srcs = H.scriptTags(HTML).map((t) => t.src).filter((u) => !/shared\/fl-theme\.js/.test(u));   // colors only, no server call
     eq(srcs[0], '../config/env.js', 'env.js stays first');
     const api = srcs.findIndex((s) => s && s.split('?')[0] === '../shared/fl-api.js');
     const data = srcs.findIndex((s) => s && s.split('?')[0] === 'account-data.js');

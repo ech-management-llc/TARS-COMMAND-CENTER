@@ -110,7 +110,7 @@ function server(opts) {
     ok(/Waiting for your OK/i.test(text(doc.getElementById('approvals'))) && /AI Staff/i.test(text(doc.getElementById('ai-staff'))) && /Automatic approval/i.test(text(doc.getElementById('l2-policy'))), 'section headings');
     ok(/Nothing is billed, billing for employees is not turned on\./.test(text(doc.getElementById('ai-staff'))), 'the billing sentence stays');
     const srcs = [], re = /<script\b[^>]*\bsrc="([^"]+)"/g; let m;
-    while ((m = re.exec(HTML))) srcs.push(m[1]);
+    while ((m = re.exec(HTML))) if (!/shared\/fl-theme\.js/.test(m[1])) srcs.push(m[1]);   // colors only, no server call
     eq(srcs.map((s) => s.split('?')[0].replace('../../../shared/', '')), ['../../../config/env.js', 'fl-auth.js', 'fl-api.js', 'fl-state.js', 'fl-calendar-logic.js', '../../document-navigator/artifact/navigator.js', 'quinn.js', 'fl-approvals.js', 'fl-access.js', 'fl-labels.js', 'fl-linked-docs.js', 'fl-records-tile.js', './people.js', 'fl-tile-settings.js'], 'shared script order');
     const cal = read('layers/calendar/artifact/index.html');
     const stamp = (cal.match(/fl-api\.js\?v=([\w-]+)/) || [])[1];

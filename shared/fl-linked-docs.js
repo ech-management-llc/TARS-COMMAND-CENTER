@@ -47,12 +47,13 @@
   // server applies the tiers; a kind missing here just renders with a plain label.
   var CONSTRUCTION_KINDS = ['blueprint', 'arch_drawing', 'rendering', 'permit', 'spec', 'submittal',
                             'site_photo', 'quote', 'takeoff', 'change_order'];
-  var COST_KINDS = ['quote', 'takeoff', 'change_order'];
+  var COST_KINDS = ['quote', 'takeoff', 'change_order', 'financial_report', 'deal_analysis'];
   var SENSITIVE_KINDS = ['ein_letter', 'tax_return', 'tax_form_1099', 'tax_form_w2', 'tax_form_w4',
                          'tax_form_i9', 'tax_form_k1', 'ssn_tin_doc', 'owner_pii',
                          'inbound_unclassified'];
   var KIND_LABELS = {
-    general: 'Document', blueprint: 'Blueprint', arch_drawing: 'Architectural drawing',
+    general: 'Document', report: 'Report', letter: 'Letter', financial_report: 'Financial report',
+    deal_analysis: 'Deal analysis', blueprint: 'Blueprint', arch_drawing: 'Architectural drawing',
     rendering: 'Rendering', permit: 'Permit', spec: 'Spec', submittal: 'Submittal',
     site_photo: 'Site photo', quote: 'Quote', takeoff: 'Takeoff', change_order: 'Change order',
     ein_letter: 'EIN letter', tax_return: 'Tax return', tax_form_1099: '1099',
@@ -509,7 +510,7 @@
       + '.fl-ldoc-kind{font-size:11px;text-transform:uppercase;letter-spacing:.03em;opacity:.75;'
       + 'min-width:96px}'
       + '.fl-ldoc-cost{color:#b26a00;font-weight:600;opacity:1}'
-      + '.fl-ldoc-sens{color:#b45309;font-weight:600;opacity:1}'
+      + '.fl-ldoc-sens{color:var(--yellow,#b45309);font-weight:600;opacity:1}'
       + '.fl-ldoc-name{flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;'
       + 'white-space:nowrap}'
       + '.fl-ldoc-locked .fl-ldoc-name{font-style:italic;opacity:.8}'
@@ -532,7 +533,7 @@
       + '.fl-ldoc-q{margin-bottom:4px}'
       + '.fl-ldoc-link{color:#6366f1;text-decoration:underline}'
       + '.fl-ldoc-empty,.fl-ldoc-msg{opacity:.75;padding:6px 0}'
-      + '.fl-ldoc-err{color:#dc2626;padding:6px 0}'
+      + '.fl-ldoc-err{color:var(--red,#dc2626);padding:6px 0}'
       + '.fl-ldoc-note{padding:6px 10px;margin:4px 0;border-radius:6px;'
       + 'background:rgba(79,70,229,.08)}';
     document.head.appendChild(s);

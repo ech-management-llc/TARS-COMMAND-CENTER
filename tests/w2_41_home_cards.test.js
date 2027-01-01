@@ -192,7 +192,7 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     const b = await makeBoard({});
     const F = b.win.TCC.cardFigures, today = day(0);
     const L = (summary, extra) => ({ id: 'x', data: Object.assign({ type: 'fl_summary', route: '/api/x', summary }, extra || {}) });
-    eq(F.punch([{ status: 'open', priority: 'high', due_date: day(-1) }, { status: 'done' }], L('punch'), today), { text: '1 open · 1 high · 1 overdue', tone: 'warn' }, 'punch: open, high, overdue');
+    eq(F.punch([{ status: 'open', priority: 'high', due_date: day(-1) }, { status: 'done' }], L('punch'), today), { text: '1 open · 1 high · 1 overdue', tone: 'bad' }, 'punch: open, high, overdue');
     eq(F.punch([{ status: 'done' }], L('punch'), today).text, 'Nothing open', 'punch: nothing open');
     eq(F.deadlines([{ due_date: day(5) }, { due_date: day(-3) }, { due_date: day(-3), completed_at: '2026-01-01T00:00:00Z' }, { due_date: day(90) }], L('deadlines'), today).text,
       '1 due in 30 days · 1 overdue', 'deadlines: a done one is not counted, one past 30 days is not "soon"');
@@ -234,11 +234,11 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
   section('3. a signed-in board: each card draws its line, each route read once, four at a time');
   {
     const b = await makeBoard(Object.assign({ api: answerFrom(DATA) }, OWNER));
-    eq(cardLine(b, 'punch-list'), '2 open · 1 high · 1 overdue', 'Punch List');
-    eq(cardLine(b, 'vendors-payables'), '3 unpaid bills · 1 overdue · $1.3K owed', 'Vendors & Payables');
+    eq(cardLine(b, 'punch-list'), '! 2 open · 1 high · 1 overdue', 'Punch List');
+    eq(cardLine(b, 'vendors-payables'), '! 3 unpaid bills · 1 overdue · $1.3K owed', 'Vendors & Payables');
     eq(cardLine(b, 'insurance'), '2 policies · 1 renew within 60 days', 'Insurance');
-    eq(cardLine(b, 'rent-roll'), '3 of 4 doors occupied · 1 behind on rent', 'Rent Roll');
-    eq(cardLine(b, 'watchlist'), '1 need action · 2 can’t be measured yet', 'Watchlist (an overview card)');
+    eq(cardLine(b, 'rent-roll'), '! 3 of 4 doors occupied · 1 behind on rent', 'Rent Roll');
+    eq(cardLine(b, 'watchlist'), '! 1 need action · 2 can’t be measured yet', 'Watchlist (an overview card)');
     eq(cardLine(b, 'document-navigator'), '7 documents on file', 'Document Navigator');
     eq(cardLine(b, 'connections'), 'Google not connected · 1 bank linked · Text-TARS not on your plan', 'Connections');
     eq(cardLine(b, 'entities'), '1 company', 'Entities');
@@ -442,7 +442,7 @@ const tileText = (b, id) => { const el = b.home.querySelector('[data-tile="' + i
     for (let i = 0; i < 3; i++) { b.win.recheckAccess(); await settle(30); await new Promise((r) => setTimeout(r, 60)); await settle(30); }
     eq(punch(), 1, 'three access re-checks (tab focus, tile close, Esc) did not read the punch card again inside the TTL');
     ok(dash() > d0, 'the refused figures were still asked again (the refusal may have been lifted)');
-    eq(cardLine(b, 'punch-list'), '2 open · 1 high · 1 overdue', 'the card kept its line (no flash back to "Checking…")');
+    eq(cardLine(b, 'punch-list'), '! 2 open · 1 high · 1 overdue', 'the card kept its line (no flash back to "Checking…")');
   }
 
   section('12. fix round 1 (C-4): the Team card counts only active people');

@@ -43,12 +43,13 @@
   } catch (e) {}
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0a0a0b">
+<meta name="theme-color" content="#123c31">
 <meta name="description" content="Foundation Layer — Command Center (FL CC). A tile-based real-estate operations command center.">
 <title>Foundation Layer — Command Center</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" type="image/png" href="icon-192.png">
+<script src="shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="styles.css">
 <style>
   /* Phase 2 — first-run locked board + flashing "Set up with TARS" entry */
@@ -59,7 +60,7 @@
   .grp-toggle-locked { display:flex; align-items:center; gap:8px; width:100%; background:transparent; border:none; color:var(--mut,#9aa3b2); padding:10px 4px; font-weight:800; text-align:left; font-family:inherit; }
   .grp-lock { margin-left:auto; font-size:11px; font-weight:700; letter-spacing:.03em; white-space:nowrap; }
   .art.locked-tile { opacity:.6; filter:grayscale(1); cursor:default; }
-  .setup-cta { background:linear-gradient(180deg,var(--purplebg,#1c1830),#14101f); border:1.5px solid var(--purpleln,#5b4b8a); border-radius:14px; padding:16px 18px; margin:12px 0 8px; line-height:1.55; animation:setupPulse 1.7s ease-in-out infinite; }
+  .setup-cta { background:var(--purplebg,#1c1830); border:1.5px solid var(--purpleln,#5b4b8a); border-radius:14px; padding:16px 18px; margin:12px 0 8px; line-height:1.55; animation:setupPulse 1.7s ease-in-out infinite; }
   .setup-cta-row { display:flex; gap:12px; align-items:flex-start; }
   .setup-cta-row b { color:var(--fg,#fff); }
   .setup-cta-btns { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
@@ -75,13 +76,13 @@
   .grp-setup-open { display:flex; align-items:center; width:100%; background:none; border:0; cursor:pointer; padding:0; font:inherit; color:inherit; text-align:left; }
   .grp-setup-open:hover .grp-lock { color:var(--fg,#fff); }
   .area-emp { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; padding:7px 11px; background:var(--purplebg,#1c1830); border:1px solid var(--purpleln,#3a3358); border-radius:9px; font-size:12.5px; }
-  .area-emp .emp-on { color:#34d399; font-weight:800; } .area-emp .emp-off { color:var(--dim,#9aa); font-weight:700; } .area-emp .emp-q { color:#c4b5fd; font-weight:700; }
+  .area-emp .emp-on { color:var(--green,#34d399); font-weight:800; } .area-emp .emp-off { color:var(--dim,#9aa); font-weight:700; } .area-emp .emp-q { color:var(--purpletx,#c4b5fd); font-weight:700; }
   .area-emp-btn { margin-left:auto; background:none; border:1px solid var(--purpleln,#5b4b8a); color:var(--fg,#e8e8ef); border-radius:7px; padding:4px 10px; font:inherit; font-size:12px; cursor:pointer; }
   .area-emp-btn:hover { background:rgba(139,127,240,.16); }
   .setup-modal { position:fixed; inset:0; z-index:1200; display:none; align-items:flex-start; justify-content:center; background:rgba(6,6,14,.66); padding:38px 14px; overflow:auto; }
   .setup-modal.on { display:flex; }
-  .setup-modal-card { width:100%; max-width:520px; background:var(--card,#14121f); border:1px solid var(--purpleln,#3a3358); border-radius:14px; padding:18px 18px 20px; box-shadow:0 24px 64px rgba(0,0,0,.5); }
-  .setup-modal-card .small { font-size:12px; } .setup-modal-card .muted { color:var(--dim,#9aa); } .setup-modal-card .ok { color:#34d399; }
+  .setup-modal-card { width:100%; max-width:520px; background:var(--surf,#14121f); border:1px solid var(--purpleln,#3a3358); border-radius:14px; padding:18px 18px 20px; box-shadow:0 24px 64px rgba(0,0,0,.5); }
+  .setup-modal-card .small { font-size:12px; } .setup-modal-card .muted { color:var(--dim,#9aa); } .setup-modal-card .ok { color:var(--green,#34d399); }
   .setup-modal-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
   .setup-modal-title { font-size:17px; font-weight:800; color:var(--fg,#fff); }
   .setup-x { background:none; border:0; color:var(--dim,#9aa); font-size:18px; cursor:pointer; line-height:1; }
@@ -99,7 +100,7 @@
      do nothing, looked pressable. Scoped to the setup surfaces; nothing else on the board changes. */
   .setup-modal-card .btn, .setup-cta .btn, .setup-resume .btn { background:var(--surf2,#1c1c22); border:1px solid var(--purpleln,#5b4b8a); color:var(--txt,#f4f4f5); border-radius:10px; padding:9px 15px; font:inherit; font-size:13px; font-weight:700; line-height:1.2; cursor:pointer; }
   .setup-modal-card .btn:hover, .setup-cta .btn:hover, .setup-resume .btn:hover { background:rgba(139,127,240,.18); }
-  .setup-modal-card .btn.primary, .setup-cta .btn.primary, .setup-resume .btn.primary { background:var(--accent,#10b981); border-color:var(--accent,#10b981); color:#06150f; }
+  .setup-modal-card .btn.primary, .setup-cta .btn.primary, .setup-resume .btn.primary { background:var(--accent,#10b981); border-color:var(--accent,#10b981); color:var(--ongreen,#06150f); }
   .setup-modal-card .btn.primary:hover, .setup-cta .btn.primary:hover, .setup-resume .btn.primary:hover { filter:brightness(1.1); background:var(--accent,#10b981); }
   .setup-modal-card .btn:focus-visible, .setup-cta .btn:focus-visible, .setup-resume .btn:focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
   .setup-modal-card .btn.sm { padding:5px 11px; font-size:12px; }
@@ -117,8 +118,8 @@
   .setup-emprows { flex-direction:column; }
   .setup-emprow { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid var(--ln,#26243a); }
   .setup-emprow-btns { display:flex; gap:6px; flex:0 0 auto; }
-  .echip.on { background:rgba(52,211,153,.18); border-color:#34d399; color:#a7f3d0; }
-  .su-dim { color:var(--dim,#9aa); font-size:11.5px; } .su-err { color:#f87171; font-weight:700; }
+  .echip.on { background:rgba(52,211,153,.18); border-color:#34d399; color:var(--green,#a7f3d0); }
+  .su-dim { color:var(--dim,#9aa); font-size:11.5px; } .su-err { color:var(--red,#f87171); font-weight:700; }
 </style>
 </head>
 <body>
@@ -127,10 +128,14 @@
      its failure, what you can see has changed). A body child that dialogs never make inert (data-fl-dialog-keep), so
      what it says while a tile or TARS is open is still read out. -->
 <div id="board-status" class="sr-only" role="status" aria-live="polite" data-fl-dialog-keep></div>
+<nav id="side" aria-label="Areas" hidden></nav>
 <div class="wrap">
 
   <!-- Source-of-data ribbon (built from the registry's source tags) -->
   <div class="verbar" id="verbar"></div>
+
+  <!-- Drop any paper here: Quinn's box (shared/quinn.js), moved to the top of a tile while one is open -->
+  <div id="drophome"></div>
 
   <!-- Global AI employee — pinned at the top -->
   <button class="tarsbtn" id="tars-btn" type="button"></button>
@@ -143,12 +148,18 @@
 
   <!-- (Live · updated · REFRESH moved up into the top ribbon #verbar) -->
 
+  <!-- Gauges, charts and the list of areas (shared/fl-shell.js) -->
+  <div id="dash"></div>
+
   <!-- Home — all groups + tiles render here from config/layers.json -->
   <!-- (no aria-live here: the whole board is redrawn on every refresh, which read the board out in full) -->
   <main id="home" tabindex="-1"></main>
 
   <div class="foot" id="foot"></div>
 </div>
+
+<!-- The phone's bottom bar (shared/fl-shell.js) -->
+<nav id="dock" aria-label="Main" hidden></nav>
 
 <!-- Drill-in overlay (artifact of the same name loads here) -->
 <div class="ov" id="ov"><div class="panel" id="panel"></div></div>
@@ -160,21 +171,23 @@
      may pick staging or local. A classic script (not defer, no ?v=: config/ is network-first in sw.js), so
      FL_SUPABASE, FL_API_BASE and FL_AGENT_BASE exist before the deferred scripts below run. -->
 <script src="config/env.js"></script>
-<script src="shared/fl-auth.js?v=20261228a" defer></script>
-<script src="shared/fl-api.js?v=20261228a" defer></script>
-<script src="shared/fl-access.js?v=20261228a" defer></script>
-<script src="shared/fl-state.js?v=20261228a" defer></script>
-<script src="shared/fl-text-tars.js?v=20261228a" defer></script>
-<script src="shared/fl-dialog.js?v=20261228a" defer></script>
-<script src="agents.js?v=20261228a" defer></script>
-<script src="shared/fl-coach-companion.js?v=20261228a" defer></script>
-<script src="shared/fl-brief-router.js?v=20261228a" defer></script>
-<script src="shared/fl-api-market.js?v=20261228a" defer></script>
-<script src="shared/fl-home-market.js?v=20261228a" defer></script>
-<script src="shared/fl-api-punch.js?v=20261228a" defer></script>
-<script src="shared/fl-api-calendar.js?v=20261228a" defer></script>
-<script src="shared/fl-approvals.js?v=20261228a" defer></script>
-<script src="shared/fl-api-billing.js?v=20261228a" defer></script>
-<script src="app.js?v=20261228a" defer></script>
+<script src="shared/fl-auth.js?v=20270101c" defer></script>
+<script src="shared/fl-api.js?v=20270101c" defer></script>
+<script src="shared/fl-access.js?v=20270101c" defer></script>
+<script src="shared/fl-state.js?v=20270101c" defer></script>
+<script src="shared/fl-text-tars.js?v=20270101c" defer></script>
+<script src="shared/fl-dialog.js?v=20270101c" defer></script>
+<script src="agents.js?v=20270101c" defer></script>
+<script src="shared/fl-coach-companion.js?v=20270101c" defer></script>
+<script src="shared/fl-brief-router.js?v=20270101c" defer></script>
+<script src="shared/fl-api-market.js?v=20270101c" defer></script>
+<script src="shared/fl-home-market.js?v=20270101c" defer></script>
+<script src="shared/fl-api-punch.js?v=20270101c" defer></script>
+<script src="shared/fl-api-calendar.js?v=20270101c" defer></script>
+<script src="shared/fl-approvals.js?v=20270101c" defer></script>
+<script src="shared/fl-api-billing.js?v=20270101c" defer></script>
+<script src="shared/quinn.js?v=20270101c" defer></script>
+<script src="shared/fl-shell.js?v=20270101c" defer></script>
+<script src="app.js?v=20270101c" defer></script>
 </body>
 </html>

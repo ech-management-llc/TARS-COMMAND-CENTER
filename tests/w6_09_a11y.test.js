@@ -494,7 +494,7 @@ function drillLayer(b) {
     ok(chip.querySelector('.empav').getAttribute('aria-hidden') === 'true', 'the avatar beside the name is hidden from screen readers');
     const asrc = read('agents.js');
     ok(asrc.indexOf('aria-busy="true"') > 0 && asrc.indexOf("removeAttribute('aria-busy')") > 0, 'the pending bubble is busy until the reply lands');
-    ok(/prefers-reduced-motion: reduce/.test(asrc) && /reducedMotion\(\) \? 'auto' : 'smooth'/.test(asrc), 'the dock scroll honours reduced motion');
+    ok(asrc.indexOf("'smooth'") < 0, 'the chat stands beside the tile, so nothing scrolls by itself');
     // TARS over an open tile: Esc closes TARS only
     const ov = b.doc.getElementById('ov');
     b.win.Agents.openGlobal();

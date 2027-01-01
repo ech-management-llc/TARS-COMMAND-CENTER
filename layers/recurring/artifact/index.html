@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Recurring — Foundation Layer Command Center</title>
+<script src="../../../shared/fl-theme.js?v=20270101c"></script>
 <link rel="stylesheet" href="../../../artifact.css">
 <style>
   .rc-form{margin:12px 0}
@@ -13,14 +14,14 @@
   .rc-hint{font-size:11px;color:var(--dim,#8a8a93);margin-top:4px}
   .rc-in{width:100%;background:#fff;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 10px;font-size:13px;font-family:inherit;color:#0f172a}
   .rc-in:focus{outline:none;border-color:#6366f1}
-  .rc-in:disabled{background:#f1f5f9;color:#94a3b8}
+  .rc-in:disabled{background:#f1f5f9;color:var(--mut,#94a3b8)}
   .rc-chk{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);margin-top:6px}
   .rc-save{margin-top:12px;background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
   .rc-save:hover{filter:brightness(1.06)}.rc-save:disabled{opacity:.6;cursor:default}
   .rc-cancel{margin-top:12px;margin-left:8px;background:#fff;color:#334155;border:1.5px solid #cbd5e0;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
   .rc-msg{font-size:12px;margin-top:8px;min-height:16px}
   .rc-act{background:#eef2ff;border:1.5px solid #c7d2fe;color:#4338ca;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;margin-right:4px}
-  .rc-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
+  .rc-del{background:#fef2f2;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit}
   .rc-del:hover{background:#fee2e2;border-color:#f87171}
   .rc-editing{outline:2px solid #6366f1;outline-offset:-2px}
   .rc-hist-row td{background:#f8fafc}
@@ -28,7 +29,7 @@
   .rc-hform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
   .rc-hform .rc-in{width:auto;padding:5px 8px;font-size:12px}
   .rc-hform .rc-in.note{flex:1;min-width:140px}
-  .ok{color:#16a34a;font-weight:700}.err{color:#dc2626;font-weight:700}
+  .ok{color:var(--green,#16a34a);font-weight:700}.err{color:var(--red,#dc2626);font-weight:700}
 </style>
 </head>
 <body>
@@ -78,9 +79,9 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261228a"></script>
-<script src="../../../shared/fl-api.js?v=20261228a"></script>
-<script src="../../../shared/fl-state.js?v=20261228a"></script>
+<script src="../../../shared/fl-auth.js?v=20270101c"></script>
+<script src="../../../shared/fl-api.js?v=20270101c"></script>
+<script src="../../../shared/fl-state.js?v=20270101c"></script>
 <script src="recurring-logic.js"></script>
 <script src="recurring-occurrences.js"></script>
 <script>
@@ -370,7 +371,7 @@
   }
   start();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261228a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101c"></script>
 <script>try{ FLSettings.mount({tileId:'recurring'}); }catch(e){}</script>
 </body>
 </html>
