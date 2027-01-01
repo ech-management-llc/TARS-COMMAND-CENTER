@@ -42,6 +42,8 @@
       </div>
       <div id="ir-statement" class="small" style="margin-top:10px">Loading the statement…</div>
       <div id="ir-leftout"></div>
+      <button type="button" class="ir-btn" id="ir-file" style="margin-top:10px">🗂️ Save to Administration</button>
+      <div class="ir-msg" id="ir-filenote" role="status"></div>
       <div class="ir-sub" style="margin-top:8px">Nothing on this screen sends anything to investors.</div>
     </div>
 
@@ -107,11 +109,12 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261231b"></script>
-<script src="../../../shared/fl-api.js?v=20261231b"></script>
-<script src="../../../shared/fl-state.js?v=20261231b"></script>
-<script src="../../../shared/fl-tile-settings.js?v=20261231b"></script>
-<script src="../../../shared/fl-api-investor.js?v=20261231b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101a"></script>
+<script src="../../../shared/fl-api.js?v=20270101a"></script>
+<script src="../../../shared/fl-state.js?v=20270101a"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101a"></script>
+<script src="../../../shared/fl-save-doc.js?v=20270101a"></script>
+<script src="../../../shared/fl-api-investor.js?v=20270101a"></script>
 <script>
   /* W4-09 investor screen: live on /api/investor-reporting through flInvestor (shared/fl-api-investor.js). */
   (function () {
@@ -199,6 +202,12 @@
         : '';
     }
 
+    function fileStatement() {
+      var st = S.statement;
+      if (!st || !(st.investors || []).length) { $('ir-filenote').textContent = 'Nothing to save: this statement has no investors on it.'; return; }
+      window.flSaveDoc.save(IR.statementDoc(st, companyName), { button: $('ir-file'), note: $('ir-filenote') });
+    }
+
     function contactText(inv) {
       if (!S.owner) return 'hidden';
       var bits = [inv.email, inv.phone].filter(function (v) { return v; });
@@ -255,6 +264,7 @@
     function loadStatement() {
       var q = { period: $('ir-period').value || IR.lastCompletedQuarter(new Date()), entity_code: $('ir-company').value };
       $('ir-statement').innerHTML = 'Loading the statement…';
+      S.statement = null; $('ir-filenote').textContent = '';
       return IR.statements(q).then(function (res) {
         if (!res.ok) {
           var k = IR.stateOf(res);
@@ -461,6 +471,7 @@
       if (!t) return;
       var act = t.getAttribute('data-act'), open = t.getAttribute('data-open');
       if (open) { post({ type: 'tcc:open-layer', layer: open }); return; }
+      if (t.id === 'ir-file') { fileStatement(); return; }
       if (t.id === 'inv-save') { saveInvestor(); return; }
       if (t.id === 'inv-cancel') { S.editing = null; t.style.display = 'none'; return; }
       if (t.id === 'stk-save') { saveStake(); return; }

@@ -28,5 +28,5 @@ Nothing I propose happens until a person approves it. Taking a document out of a
 
 ## What I must say plainly
 - A **reference** is a name someone typed in. It has no file attached and is not a record.
-- Search covers file names and notes. It does not read inside files yet.
+- Search covers file names and notes, and the words inside papers that could be read (never protected ones).
 - Your own folders change only how you see files; the stored documents stay as they are.

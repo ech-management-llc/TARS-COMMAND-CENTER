@@ -82,10 +82,10 @@
 </div>
 
 <script src="../../../config/env.js"></script>
-<script src="../../../shared/fl-auth.js?v=20261231b"></script>
-<script src="../../../shared/fl-api.js?v=20261231b"></script>
-<script src="../../../shared/fl-state.js?v=20261231b"></script>
-<script src="../../../shared/docdrop.js?v=20261231b"></script>
+<script src="../../../shared/fl-auth.js?v=20270101a"></script>
+<script src="../../../shared/fl-api.js?v=20270101a"></script>
+<script src="../../../shared/fl-state.js?v=20270101a"></script>
+<script src="../../../shared/docdrop.js?v=20270101a"></script>
 <script src="navigator.js"></script>
 <script>
   // Document Navigator (W2-33). SIGNED IN = REAL ONLY: files from GET /api/documents, records from
@@ -149,14 +149,23 @@
     return allEntries().filter(function(e){ return e.folder===fid; });
   }
 
+  // Every folder's entries, sorted once: with thousands of files the front page must not walk the whole list per folder.
+  function byFolder(){
+    var g = Object.create(null);
+    allEntries().forEach(function(e){ (g[e.folder] = g[e.folder] || []).push(e); });
+    CUSTOM.folders.forEach(function(f){ g[f.id] = []; });
+    FILES.forEach(function(d){ var f = CUSTOM.assign[String(d.id)]; if (f && g[f]) g[f].push(fileEntry(d)); });
+    return g;
+  }
+
   // ── rendering ────────────────────────────────────────────────────────────────────────────────
   function srcChip(tile, label){
     if(!tile) return '';
     return '<button class="xref" type="button" data-open-layer="'+esc(tile)+'" title="Open the tile this comes from">'+esc(label||tile)+'</button>';
   }
-  function visibleFolders(){
+  function visibleFolders(g){
     var out = VOC.folders.filter(function(f){
-      return !((f.id==='records' || f.id==='inbox') && !entriesIn(f.id).length);
+      return !((f.id==='records' || f.id==='inbox') && !(g[f.id]||[]).length);
     });
     return out.concat(CUSTOM.folders.map(function(f){ return {id:f.id,label:f.label,icon:'🗂️',custom:true}; }));
   }
@@ -164,8 +173,9 @@
     openF = null; EDITING = null;
     var q = document.getElementById('docsearch').value.trim();
     if(q){ runSearch(q); return; }
-    document.getElementById('fview').innerHTML = '<div class="folderg">'+visibleFolders().map(function(f){
-      var c = N.countEntries(entriesIn(f.id));
+    var g = byFolder();
+    document.getElementById('fview').innerHTML = '<div class="folderg">'+visibleFolders(g).map(function(f){
+      var c = N.countEntries(g[f.id]||[]);
       return '<button type="button" class="folder" data-open-folder="'+esc(f.id)+'"><div class="fi">'+esc(f.icon)+'</div><div class="fn">'+esc(f.label)+
         (f.custom?' <span class="rec-badge mine">YOURS</span>':'')+'</div><div class="fc">'+esc(N.countLabel(c))+'</div></button>';
     }).join('')+'</div>';
@@ -227,13 +237,21 @@
     var form = (e.type==='file' && EDITING===e.id) ? editForm(e.doc) : '';
     return '<div class="docit">'+(e.type==='reference'?'📝':(e.sensitive?'🔒':'📄'))+' <b>'+esc(e.name)+'</b>'+badge+' <span class="dim">'+esc(e.meta||'')+'</span>'+notes+foot+form+'</div>';
   }
+  var PAGE = 200, SHOWN = PAGE;   // rows drawn per section; "Show more" adds a page
+  function rows(list){
+    var cut = list.slice(0, SHOWN);
+    if (EDITING) list.slice(SHOWN).forEach(function(e){ if (e.id===EDITING) cut.push(e); });
+    return '<div class="docgrid">'+cut.map(entryRow).join('')+'</div>'+(list.length>SHOWN
+      ? '<button type="button" class="nav-btn" data-show-more="1" style="margin-top:8px">Show more ('+(list.length-SHOWN)+' not shown)</button>' : '');
+  }
   function section(title, list){
     if (!list.length) return '';
-    return '<div class="nav-sec">'+esc(title)+' ('+list.length+')</div><div class="docgrid">'+list.map(entryRow).join('')+'</div>';
+    return '<div class="nav-sec">'+esc(title)+' ('+list.length+')</div>'+rows(list);
   }
   function openFolder(fid){
     var f = folderById(fid);
     if(!f){ renderFolders(); return; }
+    if (openF!==fid) SHOWN = PAGE;
     openF = fid;
     var es = entriesIn(fid);
     var by = function(t){ return es.filter(function(e){ return e.type===t; }); };
@@ -283,10 +301,40 @@
     document.getElementById('fview').innerHTML =
       '<div class="small muted" style="margin-bottom:4px">'+hits.length+' match'+(hits.length===1?'':'es')+' for “'+esc(LAST.q)+'”</div>'+
       '<div class="small dim" style="margin-bottom:8px">'+esc(LAST.note)+'</div>'+
-      '<div class="docgrid">'+(hits.length?hits.map(entryRow).join(''):'<div class="small dim">No matches.</div>')+'</div>';
+      (hits.length?rows(hits):'<div class="small dim">No names match.</div>')+insideHtml();
+  }
+  // What the papers SAY (GET /api/documents/text-search): the best few, each with the words around the match.
+  function snippet(text, q){
+    text = String(text||'').replace(/\s+/g,' ').trim();
+    var low = text.toLowerCase(), at = -1;
+    q.toLowerCase().split(/[^a-z0-9]+/).forEach(function(w){ var i = w.length>2 ? low.indexOf(w) : -1; if (i>=0 && (at<0 || i<at)) at = i; });
+    var from = Math.max(0, at-80);
+    return (from?'…':'')+text.slice(from, from+300)+(text.length>from+300?'…':'');
+  }
+  function insideHtml(){
+    if (LAST.inside==='asking') return '<div class="small dim" style="margin-top:12px">Looking inside your papers…</div>';
+    if (!LAST.inside) return '';
+    if (!LAST.inside.length) return '<div class="small dim" style="margin-top:12px">No paper that could be read says this.</div>';
+    return '<div class="nav-sec">Inside your papers ('+LAST.inside.length+(LAST.insideMore?' best':'')+')</div><div class="docgrid">'+LAST.inside.map(function(h){
+      return '<div class="docit" data-inside="'+esc(h.document_id)+'">📄 <b>'+esc(h.name)+'</b> <span class="dim">'+esc(N.typeLabel(h.kind)+(h.entity_code?(' · '+h.entity_code):''))+'</span>'+
+        '<div class="small" style="margin-top:3px">'+esc(snippet(((h.passages||[])[0]||{}).text, LAST.q))+'</div>'+
+        '<div style="margin-top:5px"><button class="nav-btn dl" type="button" data-dl-doc="'+esc(h.document_id)+'" title="Download (the link lasts 5 minutes)">⬇ Download</button></div></div>';
+    }).join('')+'</div>';
+  }
+  function lookInside(q, seq){
+    if (!AUTHED || q.length < 3 || !window.flApi) return;
+    LAST.inside = 'asking'; paintSearch();
+    flApi.callX('GET', '/api/documents/text-search?limit=10&q='+encodeURIComponent(q.slice(0,200))).then(function(r){
+      if (seq !== SEARCH_SEQ || !LAST || LAST.q!==q) return;
+      var ok = r && r.ok && r.data && Array.isArray(r.data.results);
+      LAST.inside = ok ? r.data.results : null;      // not switched on, or no plain word to look for: say nothing more
+      LAST.insideMore = ok && (r.data.more_matches===true || r.data.results.length===10);
+      LAST.note = ok ? 'Searches file names and notes, and the words inside your papers. Protected papers are never read.' : LAST.note;
+      if (EDITING==null) paintSearch();
+    });
   }
   function runSearch(q){
-    openF = null; EDITING = null;
+    openF = null; EDITING = null; SHOWN = PAGE;
     var seq = ++SEARCH_SEQ;
     mountDrop(null);
     var local = N.matchLocal(RECORDS.concat(COMPANIES).concat(referenceEntries()), q);
@@ -294,8 +342,9 @@
       if (seq !== SEARCH_SEQ) return;
       LAST = { q:q, files:fileHits, local:local, note:note };
       paintSearch();
+      lookInside(q, seq);
     }
-    var NOTE = 'Searches file names and notes. It does not read inside files yet.';
+    var NOTE = 'Searches file names and notes.';
     if (!AUTHED || q.length < 2 || !window.flApi) { paint(N.matchLocal(FILES.map(fileEntry), q), NOTE); return; }
     flApi.callX('GET', '/api/documents/search?q='+encodeURIComponent(q)+'&limit=200').then(function(r){
       if (r && r.ok && r.data && Array.isArray(r.data.results)) {
@@ -485,6 +534,7 @@
     if(!e.target||!e.target.closest) return;
     var t;
     if ((t=e.target.closest('[data-open-folder]'))) { navMsg(''); openFolder(t.getAttribute('data-open-folder')); return; }
+    if ((t=e.target.closest('[data-show-more]'))) { SHOWN += PAGE; rerenderKeepSearch(); return; }
     if ((t=e.target.closest('[data-back]'))) { navMsg(''); renderFolders(); return; }
     if ((t=e.target.closest('[data-open-layer]'))) { e.preventDefault(); flOpen(t.getAttribute('data-open-layer')); return; }
     if ((t=e.target.closest('[data-del]'))) { e.preventDefault(); delRecord(t.getAttribute('data-del')); return; }
@@ -545,8 +595,8 @@
     try{ if(window.parent&&window.parent!==window) window.parent.postMessage({type:'tcc:viewcfg:request'}, location.origin); }catch(err){}
   }).catch(function(){ document.getElementById('fview').innerHTML='<div class="muted small">The document list could not be shown. Reload the page to try again.</div>'; });
 </script>
-<script src="../../../shared/quinn.js?v=20261231b"></script>
-<script src="../../../shared/fl-approvals.js?v=20261231b"></script>
+<script src="../../../shared/quinn.js?v=20270101a"></script>
+<script src="../../../shared/fl-approvals.js?v=20270101a"></script>
 <script>
   // Quinn Auto-File (4c L1): drop box + proposal/ask cards. Renders ONLY for a signed-in
   // tenant; hidden entirely unless Quinn is hired (owner sees the hire control). On an
@@ -562,7 +612,7 @@
     }
   })();
 </script>
-<script src="../../../shared/fl-tile-settings.js?v=20261231b"></script>
+<script src="../../../shared/fl-tile-settings.js?v=20270101a"></script>
 <script>FLSettings.mount({tileId:'document-navigator'});</script>
 </body>
 </html>

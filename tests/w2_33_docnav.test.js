@@ -270,7 +270,32 @@ const FILES = [
   const sCall = t.calls.find(c => c.path.indexOf('/api/documents/search?') === 0);
   ok(sCall && /q=renewal/.test(sCall.path), 'the server search is asked');
   ok(/1 match for/.test(t.doc.getElementById('fview').textContent), 'one match shown');
-  ok(/does not read inside files/.test(t.doc.getElementById('fview').textContent), 'the screen says what search covers');
+  ok(/Searches file names and notes\./.test(t.doc.getElementById('fview').textContent) && !/inside your papers/i.test(t.doc.getElementById('fview').textContent), 'reading inside papers is not switched on: nothing is claimed about it');
+  const find = async (w, q) => { const i = w.doc.getElementById('docsearch'); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); await settle(); return w.doc.getElementById('fview').textContent; };
+  const inside = (results) => ({ 'GET /api/documents/search': () => ({ ok: true, status: 200, data: { results: [], total: 0 } }),
+    'GET /api/documents/text-search': () => ({ ok: true, status: 200, data: { results: results, more_matches: false } }) });
+  t = boot({ files: FILES, answers: inside([{ document_id: 'f-loan', name: 'Note <b>.pdf', kind: 'loan_agreement', entity_code: 'ENT_A', passages: [{ at: 0, text: 'x '.repeat(200) + 'The balloon payment is due <i>June 1, 2031</i>.' }] }]) });
+  await settle();
+  let seen = await find(t, 'balloon payment');
+  ok(/Inside your papers \(1\)/.test(seen) && /The balloon payment is due <i>June 1, 2031/.test(seen) && /Note <b>\.pdf/.test(seen), 'the words inside a paper are found, shown around the match, and escaped');
+  ok(t.doc.querySelector('[data-inside="f-loan"] [data-dl-doc="f-loan"]') && /never read/.test(seen), 'the paper can be opened from there');
+  const asked = t.calls.filter(c => /text-search/.test(c.path)).length;
+  await find(t, 'ba');
+  eq(t.calls.filter(c => /text-search/.test(c.path)).length, asked, 'two letters are not enough to read inside papers');
+  t = boot({ files: FILES, answers: inside([]) }); await settle();
+  ok(/No paper that could be read says this/.test(await find(t, 'zebra')), 'nothing inside: says so');
+
+  // thousands of files: the folder page counts them all and draws a page at a time
+  const MANY = Array.from({ length: 5000 }, (_, i) => ({ id: 'm' + i, name: 'Paper ' + i + '.pdf', kind: 'contract', uploaded_at: '2026-12-31T00:00:00Z' }));
+  const t0 = Date.now();
+  t = boot({ files: MANY }); await settle();
+  ok(Date.now() - t0 < 3000, 'the front page is quick with 5,000 files (' + (Date.now() - t0) + ' ms)');
+  eq(card(t.doc, 'Contracts and closings').querySelector('.fc').textContent, '5000 files', 'every file is counted');
+  card(t.doc, 'Contracts and closings').click(); await settle();
+  eq(t.doc.querySelectorAll('[data-dl-doc]').length, 200, 'the first 200 are drawn');
+  ok(/4800 not shown/.test(t.doc.querySelector('[data-show-more]').textContent), 'and it says how many are not');
+  t.doc.querySelector('[data-show-more]').click(); await settle();
+  eq(t.doc.querySelectorAll('[data-dl-doc]').length, 400, 'Show more adds the next 200');
   t = boot({ files: FILES });   // search route absent (404)
   await settle();
   t.doc.getElementById('docsearch').value = 'policy';

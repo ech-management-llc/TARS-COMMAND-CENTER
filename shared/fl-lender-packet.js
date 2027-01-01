@@ -15,6 +15,7 @@
 
    Nothing here sends anything. Emailing a packet to a lender is not built (it stays switched off
    until the owner turns it on, W5-06). "Print / Save as PDF" is the browser's own print dialog.
+   "Save to Administration" files the packet on the screen as a PDF (shared/fl-save-doc.js).
 
    flLenderPacket.util holds the plain helpers (no network) so the page and the node tests share them.
    flLenderPacket.mount(opts) wires the page: pass { document, ids? }.
@@ -225,7 +226,51 @@
       '</div>';
   }
 
-  var util = { esc: esc, num: num, money: money, signed: signed, pct: pct, ltvWords: ltvWords, list: list, refusal: refusal,
+  /* ── the same packet as a document for Administration: every line the screen shows, nothing it does not ── */
+  function docLoans(loans) {
+    return root().table(['Loan', 'Lender', 'Company', 'Balance', 'Rate', 'Matures'], loans.map(function (l) {
+      var bal = det(l, 'current_balance'), rate = det(l, 'rate');
+      if (bal === null) bal = det(l, 'principal');
+      return [l.label || 'Loan', det(l, 'lender') || NOT_RECORDED, l.entity_code || '', money(bal),
+        rate === null ? NOT_RECORDED : rate + (num(rate) !== null ? '%' : ''), det(l, 'maturity') || det(l, 'maturity_date') || NOT_RECORDED];
+    }));
+  }
+  function root() { return window.flSaveDoc; }
+  function companyDoc(p) {
+    p = p || {};
+    var t = p.totals || {}, cell = root().cell, pl = p.plan;
+    var body = ['## Totals', '- Value: ' + money(t.asset_value), '- Loan balance: ' + money(t.loan_balance), '- Loan-to-value: ' + ltvWords(t.ltv),
+      '', cell(totalsSentence(t)), '', '## Companies',
+      root().table(['Company', 'Doors', 'Value', 'Loan balance', 'Loan-to-value', 'As of'], (p.facts || []).map(function (f) {
+        return [f.entity_code, f.door_count == null ? NOT_RECORDED : f.door_count, money(f.asset_value), money(f.loan_balance), ltvFigure(f.ltv), f.as_of_date || NOT_RECORDED];
+      })), '', '## Loans', (p.loans || []).length ? docLoans(p.loans) : 'No loans recorded for these companies.'];
+    if (pl) body.push('', '## Business plan', '**' + cell(pl.title || 'Business plan') + '**', '', cell(pl.summary));
+    return { title: ('Lender packet, ' + cell(p.entity_code || 'all companies')).slice(0, 110), document_type: 'financial_report',
+      entity_code: p.entity_code || null, body: body.join('\n') };
+  }
+  function propertyDoc(p) {
+    p = p || {};
+    var pr = p.property || {}, rehab = p.rehab || {}, rents = p.rents || {}, sc = p.scenarios || {}, cell = root().cell, mine = [], unnamed = [];
+    (p.loans || []).forEach(function (l) { (l && l.property_id ? mine : unnamed).push(l); });
+    var body = ['## Figures', root().table(['Figure', 'Amount'], [['Purchase', money(p.purchase && p.purchase.price)], ['Rehab (planned)', money(rehab.estimate_total)],
+      ['All-in', money(p.all_in && p.all_in.value)], ['Value now', money(p.value && p.value.market_value)], ['Asking rent a month', money(rents.projected_monthly)],
+      ['Leased rent a month', rents.current_monthly == null ? 'no active lease' : money(rents.current_monthly)]])];
+    if ((p.unknown || []).length) body.push('', cell(unknownSentence(p.unknown)));
+    body.push('', "## Refinance: loan at today's value", root().table(['Scenario', 'Loan amount', 'Against all-in'], (sc.bands || []).map(function (b) {
+      return [b.ltv_pct + '% loan-to-value', money(b.loan_amount), b.vs_all_in == null ? NOT_RECORDED : signed(b.vs_all_in)];
+    })));
+    if ((rehab.projects || []).length) body.push('', '## Renovation projects', root().table(['Project', 'Status', 'Planned', 'Billed so far'],
+      rehab.projects.map(function (r) { return [r.name || 'Project', r.status, money(r.estimate), money(r.billed)]; })));
+    if (rehab.note) body.push('', cell(rehab.note));
+    if ((rents.units || []).length) body.push('', '## Doors', root().table(['Door', 'Status', 'Asking rent', 'Lease rent'],
+      rents.units.map(function (u) { return [u.label || 'Door', u.status, money(u.market_rent), u.lease_rent == null ? 'no active lease' : money(u.lease_rent)]; })));
+    body.push('', '## Loans on this property', mine.length ? docLoans(mine) : 'No loans recorded for this property.');
+    if (unnamed.length) body.push('', '## Company loans with no property named', 'These may not be secured by this property.', '', docLoans(unnamed));
+    return { title: ('Lender packet, ' + cell(pr.address || 'property')).slice(0, 110), document_type: 'financial_report',
+      target_type: 'property', target_id: String(pr.id), body: body.join('\n') };
+  }
+
+  var util = { companyDoc: companyDoc, propertyDoc: propertyDoc, esc: esc, num: num, money: money, signed: signed, pct: pct, ltvWords: ltvWords, list: list, refusal: refusal,
     totalsSentence: totalsSentence, planBlock: planBlock, companyHtml: companyHtml, propertyHtml: propertyHtml,
     unknownSentence: unknownSentence, loansSections: loansSections, NOT_RECORDED: NOT_RECORDED };
 
@@ -261,7 +306,7 @@
     var doc = opts.document || window.document;
     function $(id) { return doc.getElementById(id); }
     function authed() { return !!(window.flApi && window.flApi.authed && window.flApi.authed()); }
-    var state = { view: 'company', entity: '', property: '', seq: 0 };
+    var state = { view: 'company', entity: '', property: '', seq: 0, shown: null };
     var owner = typeof opts.owner === 'function' ? opts.owner : function () { return null; };
     watchSettingsSaves();
 
@@ -271,6 +316,8 @@
 
     function load() {
       var my = ++state.seq;
+      state.shown = null;                               // only what is on the screen can be saved
+      var note = $('lp-savenote'); if (note) note.textContent = '';
       if (!authed()) { sayRefusal({ status: 0 }, state.view); return Promise.resolve(); }
       say('<div class="small muted">Building the packet from your records…</div>');
       var p;
@@ -284,6 +331,7 @@
         if (my !== state.seq) return;                   // a newer choice is already loading
         if (!res.ok) { sayRefusal(res, state.view); return; }
         say(state.view === 'property' ? propertyHtml(res.data) : companyHtml(res.data));
+        state.shown = { view: state.view, data: res.data };
       });
     }
 
@@ -328,6 +376,11 @@
     on('lp-entity', 'change', function () { state.entity = $('lp-entity').value; load(); });
     on('lp-property', 'change', function () { state.property = $('lp-property').value; load(); });
     on('lp-print', 'click', function () { if (typeof window.print === 'function') window.print(); });
+    on('lp-save', 'click', function () {
+      var s = state.shown, note = $('lp-savenote');
+      if (!s) { if (note) note.textContent = 'Nothing to save yet: no packet is on the screen.'; return; }
+      window.flSaveDoc.save(s.view === 'property' ? propertyDoc(s.data) : companyDoc(s.data), { button: $('lp-save'), note: note });
+    });
     doc.addEventListener('click', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('[data-flopen]') : null;
       if (!t) return;
